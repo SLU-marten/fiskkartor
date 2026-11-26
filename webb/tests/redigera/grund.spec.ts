@@ -1,0 +1,238 @@
+// Gränssnittets grund: inställningar, sidhuvudet, Skicka-dialogen och API-anropen.
+import { expect, test } from '@playwright/test';
+import { granska, jobbForlopp, lage, startaRedigering, svar, type Redigering } from './hjalp';
+
+let r: Redigering | undefined;
+test.afterEach(async () => {
+  await r?.stang();
+  r = undefined;
+});
+
+const SKICKAS = {
+  kartor: [
+    { id: 'torsk-test', titel: 'Torsk, vuxen, NMK 2020' },
+    { id: 'abborre-test', titel: 'Abborre, lek, Bottenviken' },
+  ],
+  katalog: true,
+  silhuetter: ['Torsk'],
+  hinder: [] as string[],
+};
+
+test('inställningarna visas första gången och sparas med PUT /api/installningar', async ({ page }) => {
+  const sparat = lage({ ejSkickade: 0 });
+  r = await startaRedigering(page, {
+    'GET /api/lage': lage({ installningar: null }),
+    'PUT /api/installningar': sparat,
+  });
+  await page.goto(r.adress);
+  await expect(page.getByRole('heading', { level: 1, name: 'Inställningar' })).toBeVisible();
+  // Inget att skicka förrän verktyget är inställt.
+  await expect(page.getByRole('button', { name: 'Skicka till webbplatsen' })).toHaveCount(0);
+
+  await page.getByLabel('Repo', { exact: false }).fill('C:/fiskkartor');
+  await page.getByLabel('Källfiler', { exact: false }).fill('N:/kartor');
+  await page.getByLabel('Dataträd', { exact: false }).fill('C:/fiskkartor-data');
+  await expect(page.getByText('mappen där du klonat fiskkartor', { exact: false })).toBeVisible();
+  await page.getByRole('button', { name: 'Spara inställningarna' }).click();
+
+  await expect(page.getByRole('heading', { level: 1, name: 'Kartor' })).toBeVisible();
+  const put = r.fragor('PUT', '/api/installningar');
+  expect(put).toHaveLength(1);
+  expect(put[0].json).toEqual({ repo: 'C:/fiskkartor', filrot: 'N:/kartor', data: 'C:/fiskkartor-data' });
+});
+
+test('ett fel från servern visas vid inställningarna', async ({ page }) => {
+  r = await startaRedigering(page, {
+    'GET /api/lage': lage({ installningar: null }),
+    'PUT /api/installningar': svar(400, { fel: 'Filmappen N:/kartor finns inte. Kontrollera att den gemensamma disken är ansluten.' }),
+  });
+  await page.goto(r.adress);
+  await page.getByLabel('Repo', { exact: false }).fill('C:/fiskkartor');
+  await page.getByLabel('Källfiler', { exact: false }).fill('N:/kartor');
+  await page.getByRole('button', { name: 'Spara inställningarna' }).click();
+  await expect(page.getByRole('alert')).toContainText('Filmappen N:/kartor finns inte');
+  await expect(page.getByRole('heading', { level: 1, name: 'Inställningar' })).toBeVisible();
+});
+
+test('sidhuvudet visar antalet ändringar som inte är skickade', async ({ page }) => {
+  r = await startaRedigering(page, { 'GET /api/lage': lage({ ejSkickade: 3 }) });
+  await page.goto(r.adress);
+  await expect(page.getByText('3 ändringar är inte skickade')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Kartor' })).toHaveAttribute('aria-current', 'page');
+  await page.getByRole('link', { name: 'Arter' }).click();
+  await expect(page.getByRole('link', { name: 'Arter' })).toHaveAttribute('aria-current', 'page');
+  await expect(page).toHaveURL(/#\/arter$/);
+});
+
+test('sidhuvudet böjer antalet', async ({ page }) => {
+  r = await startaRedigering(page, { 'GET /api/lage': lage({ ejSkickade: 1 }) });
+  await page.goto(r.adress);
+  await expect(page.getByText('1 ändring är inte skickad')).toBeVisible();
+  r.satt('GET /api/lage', lage({ ejSkickade: 0 }));
+  await page.reload();
+  await expect(page.getByText('Inga ändringar väntar på att skickas')).toBeVisible();
+});
+
+test('meddelanden från verktyget visas under sidhuvudet', async ({ page }) => {
+  r = await startaRedigering(page, {
+    'GET /api/lage': lage({ meddelanden: ['Den gemensamma disken (N:/kartor) går inte att nå.'] }),
+  });
+  await page.goto(r.adress);
+  await expect(page.getByRole('status').filter({ hasText: 'går inte att nå' })).toBeVisible();
+});
+
+test('Skicka visar vad som skickas och förloppet', async ({ page }) => {
+  r = await startaRedigering(page, {
+    'GET /api/lage': lage({ ejSkickade: 2 }),
+    'GET /api/skicka': SKICKAS,
+    'POST /api/skicka': { jobb: 'j1' },
+    ...jobbForlopp('j1', [
+      { tillstand: 'pagar', andel: 0.4, meddelande: 'Skickar kartorna' },
+      { tillstand: 'pagar', andel: 0.8, meddelande: 'Skickar katalogen' },
+      { tillstand: 'klar', andel: 1, meddelande: 'Klart: ändringarna ligger på webbplatsen.' },
+    ]),
+  });
+  await page.goto(r.adress);
+  await page.getByRole('button', { name: 'Skicka till webbplatsen' }).click();
+
+  const dialog = page.getByRole('dialog', { name: 'Skicka till webbplatsen' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('heading', { level: 2, name: 'Skicka till webbplatsen' })).toBeFocused();
+  await expect(dialog.getByText('Torsk, vuxen, NMK 2020')).toBeVisible();
+  await expect(dialog.getByText('Abborre, lek, Bottenviken')).toBeVisible();
+  await expect(dialog.getByText('Katalogen')).toBeVisible();
+  await expect(dialog.getByText('Torsk', { exact: true })).toBeVisible();
+
+  await dialog.getByRole('button', { name: 'Skicka', exact: true }).click();
+  const forlopp = dialog.getByRole('progressbar');
+  await expect(forlopp).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Avbryt' })).toBeVisible();
+  await expect(dialog.getByRole('status')).toContainText('Skickar kartorna');
+  await expect(dialog.getByRole('status')).toContainText('Klart: ändringarna ligger på webbplatsen.');
+  await expect(dialog.getByRole('button', { name: 'Avbryt' })).toHaveCount(0);
+  expect(r.fragor('POST', '/api/skicka')).toHaveLength(1);
+  // Lägesraden läses om när jobbet är klart.
+  expect(r.fragor('GET', '/api/lage').length).toBeGreaterThanOrEqual(2);
+
+  await dialog.getByRole('button', { name: 'Stäng' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Skicka till webbplatsen' })).toBeFocused();
+});
+
+test('Avbryt i förloppet anropar POST /api/jobb/:id/avbryt', async ({ page }) => {
+  r = await startaRedigering(page, {
+    'GET /api/lage': lage({ ejSkickade: 2 }),
+    'GET /api/skicka': SKICKAS,
+    'POST /api/skicka': { jobb: 'j1' },
+    ...jobbForlopp('j1', [{ tillstand: 'pagar', andel: 0.4, meddelande: 'Skickar kartorna' }]),
+  });
+  await page.goto(r.adress);
+  await page.getByRole('button', { name: 'Skicka till webbplatsen' }).click();
+  await page.getByRole('button', { name: 'Skicka', exact: true }).click();
+  await page.getByRole('button', { name: 'Avbryt' }).click();
+  await expect(page.getByText('Avbrutet')).toBeVisible();
+  expect(r.fragor('POST', '/api/jobb/j1/avbryt')).toHaveLength(1);
+});
+
+test('Skicka med ett hinder: knappen Skicka är avstängd och "Börja om från deras version" sparar de egna ändringarna', async ({ page }) => {
+  r = await startaRedigering(page, {
+    'GET /api/lage': lage({ ejSkickade: 2 }),
+    'GET /api/skicka': {
+      ...SKICKAS,
+      hinder: ['Någon annan har skickat till main. Starta om verktyget så hämtas ändringarna, och försök sedan igen.'],
+    },
+    'POST /api/borja-om': { jobb: 'b1' },
+    ...jobbForlopp('b1', [
+      { tillstand: 'pagar', andel: null, meddelande: 'Hämtar main' },
+      { tillstand: 'klar', andel: 1, meddelande: 'Klart', resultat: { fil: 'C:/Users/m/egna-andringar.xlsx' } },
+    ]),
+  });
+  await page.goto(r.adress);
+  await page.getByRole('button', { name: 'Skicka till webbplatsen' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText('Någon annan har skickat till main.')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Skicka', exact: true })).toBeDisabled();
+  await dialog.getByRole('button', { name: 'Börja om från deras version' }).click();
+  await expect(dialog.getByText('C:/Users/m/egna-andringar.xlsx')).toBeVisible();
+  expect(r.fragor('POST', '/api/borja-om')).toHaveLength(1);
+});
+
+test('Börja om utan egna ändringar säger det', async ({ page }) => {
+  r = await startaRedigering(page, {
+    'GET /api/skicka': { ...SKICKAS, hinder: ['Någon annan har skickat till data. Starta om.'] },
+    'POST /api/borja-om': { jobb: 'b1' },
+    ...jobbForlopp('b1', [{ tillstand: 'klar', andel: 1, meddelande: 'Klart', resultat: { fil: null } }]),
+  });
+  await page.goto(r.adress);
+  await page.getByRole('button', { name: 'Skicka till webbplatsen' }).click();
+  await page.getByRole('button', { name: 'Börja om från deras version' }).click();
+  await expect(page.getByText('Inga egna ändringar behövde sparas.')).toBeVisible();
+});
+
+test('andra hinder ger ingen Börja om-knapp', async ({ page }) => {
+  r = await startaRedigering(page, {
+    'GET /api/skicka': { ...SKICKAS, hinder: ['Kunde inte nå GitHub, så inget skickades. Kontrollera nätverket och försök igen.'] },
+  });
+  await page.goto(r.adress);
+  await page.getByRole('button', { name: 'Skicka till webbplatsen' }).click();
+  await expect(page.getByText('Kunde inte nå GitHub')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Börja om från deras version' })).toHaveCount(0);
+});
+
+test('ändrande anrop har X-Fiskkartor', async ({ page }) => {
+  r = await startaRedigering(page, {
+    'GET /api/lage': lage({ installningar: null }),
+    'PUT /api/installningar': lage(),
+    'GET /api/skicka': SKICKAS,
+    'POST /api/skicka': { jobb: 'j1' },
+    ...jobbForlopp('j1', [{ tillstand: 'klar', andel: 1, meddelande: 'Klart' }]),
+  });
+  await page.goto(r.adress);
+  await page.getByLabel('Repo', { exact: false }).fill('C:/fiskkartor');
+  await page.getByLabel('Källfiler', { exact: false }).fill('N:/kartor');
+  await page.getByRole('button', { name: 'Spara inställningarna' }).click();
+  await page.getByRole('button', { name: 'Skicka till webbplatsen' }).click();
+  await page.getByRole('button', { name: 'Skicka', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Klart' })).toBeVisible();
+
+  const andrande = r.fragor().filter((f) => f.metod !== 'GET');
+  expect(andrande.map((f) => `${f.metod} ${f.sokvag}`)).toEqual(['PUT /api/installningar', 'POST /api/skicka']);
+  for (const f of andrande) expect(f.huvuden['x-fiskkartor']).toBe('1');
+  expect(r.utanHuvud).toEqual([]);
+  expect(r.omatchade).toEqual([]);
+});
+
+test('axe utan anmärkningar', async ({ page }) => {
+  r = await startaRedigering(page, {
+    'GET /api/lage': lage({ installningar: null }),
+    'PUT /api/installningar': svar(400, { fel: 'Filmappen finns inte.' }),
+  });
+  await page.goto(r.adress);
+  await expect(page.getByRole('heading', { level: 1, name: 'Inställningar' })).toBeVisible();
+  expect(await granska(page)).toEqual([]);
+  // Med felet visat.
+  await page.getByLabel('Repo', { exact: false }).fill('x');
+  await page.getByLabel('Källfiler', { exact: false }).fill('y');
+  await page.getByRole('button', { name: 'Spara inställningarna' }).click();
+  await expect(page.getByRole('alert')).toBeVisible();
+  expect(await granska(page)).toEqual([]);
+
+  // Kartvyn med sidhuvudet och ett meddelande, och med Skicka-dialogen öppen, med och utan hinder.
+  r.satt('GET /api/lage', lage({ ejSkickade: 3, meddelanden: ['Den gemensamma disken går inte att nå.'] }));
+  r.satt('GET /api/skicka', { ...SKICKAS, hinder: ['Någon annan har skickat till main. Starta om.'] });
+  await page.reload();
+  await expect(page.getByText('3 ändringar är inte skickade')).toBeVisible();
+  expect(await granska(page)).toEqual([]);
+  await page.getByRole('button', { name: 'Skicka till webbplatsen' }).click();
+  await expect(page.getByRole('button', { name: 'Börja om från deras version' })).toBeVisible();
+  expect(await granska(page)).toEqual([]);
+  // Med förloppet.
+  r.satt('GET /api/skicka', SKICKAS);
+  r.satt('POST /api/skicka', { jobb: 'j1' });
+  for (const [n, m] of Object.entries(jobbForlopp('j1', [{ tillstand: 'pagar', andel: 0.4, meddelande: 'Skickar kartorna' }]))) r.satt(n, m);
+  await page.getByRole('button', { name: 'Stäng' }).click();
+  await page.getByRole('button', { name: 'Skicka till webbplatsen' }).click();
+  await page.getByRole('button', { name: 'Skicka', exact: true }).click();
+  await expect(page.getByRole('progressbar')).toBeVisible();
+  expect(await granska(page)).toEqual([]);
+});

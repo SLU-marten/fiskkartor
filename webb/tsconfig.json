@@ -11,5 +11,5 @@
     "allowImportingTsExtensions": false,
     "isolatedModules": true
   },
-  "include": ["src", "tests", "vite.config.ts", "playwright.config.ts"]
+  "include": ["src", "tests", "vite.config.ts", "vite.redigera.config.ts", "playwright.config.ts"]
 }

@@ -46,6 +46,17 @@ jobs:
       - run: npm run check
       - run: npx vitest run
       - run: npm run build
+      - run: npm run build:redigera
+      # Bygget i R-paketet checkas in. Efter ett nytt bygge får git inte se någon skillnad: varken ändrade,
+      # borttagna eller nya filer (git status tar med nya filer, vilket git diff inte gör).
+      - name: Kontrollera att bygget i publicering/inst/redigera är uppdaterat
+        run: |
+          skillnad=$(git status --porcelain -- ../publicering/inst/redigera)
+          if [ -n "$skillnad" ]; then
+            echo "$skillnad"
+            echo "::error::bygget i publicering/inst/redigera är inte uppdaterat: kör npm run build:redigera"
+            exit 1
+          fi
       - run: npx playwright install --with-deps chromium
       # Bara testfilerna i webb/tests/fixtures. 25 m-testerna hoppas över utan PERF_KLASSAD.
       - run: npx playwright test
