@@ -97,12 +97,31 @@ senare, till exempel en på nätet, avgörs det då.
    - läser inställningarna (se nedan) och kontrollerar Git, repot och dataträdet;
    - startar httpuv på `127.0.0.1` på en ledig port med en slumpad nyckel;
    - öppnar webbläsaren på `http://127.0.0.1:<port>/?nyckel=<nyckel>`;
-   - serverar det byggda gränssnittet och ett JSON-API som anropar paketets funktioner.
-2. **Gränssnittet:** en egen ingång i `webb/` (`redigera.html`), byggd till `publicering/inst/redigera/`
-   och incheckad där. Portalens bygge för GitHub Pages tar inte med den.
-3. **En startfil** i repots rot för dubbelklick: `Redigera fiskkartor.bat` för Windows och
-   `redigera.command` för macOS. Båda kör `Rscript -e "pkgload::load_all('publicering'); redigera()"`
-   från repots mapp.
+   - serverar det byggda gränssnittet, filerna för förhandsvisning och ett JSON-API som anropar
+     paketets funktioner. Allt går genom serverns egen anropsfunktion, så att nyckeln kontrolleras
+     överallt (httpuv:s `staticPaths` används inte: de går förbi kontrollen och klarar inte
+     HTTP Range).
+2. **Bakgrundsjobb:** httpuv kör R i en enda tråd, så ett långt anrop fryser hela verktyget. Allt som
+   tar tid körs därför i en separat R-process (`system2("Rscript", ..., wait = FALSE)`):
+   - att göra en COG för förhandsvisning, att publicera och att skicka;
+   - jobbet skriver sitt förlopp till en liten JSON-fil som servern läser, och gränssnittet visar
+     förloppet;
+   - ett jobb går att avbryta;
+   - ett jobb i taget som ändrar katalogen eller dataträdet; förhandsvisningar kan köas.
+3. **Gränssnittet:** en egen ingång i `webb/` (`redigera.html`), byggd till `publicering/inst/redigera/`
+   och incheckad där. Portalens bygge för GitHub Pages tar inte med den. Bygget har fasta filnamn och
+   inga källkartor (`.map`), filerna är markerade som binära i `.gitattributes` (så att radslut inte
+   ändras på Windows), och servern skickar dem med `Cache-Control: no-store`, så att en uppdatering
+   syns direkt.
+4. **Start:** en startfil i repots rot för dubbelklick, `Redigera fiskkartor.bat` för Windows och
+   `redigera.command` för macOS. Den kör ett startskript i R (`verktyg/starta-redigering.R`):
+   - **Windows:** startfilen letar upp den senaste `Rscript.exe` under `C:\Program Files\R\` och
+     `%LOCALAPPDATA%\Programs\R\` (R ligger sällan i PATH) och stannar med `pause` och ett begripligt
+     meddelande om något går fel, så att fönstret inte bara blinkar förbi;
+   - startskriptet installerar paketet från repots mapp `publicering/` med `R CMD INSTALL` när
+     versionen eller koden har ändrats (paketet har ingen kompilerad kod, så Rtools behövs inte);
+   - saknas ett beroende från CRAN frågar det om det får installeras;
+   - sedan kör det `fiskkartor::redigera()`. `pkgload` behövs inte.
 
 ### Inställningar
 
@@ -116,8 +135,15 @@ Första gången frågar verktyget efter tre mappar och sparar dem för användar
 ### Var uppgifterna finns
 
 - **Katalogen** är som i dag `katalog/katalog.xlsx` (med `katalog.csv` bredvid). Verktyget läser den med
-  `las_katalog()` och skriver med `skriv_katalog()`, via en tillfällig fil. Den går fortfarande att
-  öppna i Excel. Är filen öppen i Excel när verktyget ska spara, säger verktyget det.
+  `las_katalog()` och skriver med `skriv_katalog()`. Den går fortfarande att öppna i Excel.
+  - `skriv_katalog()` skriver i dag direkt med `writexl`. Den ändras så att den skriver till en
+    tillfällig fil och sedan byter namn. Är `katalog.xlsx` eller `katalog.csv` öppen i Excel på
+    Windows säger verktyget att filen måste stängas, och ingenting skrivs.
+  - **Ett utkast** har `visas` = `utkast` (i dag bara ja eller nej). `las_katalog()` godtar värdet,
+    `validera_rad()` rapporterar felen utan att raden räknas som trasig, och `publicera_alla()` hoppar
+    över raden med status `utkast`, så att ingen publicerar någon annans halvfärdiga karta av
+    misstag. När man publicerar ett utkast i verktyget sätts `visas` till ja. (I dag skriver
+    `skriv_katalog()` ett tomt `visas` för NA, vilket sedan blir ett cellfel.)
 - **Det publicerade** är dataträdets `katalog.json` och kartornas `metadata.json`.
 - **Silhuetterna** är `webb/src/assets/arter/silhuetter.json` och de två mönstren i repot.
 
@@ -127,7 +153,7 @@ Verktyget räknar ut statusen genom att jämföra katalogens rad med dataträdet
 
 | Status | Betyder |
 |---|---|
-| Utkast | Raden finns i katalogen men har aldrig publicerats |
+| Utkast | `visas` är `utkast`: raden har aldrig publicerats. Antalet fel visas bredvid |
 | Ändrad | Raden eller källfilen skiljer sig från det publicerade i dataträdet |
 | Inte skickad | Publicerad i dataträdet men inte skickad till webbplatsen |
 | Publicerad | Samma i katalogen, dataträdet och på webbplatsen |
@@ -136,17 +162,32 @@ Verktyget räknar ut statusen genom att jämföra katalogens rad med dataträdet
 
 Uppe till höger visar sidhuvudet antalet ändringar som inte är skickade.
 
+För att se om en källfil har ändrats behövs dess sha256. Källfilerna ligger på en nätverksdisk och
+kan vara flera hundra MB, så verktyget sparar `(sökväg, storlek, ändringstid) → sha256` i
+användarens cachemapp (`tools::R_user_dir("fiskkartor", "cache")`) och räknar bara om när storlek
+eller ändringstid har ändrats. Hashningen görs i bakgrunden, och statusen visar "Kontrolleras" tills
+den är klar.
+
 ### Arbetsflödet
 
 1. **Spara** skriver raden till `katalog.xlsx`. Raden får vara ofullständig: den blir ett utkast.
 2. **Publicera** kör `publicera()` för de valda raderna mot dataträdet. Det är samma funktion som i dag.
    Rader med fel publiceras inte, och felen visas vid fälten.
 3. **Skicka till webbplatsen** visar först en lista över vad som skickas (kartor, katalogen,
-   silhuetter). Sedan:
-   - kör den `skicka_data()` för dataträdet;
-   - committar `katalog/katalog.xlsx`, `katalog/katalog.csv` och de ändrade silhuettfilerna och pushar
-     dem till `main`. Har `main` ändrats sedan man hämtade, stoppar verktyget och visar vad som
-     krockar.
+   silhuetter). Webbplatsen ändras bara när GitHub Pages bygger, så ordningen är:
+   1. **Kontrollera båda grenarna först:** grenen `data` får inte ha ändrats sedan dataträdet hämtades,
+      och `main` får inte ligga före den lokala kopian. Annars skickas ingenting (se nästa avsnitt).
+      Kontrollera också att repot står på `main` och att inga andra filer är ändrade eller köade för
+      commit; annars stoppar verktyget och säger vilka filer det gäller.
+   2. **Skicka dataträdet** med `skicka_data(..., starta_pages = FALSE)`. Inget bygge startar, så
+      webbplatsen är oförändrad.
+   3. **Committa och pusha `main`:** bara de uttryckliga filerna (`katalog/katalog.xlsx`,
+      `katalog/katalog.csv` och de ändrade silhuettfilerna), aldrig `git add -A`. Pushen startar ett
+      enda bygge av webbplatsen, med både nya data och nya silhuetter.
+   4. **Finns inget nytt för `main`** startar verktyget bygget själv, en gång.
+
+   Misslyckas pushen till `main` efter att dataträdet har skickats har webbplatsen inte ändrats.
+   Verktyget säger det och erbjuder att försöka igen; då skickas bara det som återstår.
 
    När verktyget startar hämtar det `main` (`git pull --ff-only`) om det går utan krockar, och säger
    till om det inte går.
@@ -174,7 +215,8 @@ En person i taget räcker, men verktyget ska aldrig tappa någons ändringar.
    webbplatsen". Knapparna "Ny karta" och "Ny omgång".
 2. **Ny karta och ändra en karta** (Red-NyKarta), i tre spalter:
    - **Filerna:** man väljer filen i en filbläddrare som börjar i `filrot`. Verktyget gör en tillfällig
-     COG med `skriv_cog()` och visar den i portalens kartkomponent, med teckenförklaring. Under kartan
+     COG med `skriv_cog()` i bakgrunden och visar den i portalens kartkomponent, med teckenförklaring.
+     Tills den är klar visas förloppet. Under kartan
      står fakta om filen (koordinatsystem, upplösning, storlek, värden, nodata, ungefärlig storlek på
      webben) och kontrollen från `validera_raster()`.
    - **Den kontinuerliga filen** (`fil_kontinuerlig`, frivillig, finns för de flesta kartor) väljs i
@@ -193,7 +235,9 @@ En person i taget räcker, men verktyget ska aldrig tappa någons ändringar.
    - välj flera klassade filer eller en mapp i filbläddraren;
    - fyll i de gemensamma uppgifterna en gång;
    - en rad per karta med en liten karta, titel, art och livsstadium, förslag från filnamnen och
-     kontroll. Den kontinuerliga filen paras med den klassade efter samma regel som för en karta, och
+     kontroll. De små kartorna är snabba, nedskalade bilder (PNG i havsskalan, gjorda med terra i
+     bakgrunden) som dyker upp allt eftersom de blir klara. En full COG görs först när man öppnar en
+     karta i omgången. Den kontinuerliga filen paras med den klassade efter samma regel som för en karta, och
      raden visar om en kontinuerlig fil hittades;
    - "Fyll i från Excel" läser en tabell med en rad per karta (kolumnen `fil_klassad` och katalogens
      övriga kolumnnamn, också `fil_kontinuerlig`). Tabellen laddas upp i webbläsaren;
@@ -233,16 +277,27 @@ Förslagen är bara förslag och märks så i gränssnittet.
 ## Säkerhet
 
 - Servern lyssnar bara på `127.0.0.1`.
-- Varje anrop måste ha sessionens nyckel. Gränssnittet får den från adressen och skickar den i ett
-  huvud. `Host` måste vara `127.0.0.1:<port>` eller `localhost:<port>`, mot DNS-rebinding.
+- **Nyckeln blir en kaka.** Adressen `/?nyckel=<nyckel>` sätter en kaka med `HttpOnly` och
+  `SameSite=Strict` och skickar vidare till `/` (302), så att nyckeln inte står kvar i adressfältet
+  eller i webbläsarens historik. Kakan följer med av sig själv, också på kartans Range-anrop.
+- **Varje anrop** måste ha kakan, och `Host` måste vara `127.0.0.1:<port>` eller `localhost:<port>`
+  (mot DNS-rebinding). Anrop som ändrar något måste dessutom ha ett eget huvud (`X-Fiskkartor`), mot
+  förfalskade anrop från andra sidor.
+- **`Referrer-Policy: no-referrer`** på alla svar, så att inget om verktyget följer med när man klickar
+  på en länk ut (till exempel en DOI eller Artfakta).
+- **Förhandsvisningen** serveras av en egen funktion som tolkar `Range` och svarar `206 Partial
+  Content` med `Content-Range`, och läser bara de byte som efterfrågas. httpuv:s egen filservering
+  svarar alltid med hela filen.
 - Filbläddraren visar bara filer under `filrot`. Inga sökvägar utanför den godtas.
 - Git körs med användarens egna inloggningsuppgifter. Verktyget sparar aldrig lösenord eller nycklar.
 
 ## Test
 
 - **R (testthat):** API:ets funktioner testas utan server: status, förslag ur filnamn, flerändringar,
-  skrivning av katalogen, silhuetter och Git-flödet mot ett lokalt testrepo. Ett test startar servern
-  och kontrollerar nyckeln och `Host`.
+  skrivning av katalogen (också låst fil och utkast), hashcachen, silhuetter, bakgrundsjobben och
+  Git-flödet mot ett lokalt testrepo, i rätt ordning och med stopp när någon annan har skickat. Ett
+  test startar servern och kontrollerar kakan, `Host`, huvudet på ändrande anrop och Range-svaren
+  (206, `Content-Range`, rätt byte).
 - **Gränssnittet (Vitest och Playwright):** vyerna testas mot ett låtsas-API i Playwright, med axe för
   tillgängligheten.
 - **Ett test från början till slut** startar R-servern med testdata och lägger in en karta genom
@@ -265,6 +320,31 @@ frågor avgjordes av Claude:
   (till exempel aqua.slu.se) utan att gränssnittet ändras. GitHubs gränser (100 MB per fil, 950 MB
   totalt) kontrolleras som i dag.
 - **Statusarna Ändrad och Inte skickad** visas var för sig i kartlistan.
+
+## Efter den externa granskningen (09:43)
+
+En extern granskare läste designen. Det här ändrades:
+
+- **Bakgrundsjobb** i en egen R-process, med förlopp och möjlighet att avbryta, och snabba nedskalade
+  bilder i omgångar (se "Delarna").
+- **En egen filfunktion med Range-stöd** för förhandsvisningen. Granskaren hade rätt: httpuv:s
+  `staticPaths` svarar 200 med hela filen även på ett Range-anrop (provat med httpuv 1.6.14), och de
+  går dessutom förbi nyckelkontrollen.
+- **Skicka i rätt ordning** med kontroll av båda grenarna först och ett enda bygge av webbplatsen.
+  Granskaren föreslog att pusha `main` först. Den här designen skickar dataträdet först utan att
+  starta något bygge, eftersom webbplatsen bara ändras när Pages bygger: då startar pushen till `main`
+  ett enda bygge med allt på plats, och misslyckas den har webbplatsen inte ändrats.
+- **Kakan i stället för nyckeln i adressen**, `Referrer-Policy` och ett eget huvud på ändrande anrop.
+- **Startfilen** letar upp R på Windows, stannar vid fel och installerar paketet utan `pkgload`.
+- **`skriv_katalog()`** skriver via en tillfällig fil, säger till om filen är öppen i Excel, och
+  utkast får ett eget värde i `visas`.
+- **Hashcachen** för källfilerna på nätverksdisken.
+- **Git på `main`:** bara på grenen `main`, inga andra ändrade filer, bara de uttryckliga filerna.
+- **Det incheckade bygget** med fasta filnamn, utan källkartor, binärt i Git och utan cache.
+
+Granskaren frågade också om silhuetterna har dolda beroenden. Det har de inte: `silhuett()` och
+mönstren är skrivna i R med terra, som redan finns i paketet, och GDAL i terra läser PNG och JPEG.
+Varken magick, png-paketet eller Node behövs.
 
 ## Det byggaren avgör
 
