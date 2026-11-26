@@ -21,7 +21,7 @@
       <button type="button" class="knapp" onclick={onavbryt}>Avbryt</button>
     {/if}
   </div>
-  <p class="meddelande" class:fel={jobb.tillstand === 'fel'} role="status">{text}</p>
+  <p class="meddelande" class:fel={jobb.tillstand === 'fel'} role={jobb.tillstand === 'fel' ? 'alert' : 'status'}>{text}</p>
 </div>
 
 <style>
@@ -43,6 +43,7 @@
   .meddelande {
     margin: 0;
     min-height: 1.5em;
+    white-space: pre-line;
   }
   .meddelande.fel {
     color: var(--fel);

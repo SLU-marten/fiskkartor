@@ -2,7 +2,10 @@
   // Skalet: sidhuvudet, meddelandena från verktyget och den vy som hashen väljer. Vyerna för kartlistan,
   // ny karta, ny omgång, ändra flera och arter läggs till i vyer/ av de senare stegen; tills dess visar
   // skalet bara rubriken. Före första inställningen visas inställningarna oavsett hash.
-  import { onMount, tick } from 'svelte';
+  import { onDestroy, onMount, tick, untrack } from 'svelte';
+  import type { BorjaOmResultat } from './api';
+  import { Jobbkorning } from './jobb.svelte';
+  import Jobbrad from './komponenter/Jobbrad.svelte';
   import Huvud from './komponenter/Huvud.svelte';
   import Skicka from './komponenter/Skicka.svelte';
   import { laddaLage, lagestate } from './lage.svelte';
@@ -14,6 +17,28 @@
   let skickaOppen = $state(false);
 
   onMount(() => void laddaLage());
+
+  // Sidans jobbrad: jobbet som pågår när sidan öppnas eller sparas (Lage.jobb, till exempel hamta_data efter
+  // de första inställningarna), och jobbet som Skicka-dialogen lämnar över när den stängs under ett jobb.
+  const skal = new Jobbkorning();
+  let skalResultat = $state<BorjaOmResultat | null>(null);
+  let skalDold = $state(false);
+  onDestroy(() => skal.avsluta());
+
+  async function folj(id: string) {
+    lagestate.foljd = id;
+    skalDold = false;
+    skalResultat = null;
+    const slut = await skal.starta(id);
+    if (!slut) return;
+    if (slut.tillstand === 'klar' && slut.typ === 'borja_om') skalResultat = (slut.resultat as BorjaOmResultat | null) ?? { fil: null };
+    await laddaLage();
+  }
+
+  $effect(() => {
+    const id = lagestate.lage?.jobb;
+    if (id && id !== lagestate.foljd) untrack(() => void folj(id));
+  });
 
   const lage = $derived(lagestate.lage);
   const visaInstallningar = $derived(!!lage && (!lage.installningar || rutt.vy === 'installningar'));
@@ -45,6 +70,26 @@
   {:else if !lage}
     <p role="status">Hämtar verktygets läge …</p>
   {:else}
+    {#if skal.jobb && !skalDold}
+      <section class="jobbskal" aria-label="Pågående arbete">
+        <Jobbrad jobb={skal.jobb} onavbryt={() => skal.avbryt()} />
+        {#if skalResultat}
+          <p class="notis">
+            {#if skalResultat.fil}
+              Dina egna ändringar är sparade i filen <code>{skalResultat.fil}</code>. Öppna den och gör ändringarna igen i verktyget.
+            {:else}
+              Inga egna ändringar behövde sparas.
+            {/if}
+          </p>
+        {/if}
+        {#if !skal.pagar}
+          <div><button type="button" class="knapp" onclick={() => (skalDold = true)}>Dölj meddelandet</button></div>
+        {/if}
+      </section>
+    {/if}
+    {#if skal.fel}
+      <p class="felruta" role="alert">{skal.fel}</p>
+    {/if}
     {#if lage.meddelanden.length > 0}
       <div class="meddelanden" role="status">
         {#each lage.meddelanden as m (m)}
@@ -67,7 +112,7 @@
 </footer>
 
 {#if skickaOppen}
-  <Skicka onstang={stangSkicka} />
+  <Skicka onstang={stangSkicka} overlamna={folj} />
 {/if}
 
 <style>
@@ -84,6 +129,19 @@
     margin: 0;
     font-size: 2rem;
     font-weight: 400;
+  }
+  .jobbskal {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    margin-bottom: 1rem;
+    padding: 0.75rem 1rem;
+    border: 1px solid var(--kortkant);
+    border-radius: 4px;
+    background: var(--yta);
+  }
+  code {
+    overflow-wrap: anywhere;
   }
   .meddelanden {
     display: flex;

@@ -1,6 +1,8 @@
 // API-klienten till den lokala R-servern, och typerna i avtalet (globala-villkor.md och api-tillagg.md).
 // Alla ändrande anrop skickar X-Fiskkartor: 1, annars svarar servern 403.
 
+import type { Karta } from '../lib/katalog';
+
 // Katalogens kolumner i den ordning de har i katalog.xlsx (KATALOG_KOLUMNER i publicering/R/katalog.R).
 export const KATALOG_KOLUMNER = [
   'id', 'titel', 'projekt', 'kalla', 'citering', 'ar', 'kvalitet', 'licens', 'kontakt',
@@ -65,7 +67,8 @@ export type Jobb = {
 
 // Svaren per anrop (api-tillagg.md ändrar några av svaren i globala-villkor.md).
 export type KartorSvar = { kartor: KartRad[]; jobb: string | null };
-export type KartaSvar = KartRad & { publicerad: Rad | null };
+// publicerad är katalog.json-posten (portalens Karta: versioner, visas som boolean, ar som tal) eller null.
+export type KartaSvar = KartRad & { publicerad: Karta | null };
 export type SparaSvar = KartRad & { meddelanden?: string[] };
 export type FlerasvarMedMeddelanden = { andringar: Andring[]; meddelanden?: string[] };
 export type DoljSvar = { kartor: KartRad[]; meddelanden?: string[] };

@@ -23,6 +23,7 @@ export const JOBBTEXT: Record<string, string> = {
   borja_om: 'Börjar om från den senaste versionen',
   publicera: 'Publicerar',
   hasha: 'Kontrollerar källfilerna',
+  hamta_data: 'Hämtar dataträdet',
   filfakta: 'Läser filen',
   forhandsvisning: 'Gör förhandsvisningen',
   miniatyrer: 'Gör miniatyrerna',

@@ -6,6 +6,12 @@ export class Jobbkorning {
   jobb = $state<Jobb | null>(null);
   fel = $state<string | null>(null);
   #styr: AbortController | null = null;
+  #avslutad = false;
+
+  /** Sant efter avsluta(): då börjar starta() aldrig om. */
+  get avslutad(): boolean {
+    return this.#avslutad;
+  }
 
   get pagar(): boolean {
     return this.jobb?.tillstand === 'pagar';
@@ -14,6 +20,7 @@ export class Jobbkorning {
   /** Väntar på jobbet. Ger det sista läget, eller null om väntan stoppades eller frågan misslyckades (då står texten i `fel`). */
   async starta(id: string): Promise<Jobb | null> {
     this.stoppa();
+    if (this.#avslutad) return null;
     const styr = new AbortController();
     this.#styr = styr;
     this.fel = null;
@@ -40,6 +47,12 @@ export class Jobbkorning {
     } catch (e) {
       this.fel = e instanceof ApiFel ? e.message : 'Jobbet gick inte att avbryta.';
     }
+  }
+
+  /** Slutet för komponenten som äger väntan: stoppar och hindrar att starta() börjar fråga efteråt. */
+  avsluta(): void {
+    this.#avslutad = true;
+    this.stoppa();
   }
 
   stoppa(): void {

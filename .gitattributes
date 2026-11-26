@@ -1,1 +1,4 @@
+# Webbens textfiler lagras med LF i repot oavsett plattform (autocrlf=true på Windows ger annars CRLF i
+# bygget, och CI på Linux ser då en skillnad). Binärfiler (typsnitt, png, tif) hittas av text=auto.
+webb/** text=auto eol=lf
 publicering/inst/redigera/** -text

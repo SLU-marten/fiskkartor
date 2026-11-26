@@ -1,6 +1,6 @@
 // Gränssnittets grund: inställningar, sidhuvudet, Skicka-dialogen och API-anropen.
 import { expect, test } from '@playwright/test';
-import { granska, jobbForlopp, lage, startaRedigering, svar, type Redigering } from './hjalp';
+import { foljd, granska, jobb, jobbForlopp, lage, startaRedigering, svar, type Redigering } from './hjalp';
 
 let r: Redigering | undefined;
 test.afterEach(async () => {
@@ -112,7 +112,7 @@ test('Skicka visar vad som skickas och förloppet', async ({ page }) => {
   await expect(dialog.getByRole('button', { name: 'Avbryt' })).toHaveCount(0);
   expect(r.fragor('POST', '/api/skicka')).toHaveLength(1);
   // Lägesraden läses om när jobbet är klart.
-  expect(r.fragor('GET', '/api/lage').length).toBeGreaterThanOrEqual(2);
+  await expect.poll(() => r!.fragor('GET', '/api/lage').length).toBeGreaterThanOrEqual(2);
 
   await dialog.getByRole('button', { name: 'Stäng' }).click();
   await expect(dialog).toBeHidden();
@@ -235,4 +235,113 @@ test('axe utan anmärkningar', async ({ page }) => {
   await page.getByRole('button', { name: 'Skicka', exact: true }).click();
   await expect(page.getByRole('progressbar')).toBeVisible();
   expect(await granska(page)).toEqual([]);
+});
+
+const FEL_SKICK = 'Dataträdet är skickat men inte katalogen. Webbplatsen har inte ändrats. Försök igen.\nDetaljer på en andra rad.';
+
+test('efter ett misslyckat skickajobb visas felet och Försök igen skickar på nytt', async ({ page }) => {
+  let omgang = 0;
+  r = await startaRedigering(page, {
+    'GET /api/lage': lage({ ejSkickade: 2 }),
+    'GET /api/skicka': SKICKAS,
+    'POST /api/skicka': () => ({ jobb: `j${++omgang}` }),
+    'GET /api/jobb/j1': jobb('fel', { id: 'j1', meddelande: FEL_SKICK }),
+    'GET /api/jobb/j2': jobb('klar', { id: 'j2', andel: 1, meddelande: 'Klart' }),
+  });
+  await page.goto(r.adress);
+  await page.getByRole('button', { name: 'Skicka till webbplatsen' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Skicka', exact: true }).click();
+  await expect(dialog.getByRole('alert')).toContainText('Dataträdet är skickat men inte katalogen');
+  await expect(dialog.getByRole('alert')).toHaveCSS('white-space', 'pre-line');
+  await dialog.getByRole('button', { name: 'Försök igen' }).click();
+  await expect(dialog.getByRole('button', { name: 'Skicka', exact: true })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Skicka', exact: true }).click();
+  await expect(dialog.getByRole('status')).toContainText('Klart');
+  expect(r.fragor('POST', '/api/skicka')).toHaveLength(2);
+  expect(r.fragor('GET', '/api/skicka').length).toBeGreaterThanOrEqual(2);
+});
+
+test('ett misslyckat POST /api/skicka ger Försök igen', async ({ page }) => {
+  r = await startaRedigering(page, {
+    'GET /api/lage': lage({ ejSkickade: 2 }),
+    'GET /api/skicka': SKICKAS,
+    'POST /api/skicka': svar(409, { fel: 'Ett jobb pågår redan. Vänta tills det är klart.' }),
+  });
+  await page.goto(r.adress);
+  await page.getByRole('button', { name: 'Skicka till webbplatsen' }).click();
+  await page.getByRole('button', { name: 'Skicka', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('Ett jobb pågår redan');
+  await expect(page.getByRole('button', { name: 'Skicka', exact: true })).toBeVisible();
+});
+
+test('ett jobb som pågår när sidan öppnas visas i sidans jobbrad och läget läses om när det är klart', async ({ page }) => {
+  r = await startaRedigering(page, {
+    'GET /api/lage': foljd(lage({ jobb: 'j1' }), lage({ jobb: null, ejSkickade: 4 })),
+    ...jobbForlopp('j1', [
+      { tillstand: 'pagar', andel: 0.3, typ: 'hamta_data', meddelande: 'Hämtar dataträdet' },
+      { tillstand: 'klar', andel: 1, typ: 'hamta_data', meddelande: 'Dataträdet är hämtat' },
+    ]),
+  });
+  await page.goto(r.adress);
+  await expect(page.getByRole('progressbar', { name: 'Hämtar dataträdet' })).toBeVisible();
+  await expect(page.getByText('Dataträdet är hämtat')).toBeVisible();
+  await expect(page.getByText('4 ändringar är inte skickade')).toBeVisible();
+});
+
+test('jobbraden visas efter första sparade inställningarna när servern startat hamta_data', async ({ page }) => {
+  r = await startaRedigering(page, {
+    'GET /api/lage': lage({ installningar: null }),
+    'PUT /api/installningar': lage({ jobb: 'h1' }),
+    ...jobbForlopp('h1', [{ tillstand: 'pagar', andel: 0.5, typ: 'hamta_data', meddelande: 'Hämtar dataträdet' }]),
+  });
+  await page.goto(r.adress);
+  await page.getByLabel('Repo', { exact: false }).fill('C:/fiskkartor');
+  await page.getByLabel('Källfiler', { exact: false }).fill('N:/kartor');
+  await page.getByRole('button', { name: 'Spara inställningarna' }).click();
+  await expect(page.getByRole('progressbar')).toBeVisible();
+  await expect(page.getByText('Hämtar dataträdet', { exact: true }).first()).toBeVisible();
+  expect(await granska(page)).toEqual([]);
+});
+
+const BORJA_OM = {
+  'GET /api/lage': lage({ ejSkickade: 2 }),
+  'GET /api/skicka': { ...SKICKAS, hinder: ['Någon annan har skickat till main. Starta om.'] },
+};
+
+test('stängs dialogen under Börja om visar sidans jobbrad resultatet', async ({ page }) => {
+  r = await startaRedigering(page, {
+    ...BORJA_OM,
+    'POST /api/borja-om': { jobb: 'b1' },
+    ...jobbForlopp('b1', [
+      { tillstand: 'pagar', andel: null, typ: 'borja_om', meddelande: 'Hämtar main' },
+      { tillstand: 'pagar', andel: null, typ: 'borja_om', meddelande: 'Hämtar main' },
+      { tillstand: 'klar', andel: 1, typ: 'borja_om', meddelande: 'Klart', resultat: { fil: 'C:/Users/m/egna.xlsx' } },
+    ]),
+  });
+  await page.goto(r.adress);
+  await page.getByRole('button', { name: 'Skicka till webbplatsen' }).click();
+  await page.getByRole('button', { name: 'Börja om från deras version' }).click();
+  await expect(page.getByRole('progressbar')).toBeVisible();
+  await page.getByRole('button', { name: 'Stäng' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByText('C:/Users/m/egna.xlsx')).toBeVisible();
+});
+
+test('stängs dialogen medan POST /api/borja-om väntar tar sidan över jobbet, en gång', async ({ page }) => {
+  r = await startaRedigering(page, {
+    ...BORJA_OM,
+    'POST /api/borja-om': async () => {
+      await new Promise((k) => setTimeout(k, 400));
+      return { jobb: 'b1' };
+    },
+    ...jobbForlopp('b1', [{ tillstand: 'klar', andel: 1, typ: 'borja_om', meddelande: 'Klart', resultat: { fil: null } }]),
+  });
+  await page.goto(r.adress);
+  await page.getByRole('button', { name: 'Skicka till webbplatsen' }).click();
+  await page.getByRole('button', { name: 'Börja om från deras version' }).click();
+  await page.getByRole('button', { name: 'Stäng' }).click();
+  await expect(page.getByText('Inga egna ändringar behövde sparas.')).toBeVisible();
+  await page.waitForTimeout(1200);
+  expect(r.fragor('GET', '/api/jobb/b1')).toHaveLength(1);
 });

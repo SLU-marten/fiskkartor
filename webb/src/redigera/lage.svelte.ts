@@ -2,7 +2,8 @@
 // något som räknas som "ej skickat" anropar laddaLage() efteråt, så att antalet i sidhuvudet stämmer.
 import { ApiFel, hamta, type Lage } from './api';
 
-export const lagestate = $state<{ lage: Lage | null; fel: string | null }>({ lage: null, fel: null });
+// foljd: id på jobbet som en komponent redan väntar på, så att sidans jobbrad inte väntar på samma jobb.
+export const lagestate = $state<{ lage: Lage | null; fel: string | null; foljd: string | null }>({ lage: null, fel: null, foljd: null });
 
 export async function laddaLage(): Promise<Lage | null> {
   try {

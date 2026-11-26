@@ -12,6 +12,12 @@
 //   expect(r.fragor('PUT', '/api/kartor/torsk')[0].json).toEqual({ rad: {...}, grund: null });
 //   await r.stang();                                            // i afterEach
 //
+// Ett svar får vara en async funktion (för att dröja med svaret). Förhandsvisningsfiler serveras med
+// Range ur en fixturmapp: startaRedigering(page, svar, { forhandsvisning: '<mapp>' }) ger
+// /forhandsvisning/<16 hex>/<fil> ur <mapp>/<16 hex>/<fil> (206 med rätt byte), om inget svar i
+// `svar` matchar sökvägen. Frågor i nycklar jämförs avkodade och NFC-normaliserade, så
+// 'GET /api/filer?mapp=NMK Trål' matchar både kodade och NFD-skrivna anrop.
+//
 // Nycklarna är "METOD /sökväg". ":namn" i sökvägen matchar ett led, och en nyckel med ?fråga matchar
 // bara den frågan. Exakta nycklar går före mönster. GET /api/lage får ett standardsvar (lage()) om
 // testet inte anger något. Ett anrop utan svar ger 404, precis som servern, och syns i r.omatchade.
@@ -43,7 +49,7 @@ const SVAR = Symbol('svar');
 type Tagg = { [SVAR]: true; status: number; json?: unknown; kropp?: Buffer; typ?: string };
 const FOLJD = Symbol('foljd');
 type Foljd = { [FOLJD]: true; svar: Mock[] };
-export type Mock = unknown | Tagg | Foljd | ((f: Fraga) => unknown);
+export type Mock = unknown | Tagg | Foljd | ((f: Fraga) => unknown | Promise<unknown>);
 export type Svar = Record<string, Mock>;
 
 /** Ett svar med annan status än 200. Fel ser ut som servern: svar(409, { fel: '…' }). */
@@ -99,8 +105,31 @@ function matcha(mall: string, sokvag: string): boolean {
   return a.length === b.length && a.every((d, i) => d.startsWith(':') || d === b[i]);
 }
 
-export async function startaRedigering(page: Page, svaren: Svar = {}): Promise<Redigering> {
+/** Avkodar och NFC-normaliserar en fråga ("?mapp=NMK%20Tr%C3%A5l" och NFD-skrivna tecken blir lika). */
+function normalfraga(q: string): string {
+  const utan = q.replace(/^\?/, '');
+  const delar = utan.split('&').map((d) => {
+    const [k, ...v] = d.split('=');
+    const av = (t: string) => {
+      try {
+        return decodeURIComponent(t.replace(/\+/g, ' '));
+      } catch {
+        return t;
+      }
+    };
+    return `${av(k)}=${av(v.join('='))}`;
+  });
+  return (utan ? '?' + delar.join('&') : '').normalize('NFC');
+}
+
+export type Alternativ = {
+  /** Mapp med <16 hex>/<fil> som serveras under /forhandsvisning/ med Range. */
+  forhandsvisning?: string;
+};
+
+export async function startaRedigering(page: Page, svaren: Svar = {}, alternativ: Alternativ = {}): Promise<Redigering> {
   const server = await startaRangeServer(BYGGE);
+  const filserver = alternativ.forhandsvisning ? await startaRangeServer(alternativ.forhandsvisning) : null;
   const tabell = new Map<string, Mock>(Object.entries({ 'GET /api/lage': lage(), ...svaren }));
   const rakna = new Map<string, number>();
   const loggen: Fraga[] = [];
@@ -109,8 +138,15 @@ export async function startaRedigering(page: Page, svaren: Svar = {}): Promise<R
 
   function hitta(f: Fraga, med: string): [string, Mock] | null {
     const metod = `${f.metod} `;
-    const exakt = [`${metod}${f.sokvag}${med}`, `${metod}${f.sokvag}`];
-    for (const n of exakt) if (tabell.has(n)) return [n, tabell.get(n)];
+    const fraga = normalfraga(med);
+    for (const [n, m] of tabell) {
+      if (!n.startsWith(metod)) continue;
+      const i = n.indexOf('?');
+      if (i < 0) continue;
+      if (n.slice(metod.length, i) === f.sokvag && normalfraga(n.slice(i)) === fraga) return [n, m];
+    }
+    const enkel = `${metod}${f.sokvag}`;
+    if (tabell.has(enkel)) return [enkel, tabell.get(enkel)];
     for (const [n, m] of tabell) {
       if (!n.startsWith(metod) || n.includes('?')) continue;
       if (matcha(n.slice(metod.length), f.sokvag)) return [n, m];
@@ -118,8 +154,8 @@ export async function startaRedigering(page: Page, svaren: Svar = {}): Promise<R
     return null;
   }
 
-  function utvardera(nyckel: string, mock: Mock, f: Fraga): unknown {
-    if (typeof mock === 'function') return utvardera(nyckel, mock(f), f);
+  async function utvardera(nyckel: string, mock: Mock, f: Fraga): Promise<unknown> {
+    if (typeof mock === 'function') return utvardera(nyckel, await mock(f), f);
     if (mock && typeof mock === 'object' && FOLJD in mock) {
       const lista = (mock as Foljd).svar;
       const i = rakna.get(nyckel) ?? 0;
@@ -157,11 +193,15 @@ export async function startaRedigering(page: Page, svaren: Svar = {}): Promise<R
       return json_(403, { fel: 'Saknar huvudet X-Fiskkartor.' });
     }
     const traff = hitta(f, url.search);
+    if (!traff && filserver && f.metod === 'GET') {
+      const m = /^\/forhandsvisning\/([0-9a-f]{16}\/[^/]+)$/.exec(url.pathname);
+      if (m) return route.fulfill({ response: await route.fetch({ url: `${filserver.url}/${m[1]}` }) });
+    }
     if (!traff) {
       omatchade.push(f);
       return json_(404, { fel: `Inget låtsassvar för ${f.metod} ${f.sokvag}` });
     }
-    const ut = utvardera(traff[0], traff[1], f);
+    const ut = await utvardera(traff[0], traff[1], f);
     if (ut && typeof ut === 'object' && SVAR in ut) {
       const s = ut as Tagg;
       if (s.kropp) return route.fulfill({ status: s.status, contentType: s.typ, body: s.kropp });
@@ -178,6 +218,9 @@ export async function startaRedigering(page: Page, svaren: Svar = {}): Promise<R
     omatchade,
     utanHuvud,
     satt: (nyckel, mock) => void tabell.set(nyckel, mock),
-    stang: () => server.stang(),
+    stang: async () => {
+      await server.stang();
+      await filserver?.stang();
+    },
   };
 }

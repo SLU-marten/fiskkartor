@@ -6,12 +6,13 @@
   import { onDestroy, onMount } from 'svelte';
   import { ApiFel, andra, hamta, type BorjaOmResultat, type JobbSvar, type Skickas } from '../api';
   import { Jobbkorning } from '../jobb.svelte';
-  import { laddaLage } from '../lage.svelte';
+  import { laddaLage, lagestate } from '../lage.svelte';
   import { arAndrasSkick } from '../text';
   import Jobbrad from './Jobbrad.svelte';
 
-  type Props = { onstang: () => void };
-  let { onstang }: Props = $props();
+  // overlamna: jobbet som fortfarande pågår när dialogen stängs. Sidans jobbrad tar över det.
+  type Props = { onstang: () => void; overlamna: (jobb: string) => void };
+  let { onstang, overlamna }: Props = $props();
 
   let dialog: HTMLDialogElement;
   let rubrik: HTMLHeadingElement;
@@ -41,14 +42,21 @@
     rubrik.focus();
     void laddaSkickas();
   });
-  onDestroy(() => korning.stoppa());
+  onDestroy(() => {
+    const pagaende = korning.pagar ? korning.jobb?.id : null;
+    korning.avsluta();
+    if (pagaende) overlamna(pagaende);
+  });
 
   async function kor(typ: 'skicka' | 'borja_om', sokvag: string) {
     fel = null;
     upptagen = true;
     try {
       const { jobb } = await andra<JobbSvar>('POST', sokvag);
+      // Stängdes dialogen medan anropet väntade tar sidan över jobbet; här väntar vi inte på det.
+      if (korning.avslutad) return overlamna(jobb);
       aktion = typ;
+      lagestate.foljd = jobb;
       const slut = await korning.starta(jobb);
       if (slut?.tillstand === 'klar') {
         if (typ === 'borja_om') sparadFil = (slut.resultat as BorjaOmResultat | null) ?? { fil: null };
@@ -59,6 +67,15 @@
     } finally {
       upptagen = false;
     }
+  }
+
+  // Efter ett misslyckat jobb: tillbaka till vad som skickas, med nytt läge.
+  async function forsokIgen() {
+    aktion = null;
+    korning.jobb = null;
+    korning.fel = null;
+    fel = null;
+    await Promise.all([laddaSkickas(), laddaLage()]);
   }
 
   function stang() {
@@ -137,6 +154,9 @@
   {/if}
 
   <div class="knappar">
+    {#if aktion && (korning.jobb?.tillstand === 'fel' || korning.jobb?.tillstand === 'avbrutet' || korning.fel)}
+      <button type="button" class="knapp primar" onclick={forsokIgen}>Försök igen</button>
+    {/if}
     {#if skickas && !aktion}
       {#if andrasSkick}
         <button type="button" class="knapp" disabled={upptagen} onclick={() => kor('borja_om', '/api/borja-om')}
