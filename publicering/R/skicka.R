@@ -4,15 +4,33 @@
 
 .MB <- 2^20
 
-# Kör git och stoppa med git:s egen utskrift vid fel.
-.git <- function(args, mapp = NULL) {
+# Kör git och ger list(ok, utskrift) utan att stoppa. Med `natverk = TRUE` sätts GIT_TERMINAL_PROMPT=0
+# och GCM_INTERACTIVE=never under anropet, så att en saknad inloggning ger fel direkt i stället för
+# att vänta på inmatning (verktygets server är enkeltrådad). Lagrade inloggningar fungerar som vanligt.
+.git_utfall <- function(args, mapp = NULL, natverk = FALSE) {
   if (!nzchar(Sys.which("git"))) stop("Hittar inte git. Installera Git och försök igen.", call. = FALSE)
+  if (natverk) {
+    namn <- c("GIT_TERMINAL_PROMPT", "GCM_INTERACTIVE")
+    fore <- Sys.getenv(namn, unset = NA_character_)
+    Sys.setenv(GIT_TERMINAL_PROMPT = "0", GCM_INTERACTIVE = "never")
+    on.exit({
+      for (i in seq_along(namn)) {
+        if (is.na(fore[[i]])) Sys.unsetenv(namn[i]) else do.call(Sys.setenv, stats::setNames(list(fore[[i]]), namn[i]))
+      }
+    }, add = TRUE)
+  }
   helt <- c(if (!is.null(mapp)) c("-C", mapp), args)
   ut <- suppressWarnings(system2("git", shQuote(helt), stdout = TRUE, stderr = TRUE))
-  if (!is.null(attr(ut, "status"))) {
-    stop(sprintf("git %s misslyckades:\n%s", args[1], paste(ut, collapse = "\n")), call. = FALSE)
+  list(ok = is.null(attr(ut, "status")), utskrift = as.character(ut))
+}
+
+# Kör git och stoppa med git:s egen utskrift vid fel.
+.git <- function(args, mapp = NULL, natverk = FALSE) {
+  r <- .git_utfall(args, mapp, natverk)
+  if (!r$ok) {
+    stop(sprintf("git %s misslyckades:\n%s", args[1], paste(r$utskrift, collapse = "\n")), call. = FALSE)
   }
-  ut
+  r$utskrift
 }
 
 .gren_finns <- function(remote, gren) {

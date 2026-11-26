@@ -1,17 +1,3 @@
-git <- function(...) {
-  ut <- suppressWarnings(system2("git", c(...), stdout = TRUE, stderr = TRUE))
-  if (!is.null(attr(ut, "status"))) return(NA_character_)
-  ut
-}
-
-bar_repo <- function() {
-  skip_if(!nzchar(Sys.which("git")), "git saknas")
-  r <- tempfile("bar")
-  dir.create(r)
-  git("init", "--bare", "--quiet", r)
-  r
-}
-
 # Ett dataträd med filer. `filer` är en namngiven lista: relativ sökväg = innehåll.
 datatrad <- function(filer) {
   mapp <- tempfile("data")
