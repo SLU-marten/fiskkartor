@@ -32,8 +32,8 @@
 #' en namngiven character-vektor från kallhash(), nycklad på de absoluta sökvägar som skickades dit,
 #' alltså file.path(filrot, rel) med `rel` ur katalogen (NA = nås inte eller inte beräknad än).
 #' Reglerna tillämpas i ordning: utkast, fel, dold (aldrig publicerad), kontrolleras, andrad,
-#' inte_skickad, dold, publicerad. En dold publicerad karta hoppar över kontrolleras och jämförs utan
-#' källfilernas hash.
+#' inte_skickad, dold, publicerad. En dold publicerad karta hoppar över kontrolleras och jämförs bara
+#' på visas (inte på text eller källfilernas hash).
 karta_status <- function(df, lokalt, webb, hashar, filrot) {
   n <- nrow(df)
   filrot_finns <- !is.null(filrot) && length(filrot) == 1 && !is.na(filrot) && dir.exists(filrot)
@@ -57,8 +57,9 @@ karta_status <- function(df, lokalt, webb, hashar, filrot) {
     } else if (isFALSE(visas) && !publicerad_lokalt) {
       "dold"
     } else {
-      # En dold karta som är publicerad jämförs bara på text och visas: publicera() läser aldrig dess
-      # filer, så den väntar inte på källfilens hash och reagerar inte på en ändrad källfil.
+      # En dold karta som är publicerad jämförs bara på visas: publicera() läser aldrig dess filer och
+      # ändrar aldrig dess text (bara visas), så varken källfilens hash eller en ändrad text får ge
+      # kontrolleras eller andrad. Texten publiceras när kartan visas igen.
       dold <- isFALSE(visas)
       rel <- .kallfiler(rad)
       sha <- if (dold) character(0) else vapply(rel, function(r) .hash_for(hashar, filrot, r), "")
@@ -73,11 +74,13 @@ karta_status <- function(df, lokalt, webb, hashar, filrot) {
         akt_sha <- if (length(akt)) {
           c(klassad = akt[[1]]$klassad$kallaSha256, kontinuerlig = akt[[1]]$kontinuerlig$kallaSha256)
         } else character(0)
-        text_lika <- identical(.till_json(.rad_text(rad, visas)),
-                               .till_json(lok[setdiff(names(lok), .STATUS_UTAN)]))
-        filer_andrade <- !dold && (!identical(sha[names(sha)], akt_sha[names(sha)]) ||
-                                     length(akt_sha) != length(sha))
-        if (!text_lika || filer_andrade) {
+        andrad <- if (dold) {
+          !isFALSE(lok$visas)
+        } else {
+          !identical(.till_json(.rad_text(rad, visas)), .till_json(lok[setdiff(names(lok), .STATUS_UTAN)])) ||
+            !identical(sha[names(sha)], akt_sha[names(sha)]) || length(akt_sha) != length(sha)
+        }
+        if (andrad) {
           "andrad"
         } else if (!(id %in% names(webb)) ||
                    !identical(.till_json(lok), .till_json(webb[[id]]))) {

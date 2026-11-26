@@ -93,10 +93,21 @@ test_that("en dold publicerad karta väntar inte på källfilens hash och reager
   expect_equal(status_av(m, filrot = NA_character_, hashar = character(0)), "dold")
   m$hashar[] <- strrep("a", 64)
   expect_equal(status_av(m), "dold")
-  # visas och texten jämförs fortfarande
+  # visas jämförs fortfarande: inte skickad, och en publicerad post som fortfarande visas
   expect_equal(status_av(m, webb = list()), "inte_skickad")
   m2 <- statusmiljo()
   m2$df$visas <- FALSE
   m2$hashar[] <- NA_character_
   expect_equal(status_av(m2), "andrad")
+})
+
+test_that("en dold publicerad karta jämförs bara på visas, inte på texten", {
+  m <- statusmiljo()
+  m$df$visas <- FALSE
+  m$lokalt[[1]]$visas <- FALSE
+  m$webb <- m$lokalt
+  # publicera() ändrar aldrig texten i en dold karta, så en ändrad text får inte ge andrad
+  m$df$citering <- "Ändrad citering 2026"
+  expect_equal(status_av(m), "dold")
+  expect_equal(status_av(m, webb = list()), "inte_skickad")
 })
