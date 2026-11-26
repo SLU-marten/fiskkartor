@@ -38,17 +38,32 @@ Red-AndraFlera och Red-NyArt).
   - alla anrop utom GET och HEAD kräver huvudet `X-Fiskkartor: 1`, annars 403;
   - alla svar har `Referrer-Policy: no-referrer`; gränssnittets filer har `Cache-Control: no-store`;
   - sökvägar från gränssnittet är relativa till `filrot`; `..`, absoluta sökvägar och symlänkar ut ur
-    `filrot` ger 400.
+    `filrot` ger 400. Kontrollen (`.inom_filrot(filrot, rel)`) jämför `normalizePath(winslash = "/")`
+    med ett avslutande `/` på roten (så att `C:/filrot2` inte godtas mot `C:/filrot`), utan hänsyn
+    till skiftläge på Windows;
+  - `/forhandsvisning/<hash>/<fil>` godtar bara `<hash>` som 16 hexadecimala tecken och `<fil>` som
+    `visning.tif`, `visning_3006.tif`, `radata.tif` eller `radata_3006.tif`; `/miniatyr/<hash>.png`
+    bara 16 hexadecimala tecken. Samma 16 tecken används som mappnamn på disk.
 - **Inställningar:** `tools::R_user_dir("fiskkartor", "config")/installningar.json` med `repo`,
   `filrot` och `data`. Cache i `tools::R_user_dir("fiskkartor", "cache")`.
 - **Utkast:** `visas` = `utkast` i `katalog.xlsx`.
 - **Publicerat skrivs aldrig om:** `publicera()` och `skicka_data()` behåller sina regler.
 - **Bygget:** `publicering/inst/redigera/` har fasta filnamn (`assets/[name].js`, `assets/[name].css`),
-  inga `.map`-filer, och `publicering/inst/redigera/** -text` i `.gitattributes`.
+  inga `.map`-filer, och `publicering/inst/redigera/** -text` i `.gitattributes`. Startsidan heter
+  `redigera.html` (Vite behåller ingångens namn), och servern serverar den för `/`.
+- **Kartan i verktyget:** portalens `Karta.svelte` med `cartoNyckel: ""` (portalens CARTO-nyckel är
+  begränsad till portalens adresser och skulle ge 403 från `127.0.0.1`), inuti `{#key kf.fil}` så
+  att kartan anpassar sig efter varje ny fil, och med en `dataUrl` som slutar på `/`.
+- **Testmiljöer** får egna inställningar och egen cache: `redigera()` tar `installningsfil` och
+  `cachemapp`, så att ett test aldrig läser eller skriver användarens riktiga filer.
 
 ### API:et (avtalet mellan Task 12 och Task 13–18)
 
-Alla svar är JSON. Fel ger `{ "fel": "<svensk text>" }` med 400, 403, 404, 409 eller 500.
+Alla svar är JSON. Fel ger `{ "fel": "<svensk text>" }` med 400, 403, 404, 409 eller 500. Nycklarna i
+JSON följer typerna nedan (camelCase); API-lagret i R döper om från R:s namn (till exempel
+`art_kand` → `artKand`, `skala_kalla` → `skalaKalla`). Uppladdade filer sparas med rätt ändelse,
+tagen ur `Content-Type` eller ur filens första byte (PNG `89 50 4E 47` → `.png`, JPEG `FF D8` →
+`.jpg`, ZIP `50 4B` → `.xlsx`), eftersom readxl och GDAL avgör formatet på ändelsen.
 
 | Anrop | Svar |
 |---|---|
@@ -60,7 +75,7 @@ Alla svar är JSON. Fel ger `{ "fel": "<svensk text>" }` med 400, 403, 404, 409 
 | `POST /api/kontrollera` `{ rad: Rad }` | `{ fel: string[] }` |
 | `GET /api/filer?mapp=<rel>` | `{ mappar: string[], filer: { namn, bytes }[] }` (bara `.tif`/`.tiff`) |
 | `POST /api/filfakta` `{ fil }` | `{ jobb }`; resultatet är `Filfakta` |
-| `POST /api/forhandsvisning` `{ fil, roll }` | `{ jobb }`; resultatet är `{ url, fil, epsg, hash }` |
+| `POST /api/forhandsvisning` `{ fil, roll, klasser, ofargadeKlasser, skalaKalla }` | `{ jobb }`; resultatet är `{ url, fil, epsg, hash }`, där `url` slutar på `/` |
 | `GET /forhandsvisning/:nyckel/:fil` | filen, med Range-stöd |
 | `POST /api/miniatyrer` `{ filer }` | `{ jobb }`; resultatet är `{ [fil]: url }`, PNG under `/miniatyr/` |
 | `POST /api/forslag` `{ filer }` | `{ forslag: Forslag[] }` |
@@ -68,6 +83,7 @@ Alla svar är JSON. Fel ger `{ "fel": "<svensk text>" }` med 400, 403, 404, 409 
 | `POST /api/flera/sammanfatta` `{ ids }` | `{ falt: Record<string, { varde: string \| null, antal: number }[]> }` |
 | `POST /api/flera/forhandsvisa` `{ ids, andringar }` | `{ andringar: Andring[] }` |
 | `POST /api/flera/spara` `{ ids, andringar }` | `{ andringar: Andring[] }` |
+| `POST /api/dolj` `{ ids }` | `{ kartor: KartRad[] }` (sparar `visas` = nej och publicerar raderna direkt; det går fort, eftersom en dold karta inte behöver sina filer) |
 | `POST /api/publicera` `{ ids }` | `{ jobb }`; resultatet är `{ id, status, meddelande }[]` |
 | `GET /api/skicka` | `Skickas` |
 | `POST /api/skicka` | `{ jobb }` |
@@ -92,7 +108,8 @@ type Filfakta = { epsg: number | null; crs: string; upplosning: number; bredd: n
                   varden: number[] | null; min: number; max: number; nodata: number | null;
                   bytes: number; webbBytes: number; kontroll: Kontroll[] };
 type Forslag = { fil: string; titel: string | null; id: string | null; art: string | null;
-                 artKand: boolean; livsstadium: string | null; ar: number | null; kontinuerlig: string[] };
+                 artKand: boolean; livsstadium: string | null; omrade: string | null; ar: number | null;
+                 kontinuerlig: string[] };
 type Andring = { id: string; falt: string; fore: string | null; efter: string | null };
 type Skickas = { kartor: { id: string; titel: string }[]; katalog: boolean; silhuetter: string[];
                  hinder: string[] };
@@ -128,11 +145,16 @@ type Jobb = { id: string; typ: string; tillstand: 'pagar' | 'klar' | 'fel' | 'av
   - `las_katalog(sokvag)` ger kolumnen `utkast` (logical) bredvid `visas`; för ett utkast är `visas`
     NA, `utkast` TRUE och `cellfel` NA.
   - `skriv_katalog(df, sokvag)` skriver `utkast` när `utkast` är TRUE, annars `ja`/`nej`; stoppar
-    med "visas saknas för <id>" om `visas` är NA och raden inte är ett utkast.
+    med "visas saknas för <id>" om `visas` är NA och raden inte är ett utkast. Kolumnen `utkast` är
+    frivillig (saknas den räknas den som FALSE), så att `migrera_metadata()` och äldre kod fungerar.
   - `spara_rader(sokvag, rader, grunder)`: `rader` är en data.frame med katalogens kolumner och
     `utkast`, `grunder` en lista med samma längd (rad som den lästes, eller NULL för en ny rad).
-    Läser filen på nytt, ersätter eller lägger till raderna efter `id` och skriver. Stoppar med klass
-    `fiskkartor_konflikt` om en rad i filen skiljer sig från sin grund. Returnerar `invisible(sokvag)`.
+    Läser filen på nytt. En rad med grund ersätter raden med grundens id (så att ett utkast vars id
+    har ändrats inte lämnar en kopia kvar); en rad utan grund läggs till. Stoppar med klass
+    `fiskkartor_konflikt` om raden i filen skiljer sig från sin grund, och med klass
+    `fiskkartor_dubblett` ("Id <id> finns redan") om det nya id:t redan finns på en annan rad, i
+    filen eller bland `rader`. Skriver sedan `katalog.xlsx` och kör alltid `exportera_csv()`, så att
+    `katalog.csv` aldrig hamnar ur takt. Returnerar `invisible(sokvag)`.
   - `.skriv_atomiskt(skriv, sokvag)`: kör `skriv(tmp)` och byter namn till `sokvag`. Misslyckas
     namnbytet stoppar den med "Kunde inte spara <fil>. Är filen öppen i Excel? Stäng den och försök
     igen." och lämnar originalet orört.
@@ -147,6 +169,11 @@ type Jobb = { id: string; typ: string; tillstand: 'pagar' | 'klar' | 'fel' | 'av
   - `spara_rader ändrar bara sin rad och ser ändringar i Excel`: katalog med a och b; läs; ändra b
     "för hand" i filen; `spara_rader` för a lyckas och b har kvar handändringen; `spara_rader` för b
     med gammal grund ger klassen `fiskkartor_konflikt`.
+  - `spara_rader byter id på ett utkast utan att lämna en kopia`: utkastet x sparas som y med grunden
+    x → katalogen har y men inte x; att spara z med id a (finns redan) ger `fiskkartor_dubblett`, och
+    två nya rader med samma id i samma anrop likaså.
+  - `spara_rader håller katalog.csv i takt`: efter sparningen har `katalog.csv` den nya raden.
+  - `skriv_katalog utan kolumnen utkast` fungerar som förut.
   - `publicera_alla hoppar över utkast`: status "utkast" för utkastet, inget i `katalog.json`.
   - `publicera stoppar för ett utkast`: felet innehåller "är ett utkast".
   - `validera_rad rapporterar ett utkasts fel`: ett utkast utan citering ger "citering saknas".
@@ -173,13 +200,18 @@ type Jobb = { id: string; typ: string; tillstand: 'pagar' | 'klar' | 'fel' | 'av
       till grenen data sedan dataträdet hämtades." utan att skicka;
     - `.fiskkartor-grund` skickas aldrig och räknas inte i `kontrollera_storlek`;
     - efter en lyckad push skrivs den nya sha:n till grunden;
-    - `.starta_pages()` anropas bara när `starta_pages` är TRUE.
+    - `.starta_pages()` anropas bara när `starta_pages` är TRUE;
+    - är det lokala trädet (`git write-tree`) identiskt med grenens (`FETCH_HEAD^{tree}`) görs ingen
+      commit och ingen push. Funktionen returnerar som i dag sha:n osynligt, med attributet
+      `skickat` (TRUE eller FALSE), så att den går att anropa igen utan skada.
 
 - [ ] **Step 1: Skriv de fallerande testerna** (med `bar_repo()` och `datatrad()` i testfilen):
   - `en kollegas textändring skrivs inte över`: hämta till A och B; B ändrar `katalog/katalog.json`
     och skickar; A ändrar en annan fil och skickar → felet ovan, och grenen har B:s innehåll.
   - `grunden följer med egna sändningar`: A skickar två gånger i rad utan att hämta igen → båda går.
   - `grunden skickas inte`: efter en sändning finns ingen `.fiskkartor-grund` på grenen.
+  - `utan ändringar skickas ingenting`: två sändningar i rad utan ändring; den andra har
+    `attr(, "skickat")` FALSE och grenen har fortfarande en enda commit med samma sha.
   - `starta_pages = FALSE startar inget bygge`: `local_mocked_bindings(.starta_pages = function(...) stop("anropad"))`
     och `skicka_data(..., starta_pages = FALSE)` går igenom.
   - `ett dataträd utan grund fungerar som förut`: befintliga tester är oförändrade och gröna.
@@ -231,18 +263,21 @@ type Jobb = { id: string; typ: string; tillstand: 'pagar' | 'klar' | 'fel' | 'av
   grenens `katalog.json`), `hashar` från `kallhash`. Regler, i den här ordningen:
   1. `utkast` om raden är ett utkast (`fel` = `validera_rad`);
   2. `fel` om `validera_rad` ger fel;
-  3. `kontrolleras` om en källfils hash är NA för att filen inte nås (`filrot` saknas);
-  4. `andrad` om id saknas i `lokalt`, om radens text (`.karta_post` utan `versioner`, `metadata` och
+  3. `dold` om `visas` är FALSE och kartan aldrig har publicerats (id saknas i `lokalt`). Det gäller
+     de 16 dolda raderna från 2025 i dag, som saknar filer och aldrig hamnar i `katalog.json`;
+  4. `kontrolleras` om en källfils hash är NA för att filen inte nås (`filrot` saknas) eller inte är
+     beräknad än;
+  5. `andrad` om id saknas i `lokalt`, om radens text (`.karta_post` utan `versioner`, `metadata` och
      `aktuellVersion`) skiljer sig, om `visas` skiljer sig, eller om källans sha256 skiljer sig från
      `kallaSha256` i den aktuella versionen;
-  5. `inte_skickad` om kartan i `lokalt` skiljer sig från den i `webb` eller saknas där;
-  6. `dold` om `visas` är FALSE;
-  7. annars `publicerad`.
+  6. `inte_skickad` om kartan i `lokalt` skiljer sig från den i `webb` eller saknas där;
+  7. `dold` om `visas` är FALSE;
+  8. annars `publicerad`.
 
 - [ ] **Step 1: Skriv de fallerande testerna**, ett per regel, med `testrad()` och
-  `testfilrot()` från `helper-raster.R`: `status utkast`, `status fel`, `status kontrolleras när
-  filrot saknas`, `status andrad för ny text`, `status andrad för ny källfil`, `status inte_skickad`,
-  `status dold`, `status publicerad`.
+  `testfilrot()` från `helper-raster.R`: `status utkast`, `status fel`, `status dold för en dold rad
+  utan filer som aldrig publicerats`, `status kontrolleras när filrot saknas`, `status andrad för ny
+  text`, `status andrad för ny källfil`, `status inte_skickad`, `status dold`, `status publicerad`.
 - [ ] **Step 2:** Kör `... filter = "status"`. Expected: FAIL.
 - [ ] **Step 3: Implementera** `karta_status`.
 - [ ] **Step 4:** Kör testerna. Expected: PASS.
@@ -366,7 +401,10 @@ expect_equal(para_kontinuerlig(alla[4], alla, upptagna = alla[c(1, 4)]), alla[3]
     - `gren` är aktuell gren;
     - `andrade` är ändrade eller köade filer utöver `KATALOG_FILER` och `SILHUETT_FILER`;
     - `fore`/`efter` är antal commits före och efter `origin/main` efter `git fetch`;
-    - `kan_pusha` från `git push --dry-run`.
+    - `kan_pusha` från `git push --dry-run`, tolkad av `.tolka_push(utskrift, ok)`: TRUE om pushen
+      gick eller avvisades för att `main` ligger före ("non-fast-forward", "fetch first",
+      "rejected"); FALSE bara för behörighetsfel ("403", "Permission", "denied", "not allowed",
+      "Authentication failed"); NA annars (till exempel inget nätverk), med utskriften som meddelande.
   - `KATALOG_FILER <- c("katalog/katalog.xlsx", "katalog/katalog.csv")` och
     `SILHUETT_FILER <- file.path("webb/src/assets/arter", c("silhuetter.json", "monster-sidhuvud.svg", "monster-meny.svg"))`.
   - `hamta_main(repo) -> character(1)`: `git pull --ff-only` på `main`. Ger "" om det gick, annars en
@@ -385,6 +423,11 @@ expect_equal(para_kontinuerlig(alla[4], alla, upptagna = alla[c(1, 4)]), alla[3]
     har skickat till main".
   - `skicka_main stoppar på en annan gren`.
   - `hamta_main förklarar en krock`.
+  - `kan_pusha är TRUE när main bara ligger före`: en annan klon har pushat; `git_lage` ger
+    `efter` 1 och `kan_pusha` TRUE.
+  - `.tolka_push skiljer behörighet från krock`: exempeltexter från GitHub ("remote: Permission to
+    SLU-marten/fiskkartor.git denied", "The requested URL returned error: 403") ger FALSE,
+    "! [rejected] main -> main (fetch first)" ger TRUE och "Could not resolve host" ger NA.
 - [ ] **Step 2:** Kör `... filter = "installningar|gitmain"`. Expected: FAIL.
 - [ ] **Step 3: Implementera** med paketets `.git()`.
 - [ ] **Step 4:** Kör hela R-sviten. Expected: godkänt.
@@ -410,8 +453,8 @@ expect_equal(para_kontinuerlig(alla[4], alla, upptagna = alla[c(1, 4)]), alla[3]
     4. om `skicka_main` inte skickade något: `.starta_pages(remote)`.
 
     Misslyckas steg 3 stoppar den med "Dataträdet är skickat men inte katalogen. Webbplatsen har inte
-    ändrats. Försök igen." Ett nytt försök hoppar över steg 2 när dataträdet inte har ändrats sedan
-    (grunden är lika med grenen).
+    ändrats. Försök igen." Ett nytt försök kör alla steg igen: `skicka_data` skickar ingenting när
+    dataträdet redan är skickat (Task 2), så bara `main` skickas.
   - `borja_om(inst) -> character(1)`: sparar raderna med status `utkast`, `andrad` och `fel` i
     `<dirname(inst$data)>/mina-andringar/mina-andringar-<ÅÅÅÅ-MM-DD-HHMM>.xlsx`, återställer
     `KATALOG_FILER` och `SILHUETT_FILER` till `origin/main` (`git checkout origin/main -- <filer>`),
@@ -427,7 +470,9 @@ expect_equal(para_kontinuerlig(alla[4], alla, upptagna = alla[c(1, 4)]), alla[3]
   - `skicka_allt skickar ingenting när någon annan har skickat`: B skickar först; A:s anrop stoppar
     och grenen `data` har B:s innehåll.
   - `ett misslyckat main går att försöka igen`: mocka `skicka_main` att stoppa första gången; andra
-    anropet skickar bara main.
+    anropet skickar bara main (grenen `data` har fortfarande en enda commit, med samma sha).
+  - `nya kartor skickas även när grunden är lika med grenen`: publicera en ny karta lokalt utan att
+    något annat har hänt; `skicka_allt` skickar den.
   - `borja_om sparar de egna raderna och hämtar på nytt`: Excelfilen finns och har utkastet; den gamla
     datamappen finns kvar under nytt namn.
 - [ ] **Step 2:** Kör `... filter = "skicka_allt"`. Expected: FAIL.
@@ -444,18 +489,26 @@ expect_equal(para_kontinuerlig(alla[4], alla, upptagna = alla[c(1, 4)]), alla[3]
 **Interfaces:**
 - Produces:
   - `starta_jobb(typ, arg, mapp = .jobbmapp(), andrar = typ %in% c("publicera", "skicka", "borja_om", "hamta_data"))`
-    → jobbets id. Skriver `<mapp>/<id>/arg.json`, startar
-    `system2(.rscript(), c("-e", .jobbuttryck(fil)), wait = FALSE, stdout = <logg>, stderr = <logg>)`.
-    Pågår redan ett jobb med `andrar` TRUE och det nya har `andrar` TRUE stoppar den med klass
-    `fiskkartor_upptagen` och texten "Ett jobb pågår redan".
+    → jobbets id. Skriver `<mapp>/<id>/arg.json` och `startad` (tidpunkt), och startar
+    `system2(.rscript(), c("-e", .jobbuttryck(fil)), wait = FALSE, stdout = "<id>/stdout.log", stderr = "<id>/stderr.log")`
+    (två filer: samma fil för båda ger låsningsfel på Windows). Pågår redan ett jobb med `andrar`
+    TRUE och det nya har `andrar` TRUE stoppar den med klass `fiskkartor_upptagen` och texten "Ett
+    jobb pågår redan". "Pågår" avgörs med `jobb_lage()`, så att ett dött jobb inte låser.
   - `.jobbuttryck(fil)`: `library(fiskkartor)` och `fiskkartor:::kor_jobb(fil)` när paketet är
     installerat, annars `pkgload::load_all("<paketets källmapp>")` först (för utvecklare).
-  - `kor_jobb(fil)`: läser `arg.json`, kör `JOBBTYPER[[typ]](arg, framsteg)`, skriver
-    `status.json` (`Jobb`) via `.skriv_atomiskt` före, under (`framsteg(andel, text)`) och efter.
-    Fel ger `tillstand` "fel" med felets text. `framsteg` stoppar med "avbrutet" när filen
+  - `kor_jobb(fil)`: skriver först `Sys.getpid()` till `<id>/pid` (`system2` med `wait = FALSE` ger
+    ingen pid), läser `arg.json`, kör `JOBBTYPER[[typ]](arg, framsteg)` och skriver `status.json`
+    (`Jobb`) via `.skriv_atomiskt` före, under (`framsteg(andel, text)`) och efter. Fel ger
+    `tillstand` "fel" med felets text. `framsteg` stoppar med "avbrutet" när filen
     `<mapp>/<id>/avbryt` finns.
-  - `jobb_lage(id, mapp) -> Jobb`, `avbryt_jobb(id, mapp)`: skriver `avbryt`; finns ingen statusändring
-    inom 5 s dödas processen (`tools::pskill`) och statusen blir "avbrutet".
+  - `.lever(pid) -> logical`: `tools::pskill(pid, 0L)` på macOS och Linux; på Windows
+    `system2("tasklist", c("/FI", sprintf("PID eq %d", pid), "/NH"), stdout = TRUE)` och sant om pid:en
+    står i utskriften.
+  - `jobb_lage(id, mapp) -> Jobb`: är `tillstand` "pagar" men processen lever inte (eller saknas
+    `pid` 60 s efter `startad`), blir jobbet "fel" med de sista 20 raderna ur `stderr.log`, till exempel
+    när R kraschar eller ett paket saknas innan `tryCatch` hinner fånga något.
+  - `avbryt_jobb(id, mapp)`: skriver `avbryt`; finns ingen statusändring inom 5 s dödas processen
+    (`tools::pskill(pid)`) och statusen blir "avbrutet".
   - `JOBBTYPER`: en lista `typ → function(arg, framsteg)` som Task 12 fyller:
     `filfakta`, `forhandsvisning`, `miniatyrer`, `publicera`, `skicka`, `borja_om`, `hasha` och
     `hamta_data`. `hamta_data` räknas också som ändrande.
@@ -467,6 +520,10 @@ expect_equal(para_kontinuerlig(alla[4], alla, upptagna = alla[c(1, 4)]), alla[3]
   - `ett andrande jobb i taget`: två `starta_jobb("publicera", ...)` → det andra ger
     `fiskkartor_upptagen`.
   - `avbryt stoppar ett jobb`: testtyp som loopar med `framsteg` → "avbrutet".
+  - `ett jobb vars process har dött blir fel och låser inte`: `status.json` "pagar", en `pid` och
+    `local_mocked_bindings(.lever = function(pid) FALSE)`; `jobb_lage` ger "fel" med slutet av
+    `stderr.log`, och ett nytt ändrande jobb går att starta.
+  - `ett jobb utan pid efter 60 s blir fel` (med `startad` satt 61 s bakåt).
   - `ett jobb körs i en egen process` (skip om `Rscript` saknas): `starta_jobb` för en testtyp som
     skriver en fil; vänta högst 30 s på "klar".
 - [ ] **Step 2:** Kör `... filter = "jobb"`. Expected: FAIL.
@@ -492,9 +549,13 @@ expect_equal(para_kontinuerlig(alla[4], alla, upptagna = alla[c(1, 4)]), alla[3]
   - `skapa_app(lage) -> list(call = function(req))`: `lage` är en miljö med `nyckel`, `port`,
     `rutter` (Task 12) och `webbmapp` (`system.file("redigera", package = "fiskkartor")`). Ordning:
     `Host`-kontroll → `/?nyckel=` (kaka och 302) → kakan → `X-Fiskkartor` för andra metoder än GET
-    och HEAD → rutterna → gränssnittets filer med `Cache-Control: no-store` (okänd sökväg ger
-    `index.html`, för gränssnittets egna adresser). Alla svar får `Referrer-Policy: no-referrer`.
-  - `redigera(port = NULL, oppna = interactive())`: skapar `lage`, startar
+    och HEAD → rutterna → gränssnittets filer med `Cache-Control: no-store` (`/` och okända sökvägar
+    utanför `/api/` ger `redigera.html`, som bygget i Task 13 heter). Alla svar får
+    `Referrer-Policy: no-referrer`.
+  - `.inom_filrot(filrot, rel) -> character(1)`: den absoluta sökvägen, eller fel (400) enligt
+    Globala villkor.
+  - `redigera(port = NULL, oppna = interactive(), installningsfil = .installningsfil(), cachemapp = .cachemapp())`:
+    skapar `lage` (med `installningsfil` och `cachemapp`, som alla rutter och jobb använder), startar
     `httpuv::startServer("127.0.0.1", port, app)`, skriver adressen i konsolen och öppnar
     webbläsaren. Den kör `httpuv::service()` tills man trycker Esc/Ctrl+C, och stänger servern i
     `on.exit`.
@@ -509,6 +570,11 @@ expect_equal(para_kontinuerlig(alla[4], alla, upptagna = alla[c(1, 4)]), alla[3]
   - `utan kaka eller med fel Host blir det 403`: `HTTP_HOST` "evil.example:1234" ger 403 även med kaka.
   - `ändrande anrop kräver X-Fiskkartor`: POST utan huvudet ger 403.
   - `alla svar har Referrer-Policy` och gränssnittets filer `Cache-Control: no-store`.
+  - `/ ger redigera.html`, liksom `/kartor`, men `/api/okand` ger 404.
+  - `.inom_filrot vägrar en grannmapp med samma början`: rötterna `<tmp>/rot` och `<tmp>/rot2`;
+    `../rot2/x.tif` ger fel, liksom en absolut sökväg; på Windows godtas annat skiftläge i roten.
+  - `forhandsvisning och miniatyr godtar bara vitlistade namn`: `/forhandsvisning/xyz/visning.tif` och
+    `/forhandsvisning/<16 hex>/annat.tif` ger 404.
   - `sökvägar med svenska tecken och blanksteg`: `serva_fil` på "Gädda uppväxt ö.tif" (NFD-namn på
     disk) via den URL-avkodade sökvägen ger 206.
   - `en riktig server svarar` (skip om `curl` saknas): starta på en ledig port, `curl -r 0-9` med
@@ -535,11 +601,23 @@ expect_equal(para_kontinuerlig(alla[4], alla, upptagna = alla[c(1, 4)]), alla[3]
     förhandsvisningen, eller 0,2 × storleken tills den finns), och `kontroll` från `validera_raster`
     (inga fel ger `ok`-rader för koordinatsystem, nodata och värden). Ett fel i läsningen ger en
     `fel`-rad, inte ett serverfel.
-  - Jobbtypen `forhandsvisning` skriver COG:en till `<cache>/forhandsvisning/<sha256>/visning.tif`
-    (och `visning_3006.tif` som i publiceringen när källan har ett annat koordinatsystem) och
-    återanvänder en befintlig. Resultatet pekar på `/forhandsvisning/<sha12>/<fil>`.
+  - Jobbtypen `forhandsvisning` får `fil`, `roll`, `klasser`, `ofargadeKlasser` och `skalaKalla`, och
+    anropar `skriv_cog()` med dem (utan klasser stoppar `skriv_cog()` på till exempel värdet 0 i
+    PanBalticScope, och utan `skala_kalla` på en tvetydig kontinuerlig fil):
+    - har en klassad karta inga klasser än, blir filens egna värden preliminära klasser (namnet är
+      värdet); har den fler än 50 värden blir det felet "Filen har för många olika värden för en
+      klassad karta. Är det en kontinuerlig fil?";
+    - nyckeln är de 16 första tecknen i sha256 av källfilens sha256, roll, klasser, ofärgade klasser
+      och skala, så att klassad och kontinuerlig förhandsvisning av samma fil inte krockar;
+    - COG:en skrivs till `<cache>/forhandsvisning/<nyckel>/visning.tif` (eller `radata.tif` för en
+      kontinuerlig), och `_3006`-kopian som i publiceringen när källan har ett annat
+      koordinatsystem. En befintlig återanvänds;
+    - resultatet är `{ url: "/forhandsvisning/<nyckel>/", fil, epsg, hash: <nyckel> }`.
   - Jobbtypen `miniatyrer` gör en PNG på högst 160 px bredd per fil med terra (`aggregate` till rätt
-    storlek, klassade färger ur havsskalan, nodata genomskinligt) till `<cache>/miniatyrer/<sha256>.png`.
+    storlek, klassade färger ur havsskalan, nodata genomskinligt) till
+    `<cache>/miniatyrer/<16 första tecknen i källans sha256>.png`.
+  - `POST /api/dolj` sparar `visas` = nej med `spara_rader` och kör `publicera()` för raderna i
+    serverprocessen (en dold karta läser inga filer).
   - `GET /api/lage` fungerar också när `filrot` inte nås: `meddelanden` säger "Den gemensamma disken
     (<filrot>) går inte att nå." och kartorna får status `kontrolleras`.
   - **Vid start** (i `redigera()`, och efter `PUT /api/installningar`): `hamta_main(repo)`; ett fel
@@ -562,6 +640,13 @@ expect_equal(para_kontinuerlig(alla[4], alla, upptagna = alla[c(1, 4)]), alla[3]
   - `filfakta för en bra fil, en fil utan värden och en fil med fel koordinatsystem`: kontrollen har
     `ok` respektive `fel`, och ingen 500.
   - `forhandsvisning ger en COG som serveras med Range` (kör jobbet med `kor_jobb`).
+  - `forhandsvisning av en fil med värdet 0 och klasserna 0, 5 och 10` går igenom, och `utan klasser
+    används filens värden`.
+  - `klassad och kontinuerlig förhandsvisning av samma fil får olika nycklar`.
+  - `uppladdningar får rätt ändelse`: en PNG skickad som `application/octet-stream` sparas som
+    `.png`, en Excelfil som `.xlsx`.
+  - `POST /api/dolj döljer och publicerar`: kartan har `visas` FALSE i dataträdets `katalog.json`.
+  - `JSON-nycklarna följer typerna`: `POST /api/forslag` ger `artKand` och `omrade`.
   - `POST /api/forslag`, `POST /api/flera/forhandsvisa` och `POST /api/flera/spara`.
   - `POST /api/publicera ger 409 medan ett andrande jobb pågår`.
   - `GET /api/lage när filrot saknas`.
@@ -639,8 +724,9 @@ expect_equal(para_kontinuerlig(alla[4], alla, upptagna = alla[c(1, 4)]), alla[3]
 - [ ] **Step 1: Skriv de fallerande testerna:**
   - `kartlistan visar rader med status, art och version` (sökning på titel, id och projekt filtrerar).
   - `filter på projekt och status, och visa dolda`.
-  - `markera tre kartor visar Ändra fält och Dölj på webbplatsen`; "Ändra fält" leder till
-    `#/flera?ids=a,b,c`; "Dölj på webbplatsen" anropar `POST /api/flera/spara` med `visas: "nej"`.
+  - `markera tre kartor visar Ändra fält och Dölj markerade`; "Ändra fält" leder till
+    `#/flera?ids=a,b,c`; "Dölj markerade" anropar `POST /api/dolj`, och raderna får status Inte
+    skickad med texten "Dolda. De försvinner från webbplatsen när du skickar."
   - `Ny karta och Ny omgång leder rätt`.
   - `axe utan anmärkningar` och `tabellen har caption och kolumnrubriker`.
 - [ ] **Step 2:** Kör `npm run build:redigera && npx playwright test tests/redigera/kartor.spec.ts`.
@@ -671,6 +757,10 @@ expect_equal(para_kontinuerlig(alla[4], alla, upptagna = alla[c(1, 4)]), alla[3]
 - [ ] **Step 1: Skriv de fallerande testerna:**
   - `välj en fil visar förhandsvisning, fakta och kontroll`: låtsas-API:t svarar på `filfakta` och
     `forhandsvisning`; kartan får `kf.fil` "visning.tif"; faktarutan visar "SWEREF 99 TM (EPSG:3006)".
+    Anropet till `forhandsvisning` har formulärets klasser och skala, och CARTO-anropen har ingen
+    nyckel.
+  - `byte av fil visar den nya filen`: efter en andra fil hämtas den nya förhandsvisningens adress, och
+    kartan har skapats på nytt (testkroken `window.__karta` är ett nytt objekt).
   - `förslag fylls i från filnamnet och märks som förslag`.
   - `den kontinuerliga filen föreslås`, och förhandsvisningen växlar till den.
   - `översikten visar alla uppgifter och det som saknas i rött`; "Publicera" är `disabled` tills
@@ -764,24 +854,31 @@ expect_equal(para_kontinuerlig(alla[4], alla, upptagna = alla[c(1, 4)]), alla[3]
 **Interfaces:**
 - Produces:
   - `verktyg/starta-redigering.R`: från repots rot; installerar saknade CRAN-paket ur
-    `publicering/DESCRIPTION` efter en fråga (`utils::askYesNo`), installerar paketet med
-    `R CMD INSTALL publicering` när `.behover_installeras()` är sant, och kör `fiskkartor::redigera()`.
+    `publicering/DESCRIPTION` efter en fråga (`utils::askYesNo`) med
+    `options(install.packages.compile.from.source = "never")` och `type = "binary"` på Windows (annars
+    kan R försöka kompilera terra eller sf och krascha utan Rtools), installerar paketet med
+    `R CMD INSTALL --no-multiarch publicering` när `.behover_installeras()` är sant, och kör
+    `fiskkartor::redigera()`.
   - `.behover_installeras(kalla = "publicering") -> logical`: sant om paketet saknas, eller om
     sha256 av `DESCRIPTION`, `NAMESPACE`, `R/*`, `inst/**` skiljer sig från den som sparades vid förra
     installationen (`<cache>/installerad.txt`). Funktionen ligger i startskriptet och i paketet
     (`publicering/R/start.R`), så att den går att testa.
   - `Redigera fiskkartor.bat`: letar upp den senaste `Rscript.exe` under `%ProgramFiles%\R\R-*\bin\`
-    och `%LOCALAPPDATA%\Programs\R\R-*\bin\` (sorterat på versionsnummer), kör startskriptet, och
-    vid fel skriver den en svensk förklaring och kör `pause`. `--kontroll` skriver bara den hittade
-    sökvägen.
+    och `%LOCALAPPDATA%\Programs\R\R-*\bin\`. Versionerna sorteras som versionsnummer med ett
+    inbyggt PowerShell-anrop (`Sort-Object { [version]($_.Name -replace '^R-', '') }`), inte i
+    bokstavsordning, där R-4.9.0 hamnar efter R-4.10.0. Den kör startskriptet, och vid fel skriver den
+    en svensk förklaring och kör `pause`. `--kontroll` skriver bara den hittade sökvägen. Miljövariabeln
+    `FISKKARTOR_R_ROT` byter mapparna som genomsöks (för testet).
   - `redigera.command`: samma med `Rscript` i PATH eller `/Library/Frameworks/R.framework/Resources/bin/Rscript`.
 
 - [ ] **Step 1: Skriv det fallerande testet** `behover_installeras ändras när koden ändras`: en kopia
   av paketet i en temporär mapp; sant först, falskt efter att hashen har sparats, sant efter en ändring
   i `R/`.
 - [ ] **Step 2:** Kör `... filter = "start"`. Expected: FAIL.
-- [ ] **Step 3: Implementera.** I `test.yml`, jobbet `r` på Windows: ett steg som kör
-  `"Redigera fiskkartor.bat" --kontroll` och kräver att utskriften slutar på `Rscript.exe`.
+- [ ] **Step 3: Implementera.** I `test.yml`, jobbet `r` på Windows: ett steg som skapar
+  `<tmp>\R-4.9.0\bin\Rscript.exe` och `<tmp>\R-4.10.0\bin\Rscript.exe` (tomma filer), kör
+  `"Redigera fiskkartor.bat" --kontroll` med `FISKKARTOR_R_ROT=<tmp>` och kräver att utskriften är
+  sökvägen under `R-4.10.0`.
 - [ ] **Step 4:** Kör R-sviten. Expected: godkänt.
 - [ ] **Step 5: Commit** `feat: starta redigeringsverktyget med dubbelklick`.
 
@@ -794,8 +891,10 @@ expect_equal(para_kontinuerlig(alla[4], alla, upptagna = alla[c(1, 4)]), alla[3]
 **Interfaces:**
 - Consumes: allt.
 - Produces: `testmiljo-redigera.R <mapp> <port>`: bygger testmiljön från `helper-redigera.R` (repo,
-  filrot med två testraster, dataträd, bart `origin`), startar `redigera(port, oppna = FALSE)` och
-  skriver adressen med nyckel till `<mapp>/adress.txt`.
+  filrot med två testraster, dataträd, bart `origin`), startar
+  `redigera(port, oppna = FALSE, installningsfil = "<mapp>/installningar.json", cachemapp = "<mapp>/cache")`,
+  så att användarens riktiga inställningar aldrig rörs, och skriver adressen med nyckel till
+  `<mapp>/adress.txt`.
 
 - [ ] **Step 1: Skriv det fallerande testet** `hela.spec.ts` (hoppas över utan `REDIGERA_R=1`):
   starta skriptet, öppna adressen, välj en fil, fyll i uppgifterna, publicera, skicka; kontrollera

@@ -211,8 +211,9 @@ En person i taget räcker, men verktyget ska aldrig tappa någons ändringar.
 ### Vyerna (enligt skisserna)
 
 1. **Kartlistan** (Red-Kartor): alla rader med sökning, filter på projekt och status, och "Visa dolda
-   kartor". Kryssrutor för att markera kartor. Med markerade kartor visas "Ändra fält" och "Dölj på
-   webbplatsen". Knapparna "Ny karta" och "Ny omgång".
+   kartor". Kryssrutor för att markera kartor. Med markerade kartor visas "Ändra fält" och "Dölj
+   markerade". Att dölja sparar och publicerar raderna direkt (en dold karta behöver inga filer), och
+   de försvinner från webbplatsen när man skickar. Knapparna "Ny karta" och "Ny omgång".
 2. **Ny karta och ändra en karta** (Red-NyKarta), i tre spalter:
    - **Filerna:** man väljer filen i en filbläddrare som börjar i `filrot`. Verktyget gör en tillfällig
      COG med `skriv_cog()` i bakgrunden och visar den i portalens kartkomponent, med teckenförklaring.
