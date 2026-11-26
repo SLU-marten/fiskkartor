@@ -217,9 +217,10 @@ monster_meny <- function(s, arter, fro = 5L) {
 
 #' Granskar en bild inför sparandet: silhuetten och en lista med kontroller (`{typ, text}`).
 granska_silhuett <- function(fil) {
-  bild <- .bildbakgrund(fil)
-  hel <- "Bakgrunden gick inte att skilja från fisken"
-  fel <- list(silhuett = NULL, kontroll = list(list(typ = "fel", text = hel)))
+  fel_med <- function(text) list(silhuett = NULL, kontroll = list(list(typ = "fel", text = text)))
+  bild <- tryCatch(.bildbakgrund(fil), error = function(e) NULL)
+  if (is.null(bild)) return(fel_med("Bilden gick inte att läsa"))
+  fel <- fel_med("Bakgrunden gick inte att skilja från fisken")
   if (all(bild$bakgrund)) return(fel)
   s <- tryCatch(silhuett(fil), error = function(e) NULL)
   if (is.null(s) || (s$w >= 0.98 * bild$nc && s$h >= 0.98 * bild$nr)) return(fel)
@@ -239,13 +240,20 @@ granska_silhuett <- function(fil) {
 #' Sparar silhuetten ur en bild som `art` i `<assets>/silhuetter.json` (nycklar i svensk ordning) och
 #' gör om båda mönstren. Bilden sparas aldrig, bara silhuetten. Ger silhuetten (w, h, d).
 spara_silhuett <- function(fil, art, assets) {
-  s <- silhuett(fil)
+  g <- granska_silhuett(fil)
+  fel <- Filter(function(k) identical(k$typ, "fel"), g$kontroll)
+  if (length(fel)) stop(fel[[1]]$text, call. = FALSE)
+  s <- g$silhuett
   json <- file.path(assets, "silhuetter.json")
   alla <- if (file.exists(json)) jsonlite::read_json(json, simplifyVector = FALSE) else list()
   alla[[art]] <- list(w = s$w, h = s$h, d = s$d)
   alla <- alla[stringi::stri_sort(names(alla), locale = "sv")]
+  # Mönstren räknas fram före all skrivning, så att bara skrivandet kan fela mellan filerna.
+  # Json skrivs sist: en katalog med ett mönster som är en art efter är bättre än tvärtom.
+  sidhuvud <- monster_sidhuvud(alla, MONSTERARTER)
+  meny <- monster_meny(alla, MONSTERARTER)
+  .skriv_text(sidhuvud, file.path(assets, "monster-sidhuvud.svg"))
+  .skriv_text(meny, file.path(assets, "monster-meny.svg"))
   .skriv_atomiskt(function(tmp) jsonlite::write_json(alla, tmp, auto_unbox = TRUE), json)
-  .skriv_text(monster_sidhuvud(alla, MONSTERARTER), file.path(assets, "monster-sidhuvud.svg"))
-  .skriv_text(monster_meny(alla, MONSTERARTER), file.path(assets, "monster-meny.svg"))
   s
 }

@@ -127,3 +127,34 @@ test_that("skriptet och paketet ger samma mönster", {
   jsonlite::write_json(s, tillbaka, auto_unbox = TRUE)
   expect_identical(digest::digest(file = tillbaka, algo = "sha256"), digest::digest(file = fil, algo = "sha256"))
 })
+
+test_that("granska_silhuett ger fel för en fil som inte går att läsa", {
+  trasig <- file.path(withr::local_tempdir(), "x.png")
+  writeLines("det här är ingen bild", trasig)
+  g <- granska_silhuett(trasig)
+  expect_null(g$silhuett)
+  expect_identical(g$kontroll, list(list(typ = "fel", text = "Bilden gick inte att läsa")))
+})
+
+test_that("spara_silhuett sparar inget för en bild utan skiljbar bakgrund eller en ogiltig fil", {
+  assets <- withr::local_tempdir()
+  jsonlite::write_json(list(Abborre = list(w = 1L, h = 1L, d = "M0 0Z")), file.path(assets, "silhuetter.json"), auto_unbox = TRUE)
+  fore <- unname(tools::md5sum(list.files(assets, full.names = TRUE)))
+  hel <- testbild(bakgrund = c(90, 90, 90), fisk = c(90, 90, 90))
+  expect_error(spara_silhuett(hel, "Gädda", assets), "Bakgrunden gick inte att skilja från fisken")
+  trasig <- file.path(withr::local_tempdir(), "x.png")
+  writeLines("ingen bild", trasig)
+  expect_error(spara_silhuett(trasig, "Gädda", assets), "Bilden gick inte att läsa")
+  expect_identical(list.files(assets), "silhuetter.json")
+  expect_identical(unname(tools::md5sum(list.files(assets, full.names = TRUE))), fore)
+})
+
+test_that("spara_silhuett lämnar silhuetter.json orörd när ett mönster inte går att göra", {
+  assets <- withr::local_tempdir()
+  jsonlite::write_json(list(Abborre = list(w = 1L, h = 1L, d = "M0 0Z")), file.path(assets, "silhuetter.json"), auto_unbox = TRUE)
+  fore <- unname(tools::md5sum(file.path(assets, "silhuetter.json")))
+  local_mocked_bindings(monster_meny = function(...) stop("misslyckades"))
+  expect_error(spara_silhuett(testbild(bakgrund = c(255, 255, 255), fisk = c(60, 60, 60)), "Gädda", assets), "misslyckades")
+  expect_identical(unname(tools::md5sum(file.path(assets, "silhuetter.json"))), fore)
+  expect_identical(list.files(assets), "silhuetter.json")
+})
