@@ -32,7 +32,8 @@
 #' en namngiven character-vektor från kallhash(), nycklad på de absoluta sökvägar som skickades dit,
 #' alltså file.path(filrot, rel) med `rel` ur katalogen (NA = nås inte eller inte beräknad än).
 #' Reglerna tillämpas i ordning: utkast, fel, dold (aldrig publicerad), kontrolleras, andrad,
-#' inte_skickad, dold, publicerad.
+#' inte_skickad, dold, publicerad. En dold publicerad karta hoppar över kontrolleras och jämförs utan
+#' källfilernas hash.
 karta_status <- function(df, lokalt, webb, hashar, filrot) {
   n <- nrow(df)
   filrot_finns <- !is.null(filrot) && length(filrot) == 1 && !is.na(filrot) && dir.exists(filrot)
@@ -56,8 +57,11 @@ karta_status <- function(df, lokalt, webb, hashar, filrot) {
     } else if (isFALSE(visas) && !publicerad_lokalt) {
       "dold"
     } else {
+      # En dold karta som är publicerad jämförs bara på text och visas: publicera() läser aldrig dess
+      # filer, så den väntar inte på källfilens hash och reagerar inte på en ändrad källfil.
+      dold <- isFALSE(visas)
       rel <- .kallfiler(rad)
-      sha <- vapply(rel, function(r) .hash_for(hashar, filrot, r), "")
+      sha <- if (dold) character(0) else vapply(rel, function(r) .hash_for(hashar, filrot, r), "")
       if (anyNA(sha)) {
         "kontrolleras"
       } else if (!publicerad_lokalt) {
@@ -71,8 +75,9 @@ karta_status <- function(df, lokalt, webb, hashar, filrot) {
         } else character(0)
         text_lika <- identical(.till_json(.rad_text(rad, visas)),
                                .till_json(lok[setdiff(names(lok), .STATUS_UTAN)]))
-        if (!text_lika || !identical(sha[names(sha)], akt_sha[names(sha)]) ||
-            length(akt_sha) != length(sha)) {
+        filer_andrade <- !dold && (!identical(sha[names(sha)], akt_sha[names(sha)]) ||
+                                     length(akt_sha) != length(sha))
+        if (!text_lika || filer_andrade) {
           "andrad"
         } else if (!(id %in% names(webb)) ||
                    !identical(.till_json(lok), .till_json(webb[[id]]))) {

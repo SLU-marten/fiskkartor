@@ -145,17 +145,20 @@ JOBBTYPER <- list(
   },
 
   # Fil för fil, så att varje hash sparas i cachen direkt och en oläsbar fil inte stoppar resten.
-  # Resultatet är { antal, fel }, där fel har en text per fil som inte gick att läsa.
+  # Resultatet är { antal, fel, olasbara }: en text och sökvägen för varje fil som inte gick att läsa.
   hasha = function(arg, framsteg) {
     filer <- .textlista(arg$filer)
     cache <- .text_ur(arg$cache)
-    fel <- character(0)
+    fel <- olasbara <- character(0)
     for (i in seq_along(filer)) {
       framsteg((i - 1) / length(filer), sprintf("Kontrollerar källfil %d av %d", i, length(filer)))
       r <- tryCatch(kallhash(filer[i], cache = cache), error = function(e) e)
-      if (inherits(r, "error")) fel <- c(fel, sprintf("%s: %s", filer[i], conditionMessage(r)))
+      if (inherits(r, "error")) {
+        fel <- c(fel, sprintf("%s: %s", filer[i], conditionMessage(r)))
+        olasbara <- c(olasbara, filer[i])
+      }
     }
-    list(antal = length(filer) - length(fel), fel = I(fel))
+    list(antal = length(filer) - length(fel), fel = I(fel), olasbara = I(olasbara))
   },
 
   # Hämtar dataträdet till en mapp som saknas eller är tom; grundfilerna i en annars tom mapp tas

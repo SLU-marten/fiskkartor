@@ -77,13 +77,21 @@
 
 # ---- Inställningar och läge ---------------------------------------------------------------------
 
+.katalogfil <- function(inst) file.path(inst$repo, "katalog", "katalog.xlsx")
+
+# Felet när repot i inställningarna inte har katalogen (till exempel flyttat), annars NULL.
+.repo_fel <- function(inst) {
+  if (file.exists(.katalogfil(inst))) return(NULL)
+  sprintf("Hittar inte katalog/katalog.xlsx i repot %s. Ändra inställningarna.", inst$repo)
+}
+
 .inst <- function(lage) {
   inst <- las_installningar(lage$installningsfil)
   if (is.null(inst)) .http_fel(400, "Inställningarna saknas. Ange repot, filmappen och dataträdet först.")
+  fel <- .repo_fel(inst)
+  if (!is.null(fel)) .http_fel(400, fel)
   inst
 }
-
-.katalogfil <- function(inst) file.path(inst$repo, "katalog", "katalog.xlsx")
 .silhuettfil <- function(inst) file.path(inst$repo, .SILHUETTJSON)
 .filrot_nas <- function(inst) nzchar(inst$filrot) && dir.exists(inst$filrot)
 .jobbmapp_i <- function(lage) .jobbmapp(lage$cachemapp)
@@ -143,6 +151,7 @@
 .lage_json <- function(lage) {
   inst <- las_installningar(lage$installningsfil)
   medd <- lage$startmeddelanden
+  if (!is.null(inst)) medd <- c(medd, .repo_fel(inst))
   if (!is.null(inst) && !.filrot_nas(inst)) {
     medd <- c(medd, sprintf("Den gemensamma disken (%s) går inte att nå.", inst$filrot))
   }
@@ -204,49 +213,60 @@
   stats::setNames(rad, KATALOG_KOLUMNER)
 }
 
-# En Rad (JSON) som en rad i samma form som las_katalog() ger, med cellfel för visas och ar som inte
-# går att tolka.
+# En Rad (JSON) som en rad i samma form som las_katalog() ger, städad av samma funktion
+# (.stada_katalog), med cellfel för visas och ar som inte går att tolka.
 .rad_in <- function(rad) {
   if (!is.list(rad) || is.null(names(rad))) .http_fel(400, "Raden saknas i anropet.")
   varden <- lapply(KATALOG_KOLUMNER, function(k) {
     v <- unlist(rad[[k]])
     if (!length(v)) NA_character_ else as.character(v[[1]])
   })
-  df <- as.data.frame(stats::setNames(varden, KATALOG_KOLUMNER), stringsAsFactors = FALSE)
-  for (k in KATALOG_KOLUMNER) df[[k]] <- .text_kolumn(df[[k]])
-  for (k in c("fil_klassad", "fil_kontinuerlig")) df[[k]] <- gsub("\\\\", "/", df[[k]])
-  ar <- suppressWarnings(as.numeric(df$ar))
-  cellfel <- NA_character_
-  if (!is.na(df$ar) && (is.na(ar) || ar != round(ar))) {
-    cellfel <- sprintf("ar måste vara ett heltal, inte '%s'", df$ar)
-    ar <- NA_real_
-  }
-  df$ar <- as.integer(round(ar))
-  visas <- .tolka_visas(df$visas)
-  df$visas <- visas$varde
-  df$utkast <- visas$utkast
-  df$cellfel <- .lagg_till_fel(cellfel, visas$fel)
+  df <- .stada_katalog(as.data.frame(stats::setNames(varden, KATALOG_KOLUMNER), stringsAsFactors = FALSE))
+  if (!nrow(df)) .http_fel(400, "Raden är tom.")
   df
+}
+
+# Källfilernas sökvägar i en rad från gränssnittet: 400 för en absolut sökväg, en enhetsbokstav, en
+# UNC-sökväg eller "..". Nås filrot prövas också var sökvägen hamnar (symlänkar); nås den inte går
+# ett utkast ändå att spara.
+.kontrollera_kallfiler <- function(inst, rad) {
+  for (k in c("fil_klassad", "fil_kontinuerlig")) {
+    f <- rad[[k]][[1]]
+    if (is.na(f)) next
+    utanfor <- !.sakert_relativ(f) ||
+      (.filrot_nas(inst) && inherits(tryCatch(.rotad_fil(inst$filrot, f), fiskkartor_http = function(e) e), "error"))
+    if (utanfor) .http_fel(400, .utanfor_filrot_text(k, f))
+  }
+  invisible(rad)
 }
 
 .kartrad <- function(df, i, status, fel) {
   list(rad = .rad_ut(df, i), status = status, fel = I(as.character(fel)))
 }
 
-# Startar jobbet hasha för källfiler som saknar hash, om det inte redan pågår. En fil (med samma
-# storlek och ändringstid) provas bara en gång per server, så att en oläsbar fil inte startar jobbet
-# om och om igen. Ger jobbets id, eller NULL när inget pågår.
+# Nycklar (sökväg, storlek, ändringstid) för filer, så att en spärr släpper när filen ändras.
+.filnycklar <- function(filer) {
+  info <- file.info(filer)
+  paste(filer, info$size, as.numeric(info$mtime), sep = "|")
+}
+
+# Startar jobbet hasha för källfiler som saknar hash, om det inte redan pågår. När förra jobbet är
+# klart spärras bara filerna det inte kunde läsa (resultatets `olasbara`); en fil som har en hash men
+# saknas i cachen igen (en annan process skrev över den) provas på nytt. Ett jobb som inte blev klart
+# spärrar alla sina filer, så att kartlistan inte startar samma jobb om och om igen. En spärr gäller
+# så länge filen är oförändrad. Ger jobbets id, eller NULL när inget pågår.
 .starta_hasha <- function(lage, filer) {
   if (!is.null(lage$hashjobb)) {
     s <- tryCatch(jobb_lage(lage$hashjobb, .jobbmapp_i(lage)), error = function(e) NULL)
     if (!is.null(s) && identical(s$tillstand, "pagar")) return(lage$hashjobb)
+    sparrade <- if (identical(s$tillstand, "klar")) .textlista(s$resultat$olasbara) else lage$hashfiler
+    lage$hashforsok <- unique(c(lage$hashforsok, .filnycklar(sparrade)))
+    lage$hashjobb <- NULL
   }
-  info <- file.info(filer)
-  nycklar <- paste(filer, info$size, as.numeric(info$mtime), sep = "|")
-  nya <- !nycklar %in% lage$hashforsok
-  if (!any(nya)) return(NULL)
-  lage$hashforsok <- c(lage$hashforsok, nycklar[nya])
-  lage$hashjobb <- starta_jobb("hasha", list(filer = I(filer[nya]), cache = .cachefil(lage$cachemapp)),
+  filer <- filer[!.filnycklar(filer) %in% lage$hashforsok]
+  if (!length(filer)) return(NULL)
+  lage$hashfiler <- filer
+  lage$hashjobb <- starta_jobb("hasha", list(filer = I(filer), cache = .cachefil(lage$cachemapp)),
                                mapp = .jobbmapp_i(lage))
   lage$hashjobb
 }
@@ -259,9 +279,13 @@
   hashar <- character(0)
   jobb <- NULL
   if (nas) {
+    # Sökvägar utanför filrot (validera_rad() ger dem fel) letas aldrig upp och hashas aldrig.
     rel <- c(df$fil_klassad, df$fil_kontinuerlig)
     rel <- unique(rel[!is.na(rel)])
+    rel <- rel[vapply(rel, .sakert_relativ, TRUE)]
     filer <- vapply(rel, function(r) .hitta_fil(inst$filrot, r), "", USE.NAMES = FALSE)
+    rot <- normalizePath(inst$filrot, winslash = "/")
+    filer <- filer[vapply(filer, function(f) !file.exists(f) || .ar_inom(rot, normalizePath(f, winslash = "/")), TRUE)]
     hashar <- kallhash(filer, cache = .cachefil(lage$cachemapp), bara_cache = TRUE)
     jobb <- .starta_hasha(lage, filer[is.na(hashar) & file.exists(filer)])
   }
@@ -326,7 +350,7 @@
   inst <- .inst(lage)
   .inte_under_borja_om(lage)
   k <- .las_json(req)
-  rad <- .rad_in(k$rad)
+  rad <- .kontrollera_kallfiler(inst, .rad_in(k$rad))
   if (!is.na(rad$cellfel)) .http_fel(400, rad$cellfel)
   if (is.na(rad$id)) .http_fel(400, "Kartan behöver ett id.")
   grund <- if (is.null(k$grund)) NULL else .rad_in(k$grund)
@@ -340,7 +364,7 @@
 
 .api_kontrollera <- function(req, lage, delar) {
   inst <- .inst(lage)
-  list(fel = I(validera_rad(.rad_in(.las_json(req)$rad), inst$filrot)))
+  list(fel = I(validera_rad(.kontrollera_kallfiler(inst, .rad_in(.las_json(req)$rad)), inst$filrot)))
 }
 
 .api_filer <- function(req, lage, delar) {

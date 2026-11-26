@@ -744,3 +744,129 @@ test_that("GET /api/arter och POST /api/silhuett?art=... med en testbild", {
   expect_equal(anropa(m, "PUT", "/api/silhuett", bild, typ = "image/png")$status, 400L)
   expect_equal(anropa(m, "POST", "/api/silhuett", charToRaw("x"), query = "?art=Sill")$status, 400L)
 })
+
+test_that("hasha startas igen när en hash fortfarande saknas efter ett klart jobb", {
+  m <- api_miljo()
+  s <- anropa(m, "GET", "/api/kartor")
+  expect_type(s$json$jobb, "character")
+  # en annan process skrev över cachen med en gammal kopia: hashen saknas igen
+  unlink(file.path(m$cachemapp, "kallhash.json"))
+  s2 <- anropa(m, "GET", "/api/kartor")
+  expect_type(s2$json$jobb, "character")
+  expect_false(identical(s2$json$jobb, s$json$jobb))
+  s3 <- anropa(m, "GET", "/api/kartor")
+  expect_equal(per_id(s3$json$kartor)[[TORSK]]$status, "publicerad")
+  expect_null(s3$json$jobb)
+})
+
+test_that("ett hasha-jobb som inte blev klart startas inte om och om igen", {
+  m <- api_miljo()
+  verklig <- .jobbtyp
+  testthat::local_mocked_bindings(.jobbtyp = function(typ) {
+    if (identical(typ, "hasha")) function(arg, framsteg) stop("processen kraschade") else verklig(typ)
+  })
+  s <- anropa(m, "GET", "/api/kartor")
+  expect_equal(anropa(m, "GET", paste0("/api/jobb/", s$json$jobb))$json$tillstand, "fel")
+  expect_null(anropa(m, "GET", "/api/kartor")$json$jobb)
+})
+
+test_that("sökvägar utanför filrot i en rad ger 400, också när disken inte nås", {
+  m <- api_miljo()
+  writeLines("x", file.path(m$rot, "utanfor.tif"))
+  g <- anropa(m, "GET", paste0("/api/kartor/", GADDA))$json
+  for (p in c("../utanfor.tif", "a/../../utanfor.tif", "/etc/passwd", "C:\\x.tif", "C:x.tif",
+              "\\\\server\\delad\\x.tif", "//server/delad/x.tif")) {
+    for (k in c("fil_klassad", "fil_kontinuerlig")) {
+      rad <- g$rad
+      rad[[k]] <- p
+      s <- anropa(m, "PUT", paste0("/api/kartor/", GADDA), list(rad = rad, grund = g$rad))
+      expect_equal(s$status, 400L, info = p)
+      expect_match(s$json$fel, paste0(k, ": sökvägen"), fixed = TRUE)
+      expect_equal(anropa(m, "POST", "/api/kontrollera", list(rad = rad))$status, 400L, info = p)
+    }
+  }
+  expect_equal(las_katalog(m$katalog)$fil_klassad[2], MILJO_GADDA)
+
+  # en symlänk ut ur filrot
+  if (.Platform$OS.type != "windows" && file.symlink(m$rot, file.path(m$filrot, "lank"))) {
+    rad <- g$rad
+    rad$fil_klassad <- "lank/utanfor.tif"
+    expect_equal(anropa(m, "PUT", paste0("/api/kartor/", GADDA), list(rad = rad, grund = g$rad))$status, 400L)
+    expect_equal(anropa(m, "POST", "/api/kontrollera", list(rad = rad))$status, 400L)
+  }
+
+  # disken nås inte: ett utkast med en vanlig sökväg sparas, en sökväg med .. vägras ändå
+  jsonlite::write_json(list(repo = m$repo, filrot = file.path(m$rot, "borta"), data = m$data),
+                       m$installningsfil, auto_unbox = TRUE)
+  rad <- g$rad
+  rad$fil_klassad <- "NMK Trål/Annan gädda.tif"
+  expect_equal(anropa(m, "PUT", paste0("/api/kartor/", GADDA), list(rad = rad, grund = g$rad))$status, 200L)
+  g2 <- anropa(m, "GET", paste0("/api/kartor/", GADDA))$json
+  rad <- g2$rad
+  rad$fil_klassad <- "../utanfor.tif"
+  expect_equal(anropa(m, "PUT", paste0("/api/kartor/", GADDA), list(rad = rad, grund = g2$rad))$status, 400L)
+})
+
+test_that("en sökväg utanför filrot i Excel blir fel i status och hashas aldrig", {
+  m <- api_miljo()
+  writeLines("x", file.path(m$rot, "utanfor.tif"))
+  df <- las_katalog(m$katalog)
+  df$fil_klassad[2] <- "../utanfor.tif"
+  df$fil_kontinuerlig[1] <- "../finns-inte.tif"
+  df$utkast[2] <- FALSE
+  df$visas[2] <- TRUE
+  skriv_katalog(df, m$katalog)
+  k <- per_id(anropa(m, "GET", "/api/kartor")$json$kartor)
+  for (id in c(TORSK, GADDA)) {
+    fel <- unlist(k[[id]]$fel)
+    expect_equal(k[[id]]$status, "fel")
+    expect_true(any(grepl("ligger utanför filmappen", fel, fixed = TRUE)))
+    expect_false(any(grepl("hittar inte filen", fel, fixed = TRUE)))
+  }
+  cache <- file.path(m$cachemapp, "kallhash.json")
+  if (file.exists(cache)) expect_false(any(grepl("utanfor|finns-inte", names(jsonlite::read_json(cache)))))
+})
+
+test_that("las_katalog och API:ets rader städas av samma funktion", {
+  m <- api_miljo()
+  verklig <- .stada_katalog
+  testthat::local_mocked_bindings(.stada_katalog = function(df) {
+    ut <- verklig(df)
+    ut$projekt[] <- "städad här"
+    ut
+  })
+  expect_equal(las_katalog(m$katalog)$projekt, c("städad här", "städad här"))
+  expect_equal(.rad_in(list(id = "x", titel = "y", visas = "ja"))$projekt, "städad här")
+})
+
+test_that("en rad som gått genom gränssnittet är lika med raden i filen", {
+  m <- api_miljo()
+  df <- las_katalog(m$katalog)
+  tab <- .katalogtabell(df)
+  tab$titel[2] <- stringi::stri_trans_nfd(" \"Gädda\u00a0uppväxt\" ")
+  tab$ar[2] <- "20x1"
+  tab$visas[2] <- "kanske"
+  tab$fil_klassad[2] <- "NMK Trål\\Gädda uppväxt.tif"
+  writexl::write_xlsx(list(katalog = tab), m$katalog)
+  df <- las_katalog(m$katalog)
+  g <- anropa(m, "GET", paste0("/api/kartor/", GADDA))$json
+  expect_equal(g$rad$ar, "20x1")
+  expect_equal(g$rad$visas, "kanske")
+  expect_true(.rad_lika(df[2, , drop = FALSE], .rad_in(g$rad)))
+  expect_false(.rad_lika(df[1, , drop = FALSE], .rad_in(g$rad)))
+})
+
+test_that("inställningar med ett flyttat repo ger ett svenskt fel, och Lage säger det", {
+  m <- api_miljo()
+  flyttat <- file.path(m$rot, "flyttat")
+  jsonlite::write_json(list(repo = flyttat, filrot = m$filrot, data = m$data), m$installningsfil, auto_unbox = TRUE)
+  text <- sprintf("Hittar inte katalog/katalog.xlsx i repot %s. Ändra inställningarna.", flyttat)
+  for (p in c("/api/kartor", "/api/arter", paste0("/api/kartor/", TORSK))) {
+    s <- anropa(m, "GET", p)
+    expect_equal(s$status, 400L, info = p)
+    expect_equal(s$json$fel, text, info = p)
+  }
+  l <- anropa(m, "GET", "/api/lage")
+  expect_equal(l$status, 200L)
+  expect_true(text %in% unlist(l$json$meddelanden))
+})

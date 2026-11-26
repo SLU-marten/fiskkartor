@@ -25,7 +25,7 @@
 kallhash <- function(filer, cache = .cachefil(), bara_cache = FALSE) {
   stopifnot(is.character(filer))
   poster <- .las_kallhash(cache)
-  andrat <- FALSE
+  nya <- list()
   res <- character(length(filer))
   for (i in seq_along(filer)) {
     fil <- filer[[i]]
@@ -47,11 +47,14 @@ kallhash <- function(filer, cache = .cachefil(), bara_cache = FALSE) {
       next
     }
     sha <- .sha256_fil(fil)
-    poster[[nyckel]] <- list(bytes = bytes, mtime = mtime, sha256 = sha)
-    andrat <- TRUE
+    poster[[nyckel]] <- nya[[nyckel]] <- list(bytes = bytes, mtime = mtime, sha256 = sha)
     res[[i]] <- sha
   }
-  if (andrat) {
+  if (length(nya)) {
+    # Läs cachen på nytt precis före skrivningen och lägg bara till det som räknats här: andra
+    # processer (jobbet hasha, förhandsvisningar, miniatyrer) kan ha skrivit poster medan filerna lästes.
+    poster <- .las_kallhash(cache)
+    poster[names(nya)] <- nya
     dir.create(dirname(cache), recursive = TRUE, showWarnings = FALSE)
     .skriv_atomiskt(function(tmp) writeLines(as.character(
       jsonlite::toJSON(poster, auto_unbox = TRUE, pretty = TRUE, digits = NA)), tmp), cache)

@@ -196,10 +196,11 @@ serva_fil <- function(sokvag, range = NULL, typ = NULL) {
   # Satt av .vid_start(): meddelanden från starten och om användaren får skicka till GitHub.
   lage$startmeddelanden <- character(0)
   lage$kan_skicka <- TRUE
-  # Det senaste ändrande jobbet och jobbet hasha som servern har startat, och källfilerna (sökväg,
-  # storlek, ändringstid) som hasha redan har försökt med.
+  # Det senaste ändrande jobbet och jobbet hasha som servern har startat, hasha-jobbets filer och de
+  # källfiler (sökväg, storlek, ändringstid) som inte ska hashas igen (se .starta_hasha()).
   lage$andrande_jobb <- NULL
   lage$hashjobb <- NULL
+  lage$hashfiler <- character(0)
   lage$hashforsok <- character(0)
   lage
 }

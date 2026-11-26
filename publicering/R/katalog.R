@@ -36,18 +36,19 @@ KATALOG_KOLUMNER <- c(
   ifelse(is.na(nya), fel, ifelse(is.na(fel), nya, paste(fel, nya, sep = "; ")))
 }
 
-#' Läs katalogtabellen (Excel) och städa cellerna. Stoppar inte på en trasig cell: kolumnen
-#' `cellfel` beskriver felet och validera_rad() rapporterar det för just den raden.
-las_katalog <- function(sokvag, flik = "katalog") {
-  raw <- readxl::read_excel(sokvag, sheet = flik, col_types = "text")
-  df <- as.data.frame(raw, stringsAsFactors = FALSE)
+# Städar katalogens celler (text i KATALOG_KOLUMNER; saknade kolumner blir tomma) till den form
+# las_katalog() ger: texten städad, helt tomma rader borttagna, ar som heltal, visas och utkast
+# tolkade, filsökvägar med "/" och kolumnen `cellfel` för det som inte gick att tolka. Attributen
+# `ratext` (ar och visas som de stod) och `radnummer` (de kvarvarande radernas plats i `df`) följer
+# med. Används både för Excelfilen och för rader från gränssnittet, så att en rad som gått fram och
+# tillbaka jämförs lika med raden i filen (spara_rader() ger annars 409).
+.stada_katalog <- function(df) {
+  df <- as.data.frame(df, stringsAsFactors = FALSE)
   for (k in setdiff(KATALOG_KOLUMNER, names(df))) df[[k]] <- NA_character_
   df <- df[, KATALOG_KOLUMNER, drop = FALSE]
   for (k in KATALOG_KOLUMNER) df[[k]] <- .text_kolumn(df[[k]])
-  excelrad <- seq_len(nrow(df)) + 1L
-  tom <- apply(is.na(df), 1, all)
-  df <- df[!tom, , drop = FALSE]
-  excelrad <- excelrad[!tom]
+  radnummer <- which(!apply(is.na(df), 1, all))
+  df <- df[radnummer, , drop = FALSE]
   ratext <- list(ar = df$ar, visas = df$visas)
   cellfel <- rep(NA_character_, nrow(df))
   ar_num <- suppressWarnings(as.numeric(df$ar))
@@ -62,8 +63,17 @@ las_katalog <- function(sokvag, flik = "katalog") {
   for (k in c("fil_klassad", "fil_kontinuerlig")) df[[k]] <- gsub("\\\\", "/", df[[k]])
   df$cellfel <- cellfel
   rownames(df) <- NULL
-  attr(df, "excelrad") <- excelrad
+  attr(df, "radnummer") <- radnummer
   attr(df, "ratext") <- ratext
+  df
+}
+
+#' Läs katalogtabellen (Excel) och städa cellerna. Stoppar inte på en trasig cell: kolumnen
+#' `cellfel` beskriver felet och validera_rad() rapporterar det för just den raden.
+las_katalog <- function(sokvag, flik = "katalog") {
+  df <- .stada_katalog(readxl::read_excel(sokvag, sheet = flik, col_types = "text"))
+  attr(df, "excelrad") <- attr(df, "radnummer") + 1L
+  attr(df, "radnummer") <- NULL
   df
 }
 

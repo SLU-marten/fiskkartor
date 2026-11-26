@@ -68,3 +68,27 @@ test_that(".cachefil ligger i den angivna cachemappen", {
   mapp <- withr::local_tempdir()
   expect_equal(.cachefil(mapp), file.path(mapp, "kallhash.json"))
 })
+
+test_that("kallhash behåller poster som en annan process skrev medan den räknade", {
+  a <- skriv_kallfil(1:10)
+  b <- skriv_kallfil(1:20)
+  cache <- withr::local_tempfile(fileext = ".json")
+  # En annan process (till exempel jobbet hasha) skriver b:s post medan a räknas.
+  annan_process <- function() {
+    info <- file.info(b)
+    poster <- if (file.exists(cache)) jsonlite::fromJSON(cache, simplifyVector = FALSE) else list()
+    poster[[normalizePath(b, winslash = "/")]] <- list(bytes = as.numeric(info$size),
+                                                       mtime = sprintf("%.6f", as.numeric(info$mtime)),
+                                                       sha256 = digest::digest(file = b, algo = "sha256"))
+    writeLines(as.character(jsonlite::toJSON(poster, auto_unbox = TRUE, digits = NA)), cache)
+  }
+  local_mocked_bindings(.sha256_fil = function(fil) {
+    annan_process()
+    digest::digest(file = fil, algo = "sha256")
+  })
+  kallhash(a, cache = cache)
+  local_mocked_bindings(.sha256_fil = function(fil) stop("ska inte räknas"))
+  h <- kallhash(c(a, b), cache = cache, bara_cache = TRUE)
+  expect_false(anyNA(h))
+  expect_equal(unname(h[2]), digest::digest(file = b, algo = "sha256"))
+})

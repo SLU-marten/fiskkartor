@@ -28,6 +28,18 @@ KRAVDA_KOLUMNER <- c("id", "titel", "projekt", "kalla", "citering", "ar", "licen
   aktuell
 }
 
+# Sant när en källfils sökväg (ur katalogen eller gränssnittet) är relativ till filrot: inte absolut,
+# ingen enhetsbokstav, ingen UNC-sökväg och ingen del som är "..". Bara texten prövas; inget läses.
+.sakert_relativ <- function(rel) {
+  rel <- gsub("\\\\", "/", rel)
+  !grepl("^(/|[A-Za-z]:)", rel) && !any(strsplit(rel, "/", fixed = TRUE)[[1]] == "..")
+}
+
+.utanfor_filrot_text <- function(kolumn, rel) {
+  sprintf("%s: sökvägen %s ligger utanför filmappen (filrot). Ange en sökväg under filmappen, utan .. och utan enhetsbokstav.",
+          kolumn, rel)
+}
+
 #' Tolkar klasstexten "5=Viktigt;10=Mycket viktigt" till en tabell, sorterad efter värde.
 #' `ofargade` är en lista med värden (";" eller ",") som visas utan färg.
 tolka_klasser <- function(text, ofargade = NA_character_) {
@@ -91,7 +103,9 @@ validera_rad <- function(rad, filrot) {
   if (.tom(v("fil_klassad"))) fel <- c(fel, "fil_klassad saknas")
   for (k in c("fil_klassad", "fil_kontinuerlig")) {
     f <- v(k)
-    if (!.tom(f)) {
+    if (!.tom(f) && !.sakert_relativ(f)) {
+      fel <- c(fel, .utanfor_filrot_text(k, f))
+    } else if (!.tom(f)) {
       sokvag <- .hitta_fil(filrot, f)
       if (!file.exists(sokvag)) fel <- c(fel, sprintf("%s: hittar inte filen %s", k, sokvag))
     }
