@@ -72,11 +72,12 @@
   c(nya, andrade)
 }
 
-.silhuettnamn_som_skiljer <- function(repo) {
+# Artnamn vars silhuett i silhuetter.json är ny eller ändrad mot `ref` (utan nätverk).
+.silhuettnamn_som_skiljer <- function(repo, ref = "origin/main") {
   lokal <- file.path(repo, .SILHUETTJSON)
   if (!file.exists(lokal)) return(character(0))
   nu <- tryCatch(jsonlite::read_json(lokal, simplifyVector = FALSE), error = function(e) list())
-  r <- .git_utfall(c("show", paste0("origin/main:", .SILHUETTJSON)), repo)
+  r <- .git_utfall(c("show", paste0(ref, ":", .SILHUETTJSON)), repo)
   fore <- if (r$ok) tryCatch(jsonlite::fromJSON(paste(r$utskrift, collapse = "\n"), simplifyVector = FALSE),
                              error = function(e) list()) else list()
   namn <- names(nu)

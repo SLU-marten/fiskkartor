@@ -11,7 +11,7 @@
 }
 
 .json_text <- function(x) {
-  as.character(jsonlite::toJSON(x, auto_unbox = TRUE, null = "null", na = "null"))
+  as.character(jsonlite::toJSON(x, auto_unbox = TRUE, null = "null", na = "null", digits = NA))
 }
 
 .json_svar <- function(data, status = 200L) {
@@ -192,7 +192,15 @@ serva_fil <- function(sokvag, range = NULL, typ = NULL) {
   lage$installningsfil <- installningsfil
   lage$cachemapp <- cachemapp
   lage$webbmapp <- webbmapp
-  lage$rutter <- list()
+  lage$rutter <- .api_rutter()
+  # Satt av .vid_start(): meddelanden från starten och om användaren får skicka till GitHub.
+  lage$startmeddelanden <- character(0)
+  lage$kan_skicka <- TRUE
+  # Det senaste ändrande jobbet och jobbet hasha som servern har startat, och källfilerna (sökväg,
+  # storlek, ändringstid) som hasha redan har försökt med.
+  lage$andrande_jobb <- NULL
+  lage$hashjobb <- NULL
+  lage$hashforsok <- character(0)
   lage
 }
 
@@ -344,6 +352,8 @@ redigera <- function(port = NULL, oppna = interactive(), installningsfil = .inst
   lage <- .skapa_lage(port = port, nyckel = .ny_nyckel(), installningsfil = installningsfil,
                       cachemapp = cachemapp,
                       webbmapp = webbmapp)
+  message("Hämtar main och kontrollerar GitHub ...")
+  .vid_start(lage)
   server <- httpuv::startServer("127.0.0.1", port, skapa_app(lage))
   on.exit(httpuv::stopServer(server), add = TRUE)
   adress <- sprintf("http://127.0.0.1:%d/?nyckel=%s", port, lage$nyckel)

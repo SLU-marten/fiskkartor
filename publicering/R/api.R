@@ -1,0 +1,614 @@
+# JSON-API:et för redigeringsverktyget (tabellen "API:et" i planen). Varje rutt är tunn: tolka
+# anropet, anropa paketets funktion och forma svaret efter typerna i webb/src/redigera/api.ts, med
+# camelCase-nycklar. Listor som ska vara JSON-listor skyddas med I() eller är listor av listor
+# (auto_unbox gör annars en lista med ett element till en skalär); saknade värden blir null.
+# Allt långsamt körs som bakgrundsjobb (jobb.R, jobbtyper.R) med jobbmappen och cachen i
+# `lage$cachemapp`, så att tester aldrig rör användarens riktiga cache.
+
+# ---- Anropet ------------------------------------------------------------------------------------
+
+.MAX_KROPP <- 20 * 2^20
+
+.las_kropp <- function(req) {
+  inp <- req$rook.input
+  if (is.null(inp) || is.null(inp$read)) return(raw(0))
+  b <- inp$read(.MAX_KROPP + 1)
+  if (length(b) > .MAX_KROPP) .http_fel(400, "Filen är för stor. Den får vara högst 20 MB.")
+  b
+}
+
+.las_json <- function(req) {
+  b <- .las_kropp(req)
+  if (!length(b)) return(list())
+  j <- tryCatch({
+    text <- rawToChar(b)
+    Encoding(text) <- "UTF-8"
+    jsonlite::fromJSON(text, simplifyVector = FALSE)
+  }, error = function(e) .http_fel(400, "Anropet har ogiltig JSON."))
+  if (!is.list(j)) .http_fel(400, "Anropet ska vara ett JSON-objekt.")
+  j
+}
+
+# Ett värde ur frågan (?namn=värde), avkodat (också + som blanksteg) och i NFC. NA om det saknas
+# eller är tomt.
+.fraga <- function(req, namn) {
+  q <- sub("^\\?", "", .rubrik(req, "QUERY_STRING") %||% "")
+  for (del in strsplit(q, "&", fixed = TRUE)[[1]]) {
+    kv <- regmatches(del, regexec(paste0("^", namn, "=(.*)$"), del))[[1]]
+    if (length(kv) != 2) next
+    v <- stringi::stri_trans_nfc(.avkoda_url(gsub("+", " ", kv[2], fixed = TRUE)))
+    return(if (nzchar(v)) v else NA_character_)
+  }
+  NA_character_
+}
+
+.UPPLADDNINGSTYPER <- c("image/png" = "png", "image/jpeg" = "jpg", "image/jpg" = "jpg",
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" = "xlsx")
+
+# Filändelsen för en uppladdad fil: ur filens första byte (PNG 89 50 4E 47, JPEG FF D8, ZIP 50 4B
+# = .xlsx) och annars ur Content-Type. readxl och GDAL avgör formatet på ändelsen.
+.andelse_for <- function(b, typ) {
+  borjar <- function(m) length(b) >= length(m) && identical(b[seq_along(m)], as.raw(m))
+  if (borjar(c(0x89, 0x50, 0x4e, 0x47))) return("png")
+  if (borjar(c(0xff, 0xd8))) return("jpg")
+  if (borjar(c(0x50, 0x4b))) return("xlsx")
+  typ <- tolower(trimws(sub(";.*$", "", typ %||% "")))
+  if (typ %in% names(.UPPLADDNINGSTYPER)) .UPPLADDNINGSTYPER[[typ]] else NA_character_
+}
+
+#' Sparar anropets kropp (högst 20 MB) i en tillfällig fil med rätt ändelse och ger sökvägen.
+#' Anroparen tar bort filen; den hamnar aldrig i repot.
+.spara_uppladdning <- function(req, tillatna) {
+  b <- .las_kropp(req)
+  if (!length(b)) .http_fel(400, "Filen är tom.")
+  ext <- .andelse_for(b, .rubrik(req, "CONTENT_TYPE") %||% .rubrik(req, "HTTP_CONTENT_TYPE"))
+  if (is.na(ext) || !ext %in% tillatna) {
+    .http_fel(400, if ("xlsx" %in% tillatna) "Filen är inte en Excelfil (.xlsx)." else
+      "Filen är inte en bild (PNG eller JPEG).")
+  }
+  fil <- tempfile("uppladdning", fileext = paste0(".", ext))
+  writeBin(b, fil)
+  fil
+}
+
+.upptagen <- function(text = "Ett jobb pågår redan. Vänta tills det är klart.") {
+  stop(structure(class = c("fiskkartor_upptagen", "error", "condition"), list(message = text, call = NULL)))
+}
+
+# ---- Inställningar och läge ---------------------------------------------------------------------
+
+.inst <- function(lage) {
+  inst <- las_installningar(lage$installningsfil)
+  if (is.null(inst)) .http_fel(400, "Inställningarna saknas. Ange repot, filmappen och dataträdet först.")
+  inst
+}
+
+.katalogfil <- function(inst) file.path(inst$repo, "katalog", "katalog.xlsx")
+.silhuettfil <- function(inst) file.path(inst$repo, .SILHUETTJSON)
+.filrot_nas <- function(inst) nzchar(inst$filrot) && dir.exists(inst$filrot)
+.jobbmapp_i <- function(lage) .jobbmapp(lage$cachemapp)
+
+.kraver_data <- function(inst) {
+  if (!nzchar(inst$data)) .http_fel(400, "Ange en mapp för dataträdet i inställningarna.")
+}
+
+# Grenens poster som de var när dataträdet hämtades eller skickades senast (grundkopian).
+.grundposter <- function(inst) {
+  f <- file.path(inst$data, .GRUNDJSON)
+  if (nzchar(inst$data) && file.exists(f)) .poster_ur_json(readLines(f, warn = FALSE, encoding = "UTF-8")) else list()
+}
+
+# Ändringar som inte är skickade, utan nätverk: kartor vars post i dataträdets katalog.json skiljer
+# sig från grundkopian (alla när kopian saknas), +1 när katalogfilerna skiljer sig från HEAD, och
+# en per silhuett som är ny eller ändrad mot HEAD.
+.ej_skickade <- function(inst) {
+  n <- 0L
+  f <- file.path(inst$data, "katalog", "katalog.json")
+  if (nzchar(inst$data) && file.exists(f)) {
+    lokala <- .poster_ur_json(readLines(f, warn = FALSE, encoding = "UTF-8"))
+    grund <- .grundposter(inst)
+    n <- n + sum(!vapply(names(lokala), function(id) id %in% names(grund) && identical(lokala[[id]], grund[[id]]),
+                         TRUE))
+  }
+  if (dir.exists(inst$repo)) {
+    # --name-only i stället för --quiet: utskriften skiljer en ändring från ett fel eller en varning.
+    d <- .git_utfall(c("-c", "core.quotepath=off", "diff", "--name-only", "HEAD", "--", KATALOG_FILER), inst$repo)
+    if (d$ok && any(d$utskrift %in% KATALOG_FILER)) n <- n + 1L
+    n <- n + length(.silhuettnamn_som_skiljer(inst$repo, "HEAD"))
+  }
+  n
+}
+
+# Statusen för ett ändrande jobb som den här servern har startat, om det pågår.
+.aktivt_jobb <- function(lage) {
+  if (is.null(lage$andrande_jobb)) return(NULL)
+  s <- tryCatch(jobb_lage(lage$andrande_jobb, .jobbmapp_i(lage)), error = function(e) NULL)
+  if (!is.null(s) && identical(s$tillstand, "pagar")) s else NULL
+}
+
+.starta_andrande <- function(lage, typ, arg) {
+  id <- starta_jobb(typ, arg, mapp = .jobbmapp_i(lage), andrar = TRUE)
+  lage$andrande_jobb <- id
+  id
+}
+
+# Medan verktyget börjar om får katalogen och silhuetterna inte ändras (de återställs då).
+.inte_under_borja_om <- function(lage) {
+  s <- .aktivt_jobb(lage)
+  if (!is.null(s) && identical(s$typ, "borja_om")) {
+    .upptagen("Verktyget börjar om från kollegans version. Vänta tills det är klart.")
+  }
+}
+
+.lage_json <- function(lage) {
+  inst <- las_installningar(lage$installningsfil)
+  medd <- lage$startmeddelanden
+  if (!is.null(inst) && !.filrot_nas(inst)) {
+    medd <- c(medd, sprintf("Den gemensamma disken (%s) går inte att nå.", inst$filrot))
+  }
+  list(installningar = inst, meddelanden = I(as.character(medd)),
+       kanSkicka = !is.null(inst) && isTRUE(lage$kan_skicka),
+       ejSkickade = if (is.null(inst)) 0L else .ej_skickade(inst),
+       jobb = .aktivt_jobb(lage)$id)
+}
+
+.SKRIVRATT <- paste("Du kan ändra och publicera här, men inte skicka till webbplatsen. Be Mårten lägga till dig",
+                    "som medarbetare på GitHub-repot SLU-marten/fiskkartor.")
+
+#' Stegen vid start (i redigera() och efter PUT /api/installningar): hämtar main, startar jobbet
+#' hamta_data när dataträdet saknas eller är tomt och tar reda på om användaren får skicka. Fel blir
+#' meddelanden i Lage. `kanSkicka` är FALSE bara när GitHub säger nej; okänt (inget nätverk) räknas
+#' som ja, så att Skicka-dialogen kan förklara hindret när det är dags.
+.vid_start <- function(lage) {
+  lage$startmeddelanden <- character(0)
+  lage$kan_skicka <- TRUE
+  inst <- las_installningar(lage$installningsfil)
+  if (is.null(inst)) return(invisible(lage))
+  medd <- character(0)
+  fel <- tryCatch(hamta_main(inst$repo), error = function(e) conditionMessage(e))
+  if (nzchar(fel)) medd <- c(medd, fel)
+  if (!nzchar(inst$data)) {
+    medd <- c(medd, "Ange en mapp för dataträdet i inställningarna.")
+  } else if (.datamapp_tom(inst$data)) {
+    r <- tryCatch(.starta_andrande(lage, "hamta_data", list(remote = .remote_av(inst$repo), mapp = inst$data)),
+                  error = function(e) e)
+    if (inherits(r, "error")) medd <- c(medd, paste("Dataträdet kunde inte hämtas:", conditionMessage(r)))
+  }
+  kan <- tryCatch(git_lage(inst$repo)$kan_pusha, error = function(e) NA)
+  lage$kan_skicka <- !isFALSE(kan)
+  if (isFALSE(kan)) {
+    medd <- c(medd, .SKRIVRATT)
+  } else if (identical(attr(kan, "meddelande"), .MEDDELANDE_INTE_INLOGGAD)) {
+    medd <- c(medd, .MEDDELANDE_INTE_INLOGGAD)
+  }
+  lage$startmeddelanden <- medd
+  invisible(lage)
+}
+
+# ---- Rader och status ---------------------------------------------------------------------------
+
+# En rad ur las_katalog() som Rad: all text, visas som ja, nej eller utkast. Celler som inte gick att
+# tolka (visas, ar) visas som de står i Excel.
+.rad_ut <- function(df, i) {
+  ratext <- attr(df, "ratext")
+  rad <- lapply(KATALOG_KOLUMNER, function(k) {
+    v <- df[[k]][[i]]
+    if (k == "visas") {
+      if (isTRUE(df$utkast[[i]])) return("utkast")
+      if (is.na(v)) return(if (is.null(ratext)) NA_character_ else ratext$visas[[i]])
+      return(if (v) "ja" else "nej")
+    }
+    if (k == "ar" && is.na(v) && !is.null(ratext)) return(ratext$ar[[i]])
+    as.character(v)
+  })
+  stats::setNames(rad, KATALOG_KOLUMNER)
+}
+
+# En Rad (JSON) som en rad i samma form som las_katalog() ger, med cellfel för visas och ar som inte
+# går att tolka.
+.rad_in <- function(rad) {
+  if (!is.list(rad) || is.null(names(rad))) .http_fel(400, "Raden saknas i anropet.")
+  varden <- lapply(KATALOG_KOLUMNER, function(k) {
+    v <- unlist(rad[[k]])
+    if (!length(v)) NA_character_ else as.character(v[[1]])
+  })
+  df <- as.data.frame(stats::setNames(varden, KATALOG_KOLUMNER), stringsAsFactors = FALSE)
+  for (k in KATALOG_KOLUMNER) df[[k]] <- .text_kolumn(df[[k]])
+  for (k in c("fil_klassad", "fil_kontinuerlig")) df[[k]] <- gsub("\\\\", "/", df[[k]])
+  ar <- suppressWarnings(as.numeric(df$ar))
+  cellfel <- NA_character_
+  if (!is.na(df$ar) && (is.na(ar) || ar != round(ar))) {
+    cellfel <- sprintf("ar måste vara ett heltal, inte '%s'", df$ar)
+    ar <- NA_real_
+  }
+  df$ar <- as.integer(round(ar))
+  visas <- .tolka_visas(df$visas)
+  df$visas <- visas$varde
+  df$utkast <- visas$utkast
+  df$cellfel <- .lagg_till_fel(cellfel, visas$fel)
+  df
+}
+
+.kartrad <- function(df, i, status, fel) {
+  list(rad = .rad_ut(df, i), status = status, fel = I(as.character(fel)))
+}
+
+# Startar jobbet hasha för källfiler som saknar hash, om det inte redan pågår. En fil (med samma
+# storlek och ändringstid) provas bara en gång per server, så att en oläsbar fil inte startar jobbet
+# om och om igen. Ger jobbets id, eller NULL när inget pågår.
+.starta_hasha <- function(lage, filer) {
+  if (!is.null(lage$hashjobb)) {
+    s <- tryCatch(jobb_lage(lage$hashjobb, .jobbmapp_i(lage)), error = function(e) NULL)
+    if (!is.null(s) && identical(s$tillstand, "pagar")) return(lage$hashjobb)
+  }
+  info <- file.info(filer)
+  nycklar <- paste(filer, info$size, as.numeric(info$mtime), sep = "|")
+  nya <- !nycklar %in% lage$hashforsok
+  if (!any(nya)) return(NULL)
+  lage$hashforsok <- c(lage$hashforsok, nycklar[nya])
+  lage$hashjobb <- starta_jobb("hasha", list(filer = I(filer[nya]), cache = .cachefil(lage$cachemapp)),
+                               mapp = .jobbmapp_i(lage))
+  lage$hashjobb
+}
+
+# Status för raderna i df: hashar bara ur cachen, och jobbet hasha för det som saknas. När filrot
+# inte nås blir kartor med filer "kontrolleras". Ger list(status, lokalt, jobb).
+.kartstatus <- function(lage, inst, df) {
+  nas <- .filrot_nas(inst)
+  lokalt <- if (nzchar(inst$data)) .las_kartor(mal_lokal(inst$data)) else list()
+  hashar <- character(0)
+  jobb <- NULL
+  if (nas) {
+    rel <- c(df$fil_klassad, df$fil_kontinuerlig)
+    rel <- unique(rel[!is.na(rel)])
+    filer <- vapply(rel, function(r) .hitta_fil(inst$filrot, r), "", USE.NAMES = FALSE)
+    hashar <- kallhash(filer, cache = .cachefil(lage$cachemapp), bara_cache = TRUE)
+    jobb <- .starta_hasha(lage, filer[is.na(hashar) & file.exists(filer)])
+  }
+  status <- karta_status(df, lokalt, .grundposter(inst), hashar, if (nas) inst$filrot else NA_character_)
+  list(status = status, lokalt = lokalt, jobb = jobb)
+}
+
+# KartRad för raderna med de givna id:na, lästa på nytt ur katalogen.
+.kartrader <- function(lage, inst, ids) {
+  df <- las_katalog(.katalogfil(inst))
+  rader <- which(!is.na(df$id) & df$id %in% ids)
+  st <- .kartstatus(lage, inst, df[rader, , drop = FALSE])$status
+  lapply(seq_along(rader), function(j) .kartrad(df, rader[j], st$status[[j]], st$fel[[j]]))
+}
+
+.andringar_json <- function(d) {
+  lapply(seq_len(nrow(d)), function(i) list(id = d$id[[i]], falt = d$falt[[i]], fore = d$fore[[i]],
+                                            efter = d$efter[[i]]))
+}
+
+.andra_flera_api <- function(df, kropp) {
+  tryCatch(andra_flera(df, .textlista(kropp$ids), kropp$andringar),
+           error = function(e) .http_fel(400, conditionMessage(e)))
+}
+
+# ---- Rutterna -----------------------------------------------------------------------------------
+
+.api_installningar <- function(req, lage, delar) {
+  k <- .las_json(req)
+  repo <- .text_ur(k$repo)
+  filrot <- .text_ur(k$filrot)
+  if (is.na(repo) || is.na(filrot)) .http_fel(400, "Ange repomappen och filmappen.")
+  data <- if (is.na(.text_ur(k$data))) "" else .text_ur(k$data)
+  tryCatch(spara_installningar(repo, filrot, data, fil = lage$installningsfil),
+           error = function(e) .http_fel(400, conditionMessage(e)))
+  .vid_start(lage)
+  .lage_json(lage)
+}
+
+# Svaret har också `jobb`: jobbet hasha när det har startats eller pågår (annars null). Gränssnittet
+# läser listan igen när det är klart.
+.api_kartor <- function(req, lage, delar) {
+  inst <- .inst(lage)
+  df <- las_katalog(.katalogfil(inst))
+  st <- .kartstatus(lage, inst, df)
+  list(kartor = lapply(seq_len(nrow(df)), function(i) .kartrad(df, i, st$status$status[[i]], st$status$fel[[i]])),
+       jobb = st$jobb)
+}
+
+.api_karta <- function(req, lage, delar) {
+  inst <- .inst(lage)
+  df <- las_katalog(.katalogfil(inst))
+  i <- which(!is.na(df$id) & df$id == delar[[1]])[1]
+  if (is.na(i)) .http_fel(404, sprintf("Hittar inte kartan %s.", delar[[1]]))
+  st <- .kartstatus(lage, inst, df[i, , drop = FALSE])
+  c(.kartrad(df, i, st$status$status[[1]], st$status$fel[[1]]), list(publicerad = st$lokalt[[df$id[[i]]]]))
+}
+
+# Svaret är KartRad och `meddelanden`: varningar från sparandet, till exempel att katalog.csv inte
+# kunde skrivas (Excelfilen är ändå sparad).
+.api_spara_karta <- function(req, lage, delar) {
+  inst <- .inst(lage)
+  .inte_under_borja_om(lage)
+  k <- .las_json(req)
+  rad <- .rad_in(k$rad)
+  if (!is.na(rad$cellfel)) .http_fel(400, rad$cellfel)
+  if (is.na(rad$id)) .http_fel(400, "Kartan behöver ett id.")
+  grund <- if (is.null(k$grund)) NULL else .rad_in(k$grund)
+  forvantat <- if (is.null(grund)) rad$id else grund$id
+  if (!identical(stringi::stri_trans_nfc(delar[[1]]), forvantat)) {
+    .http_fel(400, sprintf("Adressen gäller %s, men raden är %s.", delar[[1]], forvantat))
+  }
+  sparat <- .med_varningar(function() spara_rader(.katalogfil(inst), rad, list(grund)))
+  c(.kartrader(lage, inst, rad$id)[[1]], list(meddelanden = I(sparat$varningar)))
+}
+
+.api_kontrollera <- function(req, lage, delar) {
+  inst <- .inst(lage)
+  list(fel = I(validera_rad(.rad_in(.las_json(req)$rad), inst$filrot)))
+}
+
+.api_filer <- function(req, lage, delar) {
+  inst <- .inst(lage)
+  if (!.filrot_nas(inst)) .http_fel(400, sprintf("Den gemensamma disken (%s) går inte att nå.", inst$filrot))
+  rot <- normalizePath(inst$filrot, winslash = "/")
+  rel <- .fraga(req, "mapp")
+  mapp <- rot
+  if (!is.na(rel)) {
+    .inom_filrot(rot, rel)
+    mapp <- .hitta_fil(rot, gsub("\\\\", "/", rel))
+    if (!dir.exists(mapp)) .http_fel(404, "Hittar inte mappen.")
+    mapp <- normalizePath(mapp, winslash = "/")
+    if (!.ar_inom(rot, mapp)) .http_fel(400, "Sökvägen ligger utanför filmappen (filrot).")
+  }
+  # Namnen skickas som UTF-8 i NFC; .hitta_fil() hittar dem igen på en disk med NFD-namn.
+  namn <- list.files(mapp)
+  ar_mapp <- dir.exists(file.path(mapp, namn))
+  nfc <- function(x) stringi::stri_trans_nfc(enc2utf8(x))
+  filer <- namn[!ar_mapp & grepl("\\.tiff?$", namn, ignore.case = TRUE)]
+  filer <- filer[stringi::stri_order(nfc(filer), locale = "sv")]
+  list(mappar = I(stringi::stri_sort(nfc(namn[ar_mapp]), locale = "sv")),
+       filer = lapply(filer, function(f) list(namn = nfc(f), bytes = as.numeric(file.size(file.path(mapp, f))))))
+}
+
+.api_filfakta <- function(req, lage, delar) {
+  inst <- .inst(lage)
+  fil <- .text_ur(.las_json(req)$fil)
+  if (is.na(fil)) .http_fel(400, "Ange en fil.")
+  # En fil som saknas ger en fel-rad i faktarutan, inte ett fel i anropet.
+  abs <- .rotad_fil(inst$filrot, fil)
+  if (is.na(abs)) abs <- .inom_filrot(inst$filrot, fil)
+  list(jobb = starta_jobb("filfakta", list(fil = abs, cachemapp = lage$cachemapp), mapp = .jobbmapp_i(lage)))
+}
+
+.api_forhandsvisning <- function(req, lage, delar) {
+  inst <- .inst(lage)
+  k <- .las_json(req)
+  fil <- .text_ur(k$fil)
+  roll <- .text_ur(k$roll)
+  if (!roll %in% c("klassad", "kontinuerlig")) .http_fel(400, "roll måste vara klassad eller kontinuerlig.")
+  klasser <- .text_ur(k$klasser)
+  ofargade <- .text_ur(k$ofargadeKlasser)
+  if (!is.na(klasser)) {
+    tryCatch(tolka_klasser(klasser, ofargade), error = function(e) .http_fel(400, conditionMessage(e)))
+  }
+  skala <- .text_ur(k$skalaKalla)
+  if (!is.na(skala) && !skala %in% c("1", "1000")) .http_fel(400, "skalaKalla måste vara 1 eller 1000.")
+  if (is.na(fil)) .http_fel(400, "Ange en fil.")
+  abs <- .rotad_fil(inst$filrot, fil)
+  if (is.na(abs)) .http_fel(404, sprintf("Hittar inte filen %s.", fil))
+  arg <- list(fil = abs, roll = roll, klasser = klasser, ofargadeKlasser = ofargade, skalaKalla = skala,
+              cachemapp = lage$cachemapp)
+  list(jobb = starta_jobb("forhandsvisning", arg, mapp = .jobbmapp_i(lage)))
+}
+
+.api_miniatyrer <- function(req, lage, delar) {
+  inst <- .inst(lage)
+  filer <- .textlista(.las_json(req)$filer)
+  abs <- vapply(filer, function(f) {
+    a <- .rotad_fil(inst$filrot, f)
+    if (is.na(a)) "" else a
+  }, "", USE.NAMES = FALSE)
+  arg <- list(rel = I(filer), abs = I(abs), cachemapp = lage$cachemapp)
+  list(jobb = starta_jobb("miniatyrer", arg, mapp = .jobbmapp_i(lage)))
+}
+
+.silhuettnamn <- function(inst) {
+  f <- .silhuettfil(inst)
+  if (!file.exists(f)) return(character(0))
+  names(tryCatch(jsonlite::read_json(f), error = function(e) list()))
+}
+
+.api_forslag <- function(req, lage, delar) {
+  inst <- .inst(lage)
+  filer <- .textlista(.las_json(req)$filer)
+  df <- las_katalog(.katalogfil(inst))
+  arter <- unique(c(df$art[!is.na(df$art)], .silhuettnamn(inst)))
+  alla <- if (.filrot_nas(inst)) stringi::stri_trans_nfc(enc2utf8(lista_tif(inst$filrot))) else character(0)
+  upptagna <- c(df$fil_klassad, df$fil_kontinuerlig, filer)
+  upptagna <- upptagna[!is.na(upptagna)]
+  list(forslag = lapply(filer, function(f) {
+    s <- forslag_ur_filnamn(f, arter)
+    list(fil = f, titel = s$titel, id = s$id, art = s$art, artKand = isTRUE(s$art_kand),
+         livsstadium = s$livsstadium, omrade = s$omrade, ar = s$ar,
+         kontinuerlig = I(para_kontinuerlig(f, alla, upptagna)))
+  }))
+}
+
+.api_excel <- function(req, lage, delar) {
+  fil <- .spara_uppladdning(req, "xlsx")
+  on.exit(unlink(fil), add = TRUE)
+  flikar <- tryCatch(readxl::excel_sheets(fil),
+                     error = function(e) .http_fel(400, "Filen går inte att läsa som en Excelfil (.xlsx)."))
+  flik <- if ("katalog" %in% flikar) "katalog" else flikar[1]
+  # readxl skriver ut ett meddelande när kolumnnamn döps om (tomma eller dubbla); det hör inte hit.
+  kolumner <- trimws(names(suppressMessages(readxl::read_excel(fil, sheet = flik, n_max = 0))))
+  if (!"fil_klassad" %in% kolumner) .http_fel(400, "Tabellen saknar kolumnen fil_klassad.")
+  df <- suppressMessages(las_katalog(fil, flik))
+  list(rader = lapply(seq_len(nrow(df)), function(i) .rad_ut(df, i)))
+}
+
+.api_sammanfatta <- function(req, lage, delar) {
+  inst <- .inst(lage)
+  s <- sammanfatta_falt(las_katalog(.katalogfil(inst)), .textlista(.las_json(req)$ids))
+  list(falt = lapply(s, function(d) {
+    lapply(seq_len(nrow(d)), function(i) list(varde = d$varde[[i]], antal = d$antal[[i]]))
+  }))
+}
+
+.api_flera_forhandsvisa <- function(req, lage, delar) {
+  inst <- .inst(lage)
+  res <- .andra_flera_api(las_katalog(.katalogfil(inst)), .las_json(req))
+  list(andringar = .andringar_json(res$andringar))
+}
+
+# Svaret har också `meddelanden` (varningar från sparandet), som PUT /api/kartor/:id.
+.api_flera_spara <- function(req, lage, delar) {
+  inst <- .inst(lage)
+  .inte_under_borja_om(lage)
+  katalog <- .katalogfil(inst)
+  df <- las_katalog(katalog)
+  res <- .andra_flera_api(df, .las_json(req))
+  varningar <- character(0)
+  rader <- which(!is.na(df$id) & df$id %in% res$andringar$id)
+  if (length(rader)) {
+    grunder <- lapply(rader, function(i) df[i, , drop = FALSE])
+    varningar <- .med_varningar(function() spara_rader(katalog, res$df[rader, , drop = FALSE], grunder))$varningar
+  }
+  list(andringar = .andringar_json(res$andringar), meddelanden = I(varningar))
+}
+
+# Sparar visas = nej och publicerar raderna direkt i serverprocessen: en dold karta läser inga filer.
+# Svaret har också `meddelanden` (varningar, och fel från publiceringen av en enskild rad).
+.api_dolj <- function(req, lage, delar) {
+  inst <- .inst(lage)
+  .kraver_data(inst)
+  if (.jobb_pagar(.jobbmapp_i(lage))) .upptagen()
+  ids <- unique(.textlista(.las_json(req)$ids))
+  if (!length(ids)) .http_fel(400, "Välj minst en karta.")
+  katalog <- .katalogfil(inst)
+  df <- las_katalog(katalog)
+  saknas <- setdiff(ids, df$id)
+  if (length(saknas)) .http_fel(404, sprintf("Hittar inte kartan %s.", saknas[1]))
+  rader <- which(!is.na(df$id) & df$id %in% ids)
+  ny <- df[rader, , drop = FALSE]
+  ny$visas <- FALSE
+  ny$utkast <- FALSE
+  medd <- .med_varningar(function() {
+    spara_rader(katalog, ny, lapply(rader, function(i) df[i, , drop = FALSE]))
+    unlist(lapply(ids, function(id) {
+      tryCatch({
+        publicera(id, katalog, inst$filrot, mal_lokal(inst$data))
+        NULL
+      }, error = function(e) conditionMessage(e))
+    }))
+  })
+  list(kartor = .kartrader(lage, inst, ids), meddelanden = I(c(medd$varningar, as.character(medd$varde))))
+}
+
+.api_publicera <- function(req, lage, delar) {
+  inst <- .inst(lage)
+  .kraver_data(inst)
+  ids <- .textlista(.las_json(req)$ids)
+  if (!length(ids)) .http_fel(400, "Välj minst en karta.")
+  arg <- list(ids = I(ids), katalog = .katalogfil(inst), filrot = inst$filrot, data = inst$data)
+  list(jobb = .starta_andrande(lage, "publicera", arg))
+}
+
+.api_vad_skickas <- function(req, lage, delar) {
+  s <- vad_skickas(.inst(lage))
+  list(kartor = unname(s$kartor), katalog = isTRUE(s$katalog), silhuetter = I(as.character(s$silhuetter)),
+       hinder = I(as.character(s$hinder)))
+}
+
+.api_skicka <- function(req, lage, delar) {
+  list(jobb = .starta_andrande(lage, "skicka", list(inst = .inst(lage))))
+}
+
+# Börja om hämtar main och hela dataträdet, så det körs som jobbet borja_om. Svaret är `{ jobb }`
+# och jobbets resultat `{ fil }` (Excelfilen med de egna ändringarna, eller null).
+.api_borja_om <- function(req, lage, delar) {
+  list(jobb = .starta_andrande(lage, "borja_om", list(inst = .inst(lage))))
+}
+
+# Ett jobb-id har exakt den form starta_jobb() ger; allt annat ger 404 innan filsystemet rörs.
+.JOBB_ID <- "^[0-9]{8}-[0-9]{6}-[a-z0-9]{6}$"
+
+.jobb_id <- function(lage, id) {
+  if (!grepl(.JOBB_ID, id) || !dir.exists(file.path(.jobbmapp_i(lage), id))) .http_fel(404, "Jobbet finns inte.")
+  id
+}
+
+.api_jobb <- function(req, lage, delar) {
+  id <- .jobb_id(lage, delar[[1]])
+  tryCatch(jobb_lage(id, .jobbmapp_i(lage)), error = function(e) .http_fel(404, "Jobbet finns inte."))
+}
+
+.api_avbryt <- function(req, lage, delar) avbryt_jobb(.jobb_id(lage, delar[[1]]), .jobbmapp_i(lage))
+
+.api_arter <- function(req, lage, delar) {
+  inst <- .inst(lage)
+  df <- las_katalog(.katalogfil(inst))
+  nycklar <- .silhuettnamn(inst)
+  arter <- unique(df$art[!is.na(df$art)])
+  list(arter = lapply(stringi::stri_sort(arter, locale = "sv"), function(a) {
+    rader <- !is.na(df$art) & df$art == a
+    latin <- df$vetenskapligt_namn[rader & !is.na(df$vetenskapligt_namn)]
+    list(namn = a, latin = if (length(latin)) latin[[1]] else NULL, antal = sum(rader),
+         silhuett = !is.na(.artnyckel(a, nycklar)))
+  }))
+}
+
+.api_silhuetter <- function(req, lage, delar) {
+  f <- .silhuettfil(.inst(lage))
+  list(status = 200L, headers = list("Content-Type" = "application/json; charset=utf-8"),
+       body = if (file.exists(f)) readBin(f, "raw", file.size(f)) else charToRaw("{}"))
+}
+
+.api_granska_silhuett <- function(req, lage, delar) {
+  fil <- .spara_uppladdning(req, c("png", "jpg"))
+  on.exit(unlink(c(fil, paste0(fil, ".aux.xml"))), add = TRUE)
+  g <- granska_silhuett(fil)
+  list(w = g$silhuett$w, h = g$silhuett$h, d = g$silhuett$d, kontroll = g$kontroll)
+}
+
+.api_spara_silhuett <- function(req, lage, delar) {
+  inst <- .inst(lage)
+  .inte_under_borja_om(lage)
+  art <- .text_ur(.fraga(req, "art"))
+  if (is.na(art)) .http_fel(400, "Ange arten (?art=...).")
+  fil <- .spara_uppladdning(req, c("png", "jpg"))
+  on.exit(unlink(c(fil, paste0(fil, ".aux.xml"))), add = TRUE)
+  s <- tryCatch(spara_silhuett(fil, art, dirname(.silhuettfil(inst))),
+                error = function(e) .http_fel(400, conditionMessage(e)))
+  list(w = s$w, h = s$h, d = s$d)
+}
+
+.rutt <- function(metod, monster, fn) list(metod = metod, monster = monster, fn = fn)
+
+#' Rutterna i tabellen "API:et", i den form skapa_app() använder.
+.api_rutter <- function() {
+  list(
+    .rutt("GET", "^/api/lage$", function(req, lage, delar) .lage_json(lage)),
+    .rutt("PUT", "^/api/installningar$", .api_installningar),
+    .rutt("GET", "^/api/kartor$", .api_kartor),
+    .rutt("GET", "^/api/kartor/([^/]+)$", .api_karta),
+    .rutt("PUT", "^/api/kartor/([^/]+)$", .api_spara_karta),
+    .rutt("POST", "^/api/kontrollera$", .api_kontrollera),
+    .rutt("GET", "^/api/filer$", .api_filer),
+    .rutt("POST", "^/api/filfakta$", .api_filfakta),
+    .rutt("POST", "^/api/forhandsvisning$", .api_forhandsvisning),
+    .rutt("POST", "^/api/miniatyrer$", .api_miniatyrer),
+    .rutt("POST", "^/api/forslag$", .api_forslag),
+    .rutt("POST", "^/api/excel$", .api_excel),
+    .rutt("POST", "^/api/flera/sammanfatta$", .api_sammanfatta),
+    .rutt("POST", "^/api/flera/forhandsvisa$", .api_flera_forhandsvisa),
+    .rutt("POST", "^/api/flera/spara$", .api_flera_spara),
+    .rutt("POST", "^/api/dolj$", .api_dolj),
+    .rutt("POST", "^/api/publicera$", .api_publicera),
+    .rutt("GET", "^/api/skicka$", .api_vad_skickas),
+    .rutt("POST", "^/api/skicka$", .api_skicka),
+    .rutt("POST", "^/api/borja-om$", .api_borja_om),
+    .rutt("GET", "^/api/jobb/([^/]+)$", .api_jobb),
+    .rutt("POST", "^/api/jobb/([^/]+)/avbryt$", .api_avbryt),
+    .rutt("GET", "^/api/arter$", .api_arter),
+    .rutt("GET", "^/api/silhuetter$", .api_silhuetter),
+    .rutt("POST", "^/api/silhuett$", .api_granska_silhuett),
+    .rutt("PUT", "^/api/silhuett$", .api_spara_silhuett)
+  )
+}
