@@ -166,3 +166,104 @@ test_that("borja_om stoppar på en annan gren utan att röra något", {
   expect_true(dir.exists(m$a$data))
   expect_length(Sys.glob(paste0(m$a$data, "-gammal-*")), 0)
 })
+
+# Ändrar titeln på en rad i en klons katalog.
+ror_rad <- function(inst, id, titel) {
+  x <- file.path(inst$repo, "katalog", "katalog.xlsx")
+  df <- las_katalog(x)
+  df$titel[df$id == id] <- titel
+  skriv_katalog(df[, c(KATALOG_KOLUMNER, "utkast")], x)
+  exportera_csv(x)
+}
+
+test_that("borja_om sparar inte kollegans ändringar som egna", {
+  m <- skickamiljo()
+  lagg_karta(m$b, "fran-b")
+  ror_rad(m$b, "a-1", "B:s titel")
+  skicka_allt(m$b)
+  lagg_karta(m$a, "egen-1", katalog = TRUE)
+  fil <- borja_om(m$a)
+  sparat <- las_katalog(fil)
+  expect_identical(sparat$id, "egen-1")
+  expect_setequal(las_katalog(file.path(m$a$repo, "katalog", "katalog.xlsx"))$id, c("a-1", "fran-b", "egen-1")[1:2])
+  expect_identical(las_katalog(file.path(m$a$repo, "katalog", "katalog.xlsx"))$titel[1], "B:s titel")
+})
+
+test_that("borja_om sparar ändrade silhuettfiler och skriver ingen tom Excelfil", {
+  m <- skickamiljo()
+  skriv_fil(m$a$repo, "webb/src/assets/arter/silhuetter.json", "{\"Gädda\":{\"w\":2}}")
+  skriv_fil(m$a$repo, "webb/src/assets/arter/monster-meny.svg", "<svg/>")
+  fil <- borja_om(m$a)
+  expect_identical(fil, "")
+  mapp <- file.path(dirname(m$a$data), "mina-andringar")
+  expect_length(Sys.glob(file.path(mapp, "*.xlsx")), 0)
+  j <- Sys.glob(file.path(mapp, "silhuetter-*.json"))
+  expect_length(j, 1)
+  expect_match(readLines(j, warn = FALSE, encoding = "UTF-8"), "Gädda", fixed = TRUE)
+  expect_length(Sys.glob(file.path(mapp, "monster-meny-*.svg")), 1)
+  expect_identical(readLines(file.path(m$a$repo, "webb/src/assets/arter/silhuetter.json")), "{\"Torsk\":{\"w\":1}}")
+  expect_false(file.exists(file.path(m$a$repo, "webb/src/assets/arter/monster-meny.svg")))
+})
+
+test_that("borja_om klarar en lokal commit som aldrig skickats", {
+  m <- skickamiljo()
+  lagg_karta(m$a, "egen-1")
+  git("-C", m$a$repo, "add", "katalog")
+  git("-C", m$a$repo, "commit", "--quiet", "-m", "egen")
+  lagg_karta(m$b, "fran-b")
+  skicka_allt(m$b)
+  fil <- borja_om(m$a)
+  expect_identical(git("-C", m$a$repo, "rev-parse", "HEAD"), git("-C", m$bar, "rev-parse", "main"))
+  expect_identical(git("-C", m$a$repo, "status", "--porcelain"), character(0))
+  expect_identical(las_katalog(fil)$id, "egen-1")
+  expect_false("egen-1" %in% las_katalog(file.path(m$a$repo, "katalog", "katalog.xlsx"))$id)
+})
+
+test_that("borja_om stoppar före allt när en egen commit rör andra filer", {
+  m <- skickamiljo()
+  skriv_fil(m$a$repo, "README.md", "egen kod")
+  git("-C", m$a$repo, "commit", "--quiet", "-am", "kod")
+  head <- git("-C", m$a$repo, "rev-parse", "HEAD")
+  expect_error(borja_om(m$a), "README.md", fixed = TRUE)
+  expect_identical(git("-C", m$a$repo, "rev-parse", "HEAD"), head)
+  expect_true(dir.exists(m$a$data))
+  expect_false(dir.exists(file.path(dirname(m$a$data), "mina-andringar")))
+  git("-C", m$a$repo, "reset", "--quiet", "--hard", "origin/main")
+  skriv_fil(m$a$repo, "README.md", "ocommittad")
+  expect_error(borja_om(m$a), "README.md", fixed = TRUE)
+})
+
+test_that("borja_om som inte kan döpa om dataträdet ändrar inget i repot", {
+  m <- skickamiljo()
+  lagg_karta(m$a, "egen-1")
+  head <- git("-C", m$a$repo, "rev-parse", "HEAD")
+  status <- git("-C", m$a$repo, "status", "--porcelain")
+  local_mocked_bindings(.byt_namn = function(fran, till) FALSE)
+  expect_error(borja_om(m$a), "Stäng program som har filer i dataträdet öppna, till exempel QGIS, och försök igen.",
+               fixed = TRUE)
+  expect_identical(git("-C", m$a$repo, "rev-parse", "HEAD"), head)
+  expect_identical(git("-C", m$a$repo, "status", "--porcelain"), status)
+  expect_true("egen-1" %in% las_katalog(file.path(m$a$repo, "katalog", "katalog.xlsx"))$id)
+  expect_true(dir.exists(m$a$data))
+})
+
+test_that("vad_skickas läser grundkopian i stället för att hämta grenen", {
+  m <- skickamiljo()
+  expect_true(file.exists(file.path(m$a$data, ".fiskkartor-grund.json")))
+  lagg_karta(m$a, "ny-1", katalog = FALSE)
+  local_mocked_bindings(.poster_pa_grenen = function(...) stop("hämtade grenen"))
+  expect_identical(vapply(vad_skickas(m$a)$kartor, function(k) k$id, ""), "ny-1")
+})
+
+test_that("grundkopian skickas inte men uppdateras efter en skickning", {
+  m <- skickamiljo()
+  pages <- raknare_pages()
+  lagg_karta(m$a, "ny-1")
+  skicka_allt(m$a)
+  expect_false(".fiskkartor-grund.json" %in% git("-C", m$bar, "ls-tree", "-r", "--name-only", "data"))
+  expect_identical(readLines(file.path(m$a$data, ".fiskkartor-grund.json")),
+                   git("-C", m$bar, "show", "data:katalog/katalog.json"))
+  expect_false(".fiskkartor-grund.json" %in% .filer_i(m$a$data))
+  local_mocked_bindings(.poster_pa_grenen = function(...) stop("hämtade grenen"))
+  expect_length(vad_skickas(m$a)$kartor, 0)
+})

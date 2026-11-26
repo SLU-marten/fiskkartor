@@ -91,7 +91,7 @@ skickamiljo <- function() {
   skriv_katalogjson(start, list("a-1" = "Karta a-1"))
   skicka_data(start, bar, starta_pages = FALSE)
   inst <- function(repo) {
-    d <- tempfile("data")
+    d <- file.path(tempfile("arbete"), "data")
     hamta_data(bar, d)
     list(repo = repo, filrot = tempdir(), data = d)
   }

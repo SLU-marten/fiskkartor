@@ -42,6 +42,18 @@
 # Den skickas aldrig och räknas inte som en datafil.
 .GRUNDFIL <- ".fiskkartor-grund"
 
+# Kopia av grenens katalog/katalog.json från samma tidpunkt som grunden. vad_skickas() jämför mot den
+# i stället för att hämta hela grenen. Skickas aldrig och räknas inte som en datafil.
+.GRUNDJSON <- ".fiskkartor-grund.json"
+
+# Lägger en kopia av trädets katalog/katalog.json som grundkopia (eller tar bort kopian när den saknas).
+.skriv_grundjson <- function(mapp) {
+  kalla <- file.path(mapp, "katalog", "katalog.json")
+  mal <- file.path(mapp, .GRUNDJSON)
+  if (file.exists(kalla)) file.copy(kalla, mal, overwrite = TRUE) else unlink(mal)
+  invisible(NULL)
+}
+
 # Grundens sha, "" om grenen inte fanns när trädet hämtades, NULL om filen saknas.
 .las_grund <- function(mapp) {
   f <- file.path(mapp, .GRUNDFIL)
@@ -53,7 +65,7 @@
 # Alla filer i mappen som relativa sökvägar med "/", utan .git och grundfilen.
 .filer_i <- function(mapp) {
   f <- list.files(mapp, recursive = TRUE, all.files = TRUE, no.. = TRUE)
-  f[!grepl("(^|/)\\.git(/|$)", f) & f != .GRUNDFIL]
+  f[!grepl("(^|/)\\.git(/|$)", f) & !f %in% c(.GRUNDFIL, .GRUNDJSON)]
 }
 
 #' Kontrollerar GitHubs gränser: ingen fil över `max_fil_mb` och hela trädet under `max_total_mb`.
@@ -88,6 +100,7 @@ hamta_data <- function(remote, mapp, gren = "data") {
   .git(c("-c", "core.autocrlf=false", "clone", "--quiet", "--depth", "1", "--single-branch",
          "--branch", gren, remote, mapp))
   writeLines(.git(c("rev-parse", "HEAD"), mapp), file.path(mapp, .GRUNDFIL))
+  .skriv_grundjson(mapp)
   unlink(file.path(mapp, ".git"), recursive = TRUE, force = TRUE)
   invisible(mapp)
 }
@@ -166,7 +179,8 @@ skicka_data <- function(mapp, remote, gren = "data",
   on.exit(unlink(arbets, recursive = TRUE, force = TRUE), add = TRUE)
   .git(c("init", "--quiet", arbets))
   trad <- normalizePath(mapp, winslash = "/")
-  .git(c("--work-tree", trad, "-c", "core.autocrlf=false", "add", "--all", "--", paste0(":(top,exclude)", .GRUNDFIL)), arbets)
+  .git(c("--work-tree", trad, "-c", "core.autocrlf=false", "add", "--all", "--",
+           paste0(":(top,exclude)", .GRUNDFIL), paste0(":(top,exclude)", .GRUNDJSON)), arbets)
 
   # Förväntat läge på grenen när vi pushar: tomt om grenen inte finns.
   forvantad <- ""
@@ -200,6 +214,7 @@ skicka_data <- function(mapp, remote, gren = "data",
   if (nzchar(forvantad) &&
       identical(.git(c("write-tree"), arbets), .git(c("rev-parse", "FETCH_HEAD^{tree}"), arbets))) {
     message(sprintf("Inga ändringar att skicka till %s.", gren))
+    .skriv_grundjson(mapp)
     return(invisible(structure(forvantad, skickat = FALSE)))
   }
 
@@ -219,6 +234,7 @@ skicka_data <- function(mapp, remote, gren = "data",
   }
   sha <- .git(c("rev-parse", "HEAD"), arbets)
   writeLines(sha, file.path(mapp, .GRUNDFIL))
+  .skriv_grundjson(mapp)
   antal <- length(.filer_i(mapp))
   message(sprintf("Skickade %d %s till %s (%s).", antal, if (antal == 1) "fil" else "filer", gren, substr(sha, 1, 7)))
   if (starta_pages) .starta_pages(remote)

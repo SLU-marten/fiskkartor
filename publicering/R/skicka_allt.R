@@ -30,29 +30,44 @@
   sprintf("Någon annan har skickat till grenen %s sedan dataträdet hämtades. Börja om från deras version.", gren)
 }
 
-# Hinder för att skicka dataträdet. Tomt när inget hindrar.
-.hinder_data <- function(inst, remote, gren = "data") {
-  if (is.null(inst$data) || !nzchar(inst$data) || !dir.exists(inst$data)) {
-    return("Dataträdet finns inte. Ange en datamapp i inställningarna.")
-  }
-  grund <- .las_grund(inst$data)
-  nu <- tryCatch({
+# Grenens sha på `remote`, "" när grenen saknas, NULL när GitHub inte nås.
+.data_nu <- function(remote, gren = "data") {
+  tryCatch({
     ut <- .git(c("ls-remote", "--heads", remote, paste0("refs/heads/", gren)), natverk = TRUE)
     if (length(ut)) strsplit(ut[1], "[[:space:]]+")[[1]][1] else ""
   }, error = function(e) NULL)
+}
+
+# Hinder för att skicka dataträdet. Tomt när inget hindrar. `nu` är grenens sha (se .data_nu).
+.hinder_data <- function(inst, nu, gren = "data") {
+  if (is.null(inst$data) || !nzchar(inst$data) || !dir.exists(inst$data)) {
+    return("Dataträdet finns inte. Ange en datamapp i inställningarna.")
+  }
   if (is.null(nu)) return("Kunde inte nå GitHub, så inget skickades. Kontrollera nätverket och försök igen.")
+  grund <- .las_grund(inst$data)
   if (!is.null(grund) && !identical(grund, nu)) return(.data_flyttad_text(gren))
   character(0)
 }
 
+# Grenens poster. Läser grundkopian när dataträdet är hämtat från samma commit som grenen står på nu;
+# bara annars (eller när kopian saknas) hämtas grenen.
+.poster_grenen <- function(inst, remote, nu) {
+  if (is.null(nu) || !nzchar(nu)) return(list())
+  kopia <- file.path(inst$data, .GRUNDJSON)
+  if (identical(.las_grund(inst$data), nu) && file.exists(kopia)) {
+    return(.poster_ur_json(readLines(kopia, warn = FALSE, encoding = "UTF-8")))
+  }
+  tryCatch(.poster_pa_grenen(remote, "data"), error = function(e) list())
+}
+
 # Filer i `filer` som skiljer sig från (eller saknas på) origin/main.
-.skilda_filer_mot_main <- function(repo, filer) {
+.skilda_filer_mot_main <- function(repo, filer, ref = "origin/main") {
   filer <- filer[file.exists(file.path(repo, filer))]
-  pa_main <- .git_utfall(c("ls-tree", "--name-only", "origin/main", "--", filer), repo)$utskrift
+  pa_main <- .git_utfall(c("ls-tree", "--name-only", ref, "--", filer), repo)$utskrift
   nya <- setdiff(filer, pa_main)
   gamla <- intersect(filer, pa_main)
   andrade <- if (length(gamla)) {
-    .git(c("-c", "core.quotepath=off", "diff", "--name-only", "origin/main", "--", gamla), repo)
+    .git(c("-c", "core.quotepath=off", "diff", "--name-only", ref, "--", gamla), repo)
   } else character(0)
   c(nya, andrade)
 }
@@ -74,12 +89,13 @@
 #' silhuett; `hinder`: svenska texter från förkontrollerna.
 vad_skickas <- function(inst) {
   remote <- .remote_av(inst$repo)
-  hinder <- c(.hinder_data(inst, remote), .hinder_lage(git_lage(inst$repo)))
+  nu <- .data_nu(remote)
+  hinder <- c(.hinder_data(inst, nu), .hinder_lage(git_lage(inst$repo)))
   lokala <- if (!is.null(inst$data) && nzchar(inst$data) &&
                 file.exists(file.path(inst$data, "katalog", "katalog.json"))) {
     .poster_ur_json(readLines(file.path(inst$data, "katalog", "katalog.json"), warn = FALSE, encoding = "UTF-8"))
   } else list()
-  pa_grenen <- tryCatch(.poster_pa_grenen(remote, "data"), error = function(e) list())
+  pa_grenen <- .poster_grenen(inst, remote, nu)
   nya <- names(lokala)[!vapply(names(lokala), function(id) id %in% names(pa_grenen) &&
                                  identical(lokala[[id]], pa_grenen[[id]]), TRUE)]
   kartor <- lapply(nya, function(id) list(id = id, titel = as.character(lokala[[id]]$titel %||% "")[1]))
@@ -97,7 +113,7 @@ vad_skickas <- function(inst) {
 skicka_allt <- function(inst, framsteg = function(andel, text) NULL) {
   remote <- .remote_av(inst$repo)
   framsteg(0.05, "Kontrollerar att inget hindrar")
-  hinder <- c(.hinder_data(inst, remote), .hinder_lage(git_lage(inst$repo)))
+  hinder <- c(.hinder_data(inst, .data_nu(remote)), .hinder_lage(git_lage(inst$repo)))
   if (length(hinder)) stop(hinder[1], call. = FALSE)
 
   tid <- format(Sys.time(), "%Y-%m-%d %H:%M")
@@ -135,13 +151,21 @@ skicka_allt <- function(inst, framsteg = function(andel, text) NULL) {
   which(skild)
 }
 
-#' Börja om från kollegans version: sparar raderna som är nya eller ändrade jämfört med origin/main i
-#' `<dirname(inst$data)>/mina-andringar/mina-andringar-<tid>.xlsx`, återställer katalog- och
-#' silhuettfilerna till origin/main, hämtar main, döper om dataträdet till `<data>-gammal-<tid>` och
-#' hämtar grenen data på nytt. Ger sökvägen till Excelfilen.
+# Döper om en mapp. Egen funktion så att tester kan låta det misslyckas.
+.byt_namn <- function(fran, till) suppressWarnings(file.rename(fran, till))
+
+#' Börja om från kollegans version. Ordning: förkontroller, säkerhetskopior i
+#' `<dirname(inst$data)>/mina-andringar/` (raderna som är nya eller ändrade sedan den version du
+#' började från, och ändrade silhuettfiler), dataträdet döps om till `<data>-gammal-<tid>`, sedan
+#' återställs katalog- och silhuettfilerna och repot ställs på origin/main (bara verktygets egna
+#' ej skickade commits försvinner, deras innehåll finns i kopiorna), main och grenen data hämtas.
+#' Ger sökvägen till Excelfilen, eller "" när det inte fanns några egna rader.
 borja_om <- function(inst) {
   repo <- inst$repo
   remote <- .remote_av(repo)
+  verktygsfiler <- c(KATALOG_FILER, SILHUETT_FILER)
+
+  # (a) Förkontroller. Inget ändras förrän alla är godkända.
   gren <- tryCatch(.git(c("rev-parse", "--abbrev-ref", "HEAD"), repo)[1], error = function(e) NA_character_)
   if (!identical(gren, "main")) {
     stop(sprintf("Repot står på grenen %s, inte på main. Byt till main för att börja om.",
@@ -152,40 +176,67 @@ borja_om <- function(inst) {
     stop(paste(c("Kunde inte nå GitHub, så inget ändrades. Kontrollera nätverket och försök igen.", hamtat$utskrift),
                collapse = "\n"), call. = FALSE)
   }
+  andra <- git_lage(repo)$andrade
+  egna_commits <- .git(c("-c", "core.quotepath=off", "diff", "--name-only", "origin/main...HEAD"), repo)
+  andra <- unique(c(andra, setdiff(egna_commits[nzchar(egna_commits)], verktygsfiler)))
+  if (length(andra)) {
+    stop(sprintf("Du har egna ändringar i andra filer än katalogen och silhuetterna: %s. Verktyget flyttar aldrig dina egna ändringar. Spara eller släng dem först (eller be Mårten om hjälp) och försök igen.",
+                 paste(andra, collapse = ", ")), call. = FALSE)
+  }
 
-  # 1. Spara de egna raderna.
+  # (b) Kopior av de egna ändringarna, mot versionen du började från.
+  bas <- .git(c("merge-base", "HEAD", "origin/main"), repo)[1]
   lokal <- las_katalog(file.path(repo, KATALOG_FILER[1]))
   grundfil <- tempfile(fileext = ".xlsx")
   on.exit(unlink(grundfil), add = TRUE)
-  egna <- if (.git_till_fil(repo, paste0("origin/main:", KATALOG_FILER[1]), grundfil)) {
+  egna <- if (.git_till_fil(repo, paste0(bas, ":", KATALOG_FILER[1]), grundfil)) {
     .egna_rader(lokal, las_katalog(grundfil))
   } else seq_len(nrow(lokal))
-  rader <- lokal[egna, , drop = FALSE]
-  ratext <- attr(lokal, "ratext")
-  tab <- .katalogtabell(rader, list(visas = ratext$visas[egna], ar = ratext$ar[egna]))
+  silhuetter <- .skilda_filer_mot_main(repo, SILHUETT_FILER, ref = bas)
   mapp <- file.path(dirname(inst$data), "mina-andringar")
-  dir.create(mapp, recursive = TRUE, showWarnings = FALSE)
-  tid <- format(Sys.time(), "%Y-%m-%d-%H%M")
-  fil <- file.path(mapp, sprintf("mina-andringar-%s.xlsx", tid))
-  n <- 1L
-  while (file.exists(fil)) {
-    n <- n + 1L
-    fil <- file.path(mapp, sprintf("mina-andringar-%s-%d.xlsx", tid, n))
+  kopiera <- length(egna) > 0 || length(silhuetter) > 0
+  fil <- ""
+  if (kopiera) {
+    dir.create(mapp, recursive = TRUE, showWarnings = FALSE)
+    tid0 <- format(Sys.time(), "%Y-%m-%d-%H%M")
+    tid <- tid0
+    namn <- function(t) c(sprintf("mina-andringar-%s.xlsx", t),
+                          sprintf("%s-%s.%s", tools::file_path_sans_ext(basename(silhuetter)), t,
+                                  tools::file_ext(silhuetter)))
+    n <- 1L
+    while (any(file.exists(file.path(mapp, namn(tid))))) {
+      n <- n + 1L
+      tid <- sprintf("%s-%d", tid0, n)
+    }
+    if (length(egna)) {
+      rader <- lokal[egna, , drop = FALSE]
+      ratext <- attr(lokal, "ratext")
+      tab <- .katalogtabell(rader, list(visas = ratext$visas[egna], ar = ratext$ar[egna]))
+      fil <- file.path(mapp, namn(tid)[1])
+      .skriv_atomiskt(function(tmp) writexl::write_xlsx(list(katalog = tab), tmp), fil)
+    }
+    for (i in seq_along(silhuetter)) {
+      file.copy(file.path(repo, silhuetter[i]), file.path(mapp, namn(tid)[1 + i]))
+    }
   }
-  .skriv_atomiskt(function(tmp) writexl::write_xlsx(list(katalog = tab), tmp), fil)
 
-  # 2. Återställ katalog- och silhuettfilerna till origin/main och hämta main.
-  pa_main <- .git(c("ls-tree", "--name-only", "origin/main", "--", KATALOG_FILER, SILHUETT_FILER), repo)
-  if (length(pa_main)) .git(c("checkout", "origin/main", "--", pa_main), repo)
+  # (c) Dataträdet åt sidan. Misslyckas det är inget i repot ändrat.
+  if (dir.exists(inst$data)) {
+    gammal <- paste0(sub("/+$", "", inst$data), "-gammal-", format(Sys.time(), "%Y%m%d-%H%M%S"))
+    if (!.byt_namn(inst$data, gammal)) {
+      stop("Stäng program som har filer i dataträdet öppna, till exempel QGIS, och försök igen.", call. = FALSE)
+    }
+  }
+
+  # (d) Släng de egna ändringarna i verktygets filer och ställ repot på origin/main.
+  i_head <- .git(c("ls-tree", "-r", "--name-only", "HEAD", "--", verktygsfiler), repo)
+  if (length(i_head)) .git(c("checkout", "HEAD", "--", i_head), repo)
+  unlink(file.path(repo, setdiff(verktygsfiler, i_head)))
+  .git(c("reset", "--keep", "--quiet", "origin/main"), repo)
+
+  # (e) Main och (f) grenen data.
   fel <- hamta_main(repo)
   if (nzchar(fel)) stop(fel, call. = FALSE)
-
-  # 3. Gammal datamapp åt sidan, ny från grenen data.
-  gammal <- paste0(sub("/+$", "", inst$data), "-gammal-", format(Sys.time(), "%Y%m%d-%H%M%S"))
-  if (dir.exists(inst$data) && !file.rename(inst$data, gammal)) {
-    stop(sprintf("Kunde inte döpa om %s. Stäng program som använder mappen och försök igen.", inst$data),
-         call. = FALSE)
-  }
   hamta_data(remote, inst$data)
   fil
 }
