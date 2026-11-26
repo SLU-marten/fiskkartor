@@ -1,0 +1,78 @@
+# Förslag ur filnamn och parning av klassade och kontinuerliga rasterfiler.
+
+# Gemener och ASCII (å, ä, ö -> a, a, o) för jämförelse av namndelar.
+.jamforelsenyckel <- function(x) {
+  tolower(stringi::stri_trans_general(stringi::stri_trans_nfc(as.character(x)), "Latin-ASCII"))
+}
+
+.livsstadier <- c(lek = "Lek", uppvaxt = "Uppväxt", vuxen = "Vuxen")
+.omraden <- c(ostkust = "ostkusten", ostkusten = "ostkusten",
+              vastkust = "västkusten", vastkusten = "västkusten")
+
+#' Föreslå metadata ur ett filnamn
+#'
+#' Returnerar en lista med titel, id, art, art_kand, livsstadium, omrade och ar.
+#' Fält som inte går att föreslå är NULL (listan behåller ändå alla sju namnen,
+#' så att `$falt` ger NULL och `names()` är fullständig).
+forslag_ur_filnamn <- function(fil, arter) {
+  namn <- tools::file_path_sans_ext(basename(fil))
+  delar <- strsplit(stringi::stri_trans_nfc(namn), "[_[:space:]-]+")[[1]]
+  delar <- delar[nzchar(delar)]
+  nycklar <- .jamforelsenyckel(delar)
+
+  art <- NULL; art_kand <- FALSE; rest <- seq_along(delar)
+  if (length(delar) > 0) {
+    # Längsta artnamn först, så att "Svart smörbult" går före ett eventuellt "Svart"
+    artdelar <- lapply(arter, function(a) .jamforelsenyckel(strsplit(a, "[[:space:]-]+")[[1]]))
+    for (i in order(-lengths(artdelar))) {
+      n <- length(artdelar[[i]])
+      if (n > 0 && n <= length(nycklar) && identical(nycklar[seq_len(n)], artdelar[[i]])) {
+        art <- stringi::stri_trans_nfc(arter[[i]]); art_kand <- TRUE
+        rest <- seq_along(delar)[-seq_len(n)]
+        break
+      }
+    }
+    if (is.null(art)) {
+      art <- paste0(toupper(substring(delar[1], 1, 1)), substring(delar[1], 2))
+      rest <- seq_along(delar)[-1]
+    }
+  }
+
+  rnyckel <- nycklar[rest]
+  livsstadium <- NULL
+  traff <- which(rnyckel %in% names(.livsstadier))
+  if (length(traff) > 0) livsstadium <- unname(.livsstadier[[rnyckel[traff[1]]]])
+  omrade <- NULL
+  traff <- which(rnyckel %in% names(.omraden))
+  if (length(traff) > 0) omrade <- unname(.omraden[[rnyckel[traff[1]]]])
+  ar <- NULL
+  artal <- suppressWarnings(as.integer(rnyckel[grepl("^[0-9]{4}$", rnyckel)]))
+  artal <- artal[!is.na(artal) & artal >= 1900L & artal <= 2100L]
+  if (length(artal) > 0) ar <- artal[length(artal)]
+
+  titeldelar <- c(art, if (!is.null(livsstadium)) tolower(livsstadium), omrade)
+  titel <- if (length(titeldelar) > 0) paste(titeldelar, collapse = " ") else NULL
+  id <- if (is.null(titel)) NULL else skapa_id(paste(c(titel, ar), collapse = " "))
+
+  # list() behåller NULL-poster bara vid skapandet, inte vid tilldelning
+  list(titel = titel, id = id, art = art, art_kand = art_kand,
+       livsstadium = livsstadium, omrade = omrade, ar = ar)
+}
+
+#' Hitta kontinuerliga motsvarigheter till en klassad fil
+#'
+#' Filer i `alla_filer` (relativa sökvägar) med samma filnamn (utan skiftläge,
+#' NFC) men annan sökväg, som inte redan finns i `upptagna`.
+para_kontinuerlig <- function(fil_klassad, alla_filer, upptagna = character()) {
+  nfc <- function(x) stringi::stri_trans_nfc(as.character(x))
+  namn <- function(x) tolower(basename(nfc(x)))
+  traff <- namn(alla_filer) == namn(fil_klassad) &
+    nfc(alla_filer) != nfc(fil_klassad) &
+    !(nfc(alla_filer) %in% nfc(upptagna))
+  alla_filer[traff]
+}
+
+#' Alla .tif/.tiff under `filrot`, relativa sökvägar med `/`
+lista_tif <- function(filrot) {
+  list.files(filrot, pattern = "\\.tiff?$", recursive = TRUE, ignore.case = TRUE)
+}
