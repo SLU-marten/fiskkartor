@@ -3,15 +3,18 @@
   // en karta finns; vyerna för ny omgång, ändra flera och arter läggs till i vyer/ av de senare stegen;
   // tills dess visar skalet bara rubriken. Före första inställningen visas inställningarna oavsett hash.
   // Kartvyn skapas på nytt för varje ny hash ({#key rutt}); när en ny karta sparas byter vyn adressen
-  // med history.replaceState, utan hashchange, så att den inte läses om.
+  // med history.replaceState, utan hashchange, så att den inte läses om. Lämnar man kartvyn eller
+  // Skicka-dialogen medan ett jobb pågår tar sidans jobbrad över det (folj), och när ett jobb som sidan
+  // följer är slut räknas lagestate.klara upp, så att kartlistan läses om.
   import { onDestroy, onMount, tick, untrack } from 'svelte';
-  import type { BorjaOmResultat } from './api';
+  import type { BorjaOmResultat, PubliceraResultat } from './api';
   import { Jobbkorning } from './jobb.svelte';
   import Jobbrad from './komponenter/Jobbrad.svelte';
   import Huvud from './komponenter/Huvud.svelte';
   import Skicka from './komponenter/Skicka.svelte';
   import { laddaLage, lagestate } from './lage.svelte';
   import { lank, tolkaRutt, type Vy } from './rutt';
+  import { PUBLICERINGSTEXT } from './text';
   import Installningar from './vyer/Installningar.svelte';
   import KartaVy from './vyer/Karta.svelte';
   import Kartor from './vyer/Kartor.svelte';
@@ -26,6 +29,7 @@
   // de första inställningarna), och jobbet som Skicka-dialogen lämnar över när den stängs under ett jobb.
   const skal = new Jobbkorning();
   let skalResultat = $state<BorjaOmResultat | null>(null);
+  let skalPublicering = $state<PubliceraResultat | null>(null);
   let skalDold = $state(false);
   onDestroy(() => skal.avsluta());
 
@@ -33,9 +37,12 @@
     lagestate.foljd = id;
     skalDold = false;
     skalResultat = null;
+    skalPublicering = null;
     const slut = await skal.starta(id);
     if (!slut) return;
     if (slut.tillstand === 'klar' && slut.typ === 'borja_om') skalResultat = (slut.resultat as BorjaOmResultat | null) ?? { fil: null };
+    if (slut.tillstand === 'klar' && slut.typ === 'publicera') skalPublicering = (slut.resultat as PubliceraResultat | null) ?? [];
+    if (slut.tillstand !== 'pagar') lagestate.klara++;
     await laddaLage();
   }
 
@@ -86,6 +93,13 @@
             {/if}
           </p>
         {/if}
+        {#if skalPublicering}
+          <ul class="utfall">
+            {#each skalPublicering as p (p.id)}
+              <li>{p.id}: {PUBLICERINGSTEXT[p.status] ?? p.status}{#if p.status === 'fel' && p.meddelande}. {p.meddelande}{/if}</li>
+            {/each}
+          </ul>
+        {/if}
         {#if !skal.pagar}
           <div><button type="button" class="knapp" onclick={() => (skalDold = true)}>Dölj meddelandet</button></div>
         {/if}
@@ -107,7 +121,7 @@
       <Kartor />
     {:else if rutt.vy === 'ny' || rutt.vy === 'karta'}
       {#key rutt}
-        <KartaVy id={rutt.vy === 'karta' ? (rutt.id ?? null) : null} />
+        <KartaVy id={rutt.vy === 'karta' ? (rutt.id ?? null) : null} overlamna={folj} />
       {/key}
     {:else}
       <h1>{RUBRIKER[rutt.vy]}</h1>
@@ -151,6 +165,12 @@
     background: var(--yta);
   }
   code {
+    overflow-wrap: anywhere;
+  }
+  .utfall {
+    margin: 0;
+    padding-left: 1.25rem;
+    white-space: pre-line;
     overflow-wrap: anywhere;
   }
   .meddelanden {

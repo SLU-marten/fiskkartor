@@ -10,6 +10,9 @@
   // PUT /api/kartor/:id; 409 betyder att raden har ändrats i Excel (eller att id:t redan finns), och då
   // erbjuds "Läs in raden igen". Publicera sätter visas, sparar, startar POST /api/publicera, visar
   // förloppet och läser in raden igen. Id:t låses när kartan har publicerats.
+  // Medan kartan sparas eller publiceras är uppgifterna låsta (inert) och filknappen avstängd. Har raden
+  // ändrats ändå sedan den skickades ersätts den inte när den läses in: bara grund, status och version
+  // uppdateras. Lämnar man vyn medan publiceringen pågår tar sidans jobbrad över jobbet (`overlamna`).
   import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
   import { anvandSilhuetter, silhuettFor, type Silhuett } from '../../lib/arter';
@@ -32,7 +35,20 @@
   } from '../api';
   import { Fillage, samma } from '../fillage.svelte';
   import { Jobbkorning } from '../jobb.svelte';
-  import { crsText, foreslaFranAndra, foreslaKlasser, nastaVersion, skapaId, skrivKlasser, storlek, tolkaFel, tolkaKlasser, tomRad, type FelPost } from '../kartrad';
+  import {
+    crsText,
+    foreslaFranAndra,
+    foreslaKlasser,
+    medVarden,
+    nastaVersion,
+    skapaId,
+    skrivKlasser,
+    storlek,
+    tolkaFel,
+    tolkaKlasser,
+    tomRad,
+    type FelPost,
+  } from '../kartrad';
   import Faktaruta from '../komponenter/Faktaruta.svelte';
   import Filbladdrare from '../komponenter/Filbladdrare.svelte';
   import Formular from '../komponenter/Formular.svelte';
@@ -42,8 +58,8 @@
   import { laddaLage, lagestate } from '../lage.svelte';
   import { byggRutt, lank } from '../rutt';
 
-  type Props = { id: string | null };
-  let { id }: Props = $props();
+  type Props = { id: string | null; overlamna?: (jobb: string) => void };
+  let { id, overlamna }: Props = $props();
   const startId = untrack(() => id);
 
   // ---- Raden ----------------------------------------------------------------------------------
@@ -83,21 +99,36 @@
   const utkast = $derived(!grund || grund.visas === 'utkast');
   const andraAn = $derived(andraRader.filter((r) => r.id !== (grund?.id ?? null)));
 
-  function lasIn(k: KartRad) {
+  const ogonblick = () => JSON.stringify($state.snapshot(rad));
+
+  // Klasstabellen ur raden; med `medFil` får filens värden som saknar klass en rad utan namn, så att en
+  // klass utan namn finns kvar (med sitt fel) också efter en sparning.
+  function klasserFranRad(medFil = true): Klass[] | null {
+    const k = tolkaKlasser(rad.klasser, rad.ofargade_klasser);
+    return k && medFil ? medVarden(k, filer.klassad.fakta?.varden ?? []) : k;
+  }
+
+  // `skickad`: raden som den var när den skickades. Har den ändrats sedan dess står ändringarna kvar.
+  function lasIn(k: KartRad, skickad?: string) {
+    const behall = skickad !== undefined && ogonblick() !== skickad;
     grund = k.rad;
-    rad = { ...k.rad };
     status = k.status;
     version = k.version;
+    if (behall) {
+      rad.visas = k.rad.visas;
+      return;
+    }
+    rad = { ...k.rad };
     visas = k.rad.visas === 'nej' ? 'nej' : 'ja';
     forslag.clear();
     valdNu = false;
-    klasstabell = tolkaKlasser(rad.klasser, rad.ofargade_klasser);
+    klasstabell = klasserFranRad();
   }
 
-  async function laddaRad(radId: string): Promise<boolean> {
+  async function laddaRad(radId: string, skickad?: string): Promise<boolean> {
     try {
       const s = await hamta<KartaSvar>(`/api/kartor/${encodeURIComponent(radId)}`);
-      lasIn(s);
+      lasIn(s, skickad);
       publicerad = s.publicerad;
       laddat = true;
       return true;
@@ -118,7 +149,7 @@
     if ((f === 'titel' || f === 'ar') && forslag.has('id') && !idLast) {
       rad.id = skapaId([rad.titel, rad.ar].filter(Boolean).join(' ')) || null;
     }
-    if (f === 'klasser' || f === 'ofargade_klasser') klasstabell = tolkaKlasser(rad.klasser, rad.ofargade_klasser);
+    if (f === 'klasser' || f === 'ofargade_klasser') klasstabell = klasserFranRad();
   }
 
   function andraKlasser(k: Klass[]) {
@@ -140,9 +171,11 @@
   const filer: Record<Roll, Fillage> = { klassad: new Fillage(), kontinuerlig: new Fillage() };
   const publicering = new Jobbkorning();
   onDestroy(() => {
+    const pagaende = publicering.pagar ? publicering.jobb?.id : null;
     publicering.avsluta();
     filer.klassad.avsluta();
     filer.kontinuerlig.avsluta();
+    if (pagaende) overlamna?.(pagaende);
   });
 
   // Klasser för filens värden: en fil som valts här får klasser direkt om raden saknar egna; annars
@@ -173,7 +206,7 @@
     if (forslag.has('klasser')) rad.ofargade_klasser = null;
     for (const f of [...forslag.keys()]) rad[f] = null;
     forslag.clear();
-    klasstabell = tolkaKlasser(rad.klasser, rad.ofargade_klasser);
+    klasstabell = klasserFranRad(false);
     rad.fil_klassad = fil;
     valdNu = true;
     kandidater = [];
@@ -211,9 +244,9 @@
   const klasskontroll = $derived.by((): Kontroll[] => {
     const varden = filer.klassad.fakta?.varden;
     if (!varden?.length || !klasstabell) return [];
-    const saknas = varden.filter((v) => !klasstabell!.some((k) => k.varde === v));
+    const saknas = varden.filter((v) => !klasstabell!.some((k) => k.varde === v && k.namn.trim()));
     if (!saknas.length) return [{ typ: 'ok', text: 'Alla värden finns bland klasserna' }];
-    return [{ typ: 'fel', text: `${saknas.length === 1 ? 'Värdet' : 'Värdena'} ${saknas.join(', ')} finns inte bland klasserna` }];
+    return [{ typ: 'fel', text: `${saknas.length === 1 ? 'Värdet' : 'Värdena'} ${saknas.join(', ')} saknar betydelse i klasserna` }];
   });
   // Förhandsvisningen av den klassade filen väntar på filens värden när raden inte har egna klasser.
   const redo = $derived(roll === 'kontinuerlig' || !!rad.klasser?.trim() || (filer.klassad.klar && samma(filer.klassad.fil, rad.fil_klassad)));
@@ -269,7 +302,9 @@
   }
 
   // ---- Spara och publicera ----------------------------------------------------------------------
-  let upptagen = $state(false);
+  // Vad som pågår: medan kartan sparas eller publiceras är uppgifterna låsta.
+  let arbete = $state<'sparar' | 'publicerar' | null>(null);
+  const upptagen = $derived(arbete !== null);
   let meddelande = $state<{ typ: 'ok' | 'fel'; text: string } | null>(null);
   let varningar = $state<string[]>([]);
   let konflikt = $state<string | null>(null);
@@ -284,12 +319,13 @@
       return false;
     }
     const ut: Rad = { ...$state.snapshot(rad), visas: visasNu };
+    const skickad = ogonblick();
     try {
       const svar = await andra<SparaSvar>('PUT', `/api/kartor/${encodeURIComponent(grund?.id ?? ut.id!)}`, {
         rad: ut,
         grund: grund ? $state.snapshot(grund) : null,
       });
-      lasIn(svar);
+      lasIn(svar, skickad);
       varningar = svar.meddelanden ?? [];
       // Adressen pekar på den sparade kartan, utan att vyn byts (replaceState ger ingen hashchange).
       if (startId !== svar.rad.id) history.replaceState(history.state, '', byggRutt({ vy: 'karta', id: svar.rad.id!, q: new URLSearchParams() }));
@@ -304,13 +340,13 @@
 
   async function sparaKnapp() {
     if (upptagen) return;
-    upptagen = true;
+    arbete = 'sparar';
     const varUtkast = utkast;
     if (await spara(varUtkast ? 'utkast' : visas)) {
       const text = varUtkast ? 'Utkastet är sparat.' : 'Ändringarna är sparade. Publicera kartan för att de ska komma med när du skickar.';
       meddelande = { typ: 'ok', text };
     }
-    upptagen = false;
+    arbete = null;
     await oversikt?.fokusera();
   }
 
@@ -323,18 +359,22 @@
 
   async function publicera() {
     if (upptagen) return;
-    upptagen = true;
+    arbete = 'publicerar';
     let sparad = false;
     try {
       if (!(await spara(visas))) return;
       sparad = true;
       const radId = rad.id!;
+      const efterSpara = ogonblick();
       const { jobb } = await andra<JobbSvar>('POST', '/api/publicera', { ids: [radId] });
+      // Lämnades vyn medan anropet väntade tar sidan över jobbet; här väntar vi inte på det.
+      if (publicering.avslutad) return overlamna?.(jobb);
       lagestate.foljd = jobb;
       const slut = await publicering.starta(jobb);
+      if (publicering.avslutad) return;
       if (slut?.tillstand === 'klar') {
         const res = ((slut.resultat as PubliceraResultat | null) ?? []).find((x) => x.id === radId);
-        await laddaRad(radId);
+        await laddaRad(radId, efterSpara);
         if (!res || res.status === 'fel') {
           meddelande = { typ: 'fel', text: `Kartan gick inte att publicera: ${res?.meddelande || 'okänt fel'}` };
         } else {
@@ -350,9 +390,11 @@
       const text = e instanceof ApiFel ? e.message : 'okänt fel';
       meddelande = { typ: 'fel', text: sparad ? `Raden är sparad, men kartan publicerades inte: ${text}` : text };
     } finally {
-      upptagen = false;
-      void laddaLage();
-      await oversikt?.fokusera();
+      arbete = null;
+      if (!publicering.avslutad) {
+        void laddaLage();
+        await oversikt?.fokusera();
+      }
     }
   }
 
@@ -398,6 +440,15 @@
 {:else if !laddat}
   <p role="status">Hämtar kartan …</p>
 {:else}
+  <div role="status" class="lasnotis">
+    {#if arbete}
+      <p class="notis">
+        Uppgifterna är låsta medan kartan {arbete === 'sparar' ? 'sparas' : 'publiceras'}.{arbete === 'publicerar'
+          ? ' Det kan ta några minuter. Du kan lämna sidan; förloppet visas då överst.'
+          : ''}
+      </p>
+    {/if}
+  </div>
   <div class="spalter">
     <section class="ruta filen" aria-labelledby="h-fil">
       <h2 id="h-fil">Filen</h2>
@@ -421,6 +472,7 @@
           class="knapp"
           class:primar={!rad.fil_klassad}
           class:ogiltig={felPerFalt.has('fil_klassad')}
+          disabled={upptagen}
           aria-describedby={felPerFalt.has('fil_klassad') ? 'falt-fil_klassad-fel' : undefined}
           onclick={() => (bladdrare = 'klassad')}>{rad.fil_klassad ? 'Byt fil' : 'Välj fil'}</button
         >
@@ -466,28 +518,28 @@
     <section class="ruta uppgifter" aria-labelledby="h-upp">
       <h2 id="h-upp">Uppgifter</h2>
       <p class="under">Fält med förslag är ifyllda från filnamnet och från andra kartor över samma art.</p>
-      {#if kandidater.length > 1}
-        <p class="under">Det finns {kandidater.length} kontinuerliga filer med samma namn. Välj en annan med "Byt kontinuerlig fil".</p>
-      {/if}
-      <Formular
-        {rad}
-        {visas}
-        fel={felPerFalt}
-        {forslag}
-        {idLast}
-        {projekt}
-        {licenser}
-        {artinfo}
-        klasser={klasstabell}
-        onandra={andraFalt}
-        onvisas={(v) => (visas = v)}
-        onklasser={andraKlasser}
-        onvaljKontinuerlig={() => (bladdrare = 'kontinuerlig')}
-        ontaBortKontinuerlig={() => {
-          andraFalt('fil_kontinuerlig', null);
-          visaRoll = 'klassad';
-        }}
-      />
+      <div class="formular" inert={upptagen}>
+        <Formular
+          {rad}
+          {visas}
+          fel={felPerFalt}
+          {forslag}
+          {idLast}
+          {projekt}
+          {licenser}
+          {artinfo}
+          klasser={klasstabell}
+          {kandidater}
+          onandra={andraFalt}
+          onvisas={(v) => (visas = v)}
+          onklasser={andraKlasser}
+          onvaljKontinuerlig={() => (bladdrare = 'kontinuerlig')}
+          ontaBortKontinuerlig={() => {
+            andraFalt('fil_kontinuerlig', null);
+            visaRoll = 'klassad';
+          }}
+        />
+      </div>
     </section>
 
     <aside class="ruta" aria-labelledby="oversikt-rubrik">
@@ -560,6 +612,9 @@
   }
   .version {
     color: var(--dampad);
+  }
+  .lasnotis .notis {
+    margin-bottom: 14px;
   }
   .spalter {
     display: grid;

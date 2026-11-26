@@ -7,6 +7,7 @@ import {
   foreslaKlasser,
   kartaFranRad,
   klasstext,
+  medVarden,
   nastaVersion,
   skapaId,
   skrivKlasser,
@@ -72,11 +73,23 @@ describe('foreslaKlasser', () => {
       { varde: 10, namn: 'Mycket viktigt', farg: true },
     ]);
   });
-  it('ett okänt värde får värdet som namn, och befintliga klasser behålls', () => {
+  it('ett okänt värde får inget namn (användaren måste skriva det), och befintliga klasser behålls', () => {
     expect(foreslaKlasser([3, 5], [{ varde: 5, namn: 'Eget namn', farg: false }], [])).toEqual([
-      { varde: 3, namn: '3', farg: true },
+      { varde: 3, namn: '', farg: true },
       { varde: 5, namn: 'Eget namn', farg: false },
     ]);
+  });
+});
+
+describe('medVarden', () => {
+  it('filens värden som saknar klass blir rader utan namn, i värdeordning', () => {
+    const k = [
+      { varde: 5, namn: 'Viktigt', farg: true },
+      { varde: 10, namn: 'Mycket viktigt', farg: false },
+    ];
+    expect(medVarden(k, [0, 5, 10])).toEqual([{ varde: 0, namn: '', farg: true }, ...k]);
+    expect(medVarden(k, [5])).toEqual(k);
+    expect(medVarden(k, [])).toEqual(k);
   });
 });
 

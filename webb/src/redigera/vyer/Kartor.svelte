@@ -11,7 +11,7 @@
   // massåtgärderna "Ändra fält" och "Dölj markerade". Högst 50 rader åt gången ("Visa fler").
   // Källfiler som ännu inte är kontrollerade har status "Kontrolleras"; servern hashar dem i bakgrunden
   // (`jobb` i svaret) och listan läses på nytt när jobbet är klart.
-  import { onDestroy, onMount } from 'svelte';
+  import { onDestroy, onMount, untrack } from 'svelte';
   import Artikon from '../../komponenter/Artikon.svelte';
   import { anvandSilhuetter, type Silhuett } from '../../lib/arter';
   import { normalisera } from '../../lib/sok';
@@ -68,6 +68,14 @@
     }
   }
   onMount(() => void ladda());
+  // Ett jobb som sidan följde är slut (till exempel en publicering som lämnades över från kartvyn).
+  let klaraSedda = untrack(() => lagestate.klara);
+  $effect(() => {
+    const n = lagestate.klara;
+    if (n === klaraSedda) return;
+    klaraSedda = n;
+    untrack(() => void ladda());
+  });
 
   const norm = (t: string | null | undefined) => normalisera(t ?? '');
   const forstaArt = (k: KartRad) => norm(k.rad.art).split('/')[0].trim();

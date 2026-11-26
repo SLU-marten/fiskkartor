@@ -3,7 +3,13 @@
 import { ApiFel, hamta, type Lage } from './api';
 
 // foljd: id på jobbet som en komponent redan väntar på, så att sidans jobbrad inte väntar på samma jobb.
-export const lagestate = $state<{ lage: Lage | null; fel: string | null; foljd: string | null }>({ lage: null, fel: null, foljd: null });
+// klara: räknas upp varje gång ett jobb som sidan följer är slut, så att kartlistan kan läsas om.
+export const lagestate = $state<{ lage: Lage | null; fel: string | null; foljd: string | null; klara: number }>({
+  lage: null,
+  fel: null,
+  foljd: null,
+  klara: 0,
+});
 
 export async function laddaLage(): Promise<Lage | null> {
   try {

@@ -105,7 +105,8 @@ function vanligast<T>(varden: T[]): T | undefined {
 
 /**
  * Klasser för filens värden: de befintliga klasserna står kvar, och värden som saknas får det namn
- * och den färg som andra kartor oftast ger värdet (annars standardklassernas namn, annars värdet).
+ * och den färg som andra kartor oftast ger värdet, annars standardklassernas namn. Ett okänt värde får
+ * inget namn: någon måste bestämma vad det betyder innan kartan kan publiceras.
  */
 export function foreslaKlasser(varden: number[], befintliga: Klass[], andra: Rad[]): Klass[] {
   const kanda = new Map<number, { namn: string[]; ofargad: boolean[] }>();
@@ -125,9 +126,19 @@ export function foreslaKlasser(varden: number[], befintliga: Klass[], andra: Rad
     if (ut.has(v)) continue;
     const post = kanda.get(v);
     if (post) ut.set(v, { varde: v, namn: vanligast(post.namn)!, farg: !vanligast(post.ofargad) });
-    else ut.set(v, { varde: v, namn: standard.get(v)?.namn ?? String(v), farg: true });
+    else ut.set(v, { varde: v, namn: standard.get(v)?.namn ?? '', farg: true });
   }
   return [...ut.values()].sort((a, b) => a.varde - b.varde);
+}
+
+/**
+ * Klasserna med en rad utan namn för varje värde i filen som saknar klass. Katalogens text har bara
+ * klasser med namn, så en rad utan namn finns kvar i tabellen (med sitt fel) efter en sparning.
+ */
+export function medVarden(klasser: Klass[], varden: number[]): Klass[] {
+  const saknas = varden.filter((v) => !klasser.some((k) => k.varde === v));
+  if (!saknas.length) return klasser;
+  return [...klasser, ...saknas.map((varde) => ({ varde, namn: '', farg: true }))].sort((a, b) => a.varde - b.varde);
 }
 
 const stor = (t: string) => t.charAt(0).toLocaleUpperCase('sv') + t.slice(1);

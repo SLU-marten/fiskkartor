@@ -29,6 +29,16 @@ export const JOBBTEXT: Record<string, string> = {
   miniatyrer: 'Gör miniatyrerna',
 };
 
+/** Utfallet för en karta i publiceringsjobbet (status från publicera()). */
+export const PUBLICERINGSTEXT: Record<string, string> = {
+  publicerad: 'publicerad',
+  uppdaterad: 'uppdaterad',
+  oförändrad: 'oförändrad',
+  dold: 'dold',
+  utkast: 'inte publicerad (ett utkast)',
+  fel: 'gick inte att publicera',
+};
+
 export const TILLSTANDSTEXT = {
   pagar: 'Pågår',
   klar: 'Klart',

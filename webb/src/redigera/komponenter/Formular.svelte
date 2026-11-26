@@ -5,11 +5,13 @@
   // följa titeln. Ett fält med förslag har märket "Förslag" (och varifrån det kommer, för
   // skärmläsare) i sin beskrivning. Fel visas vid fälten, med aria-invalid och aria-describedby.
   // Fälten har id "<prefix>-<kolumn>", så att översiktens fellänkar kan flytta fokus dit.
-  // `endast` visar bara vissa fält (de gemensamma uppgifterna i en ny omgång).
+  // `endast` visar bara vissa fält (de gemensamma uppgifterna i en ny omgång). `kandidater` är filer med
+  // samma namn som den klassade i andra mappar; var och en går att välja som kontinuerlig fil.
   import Artikon from '../../komponenter/Artikon.svelte';
   import { legendfarger } from '../../karta/stil';
   import type { Klass } from '../../lib/katalog';
   import type { KatalogKolumn, Rad } from '../api';
+  import { samma } from '../fillage.svelte';
   import { ETIKETT } from '../kartrad';
 
   type Props = {
@@ -28,6 +30,8 @@
     artinfo?: string | null;
     /** Klasstabellen, eller null när katalogens klasstext inte går att tolka. */
     klasser: Klass[] | null;
+    /** Kontinuerliga filer med samma namn som den klassade (POST /api/forslag). */
+    kandidater?: string[];
     endast?: readonly KatalogKolumn[];
     prefix?: string;
     onandra: (falt: KatalogKolumn, varde: string | null) => void;
@@ -46,6 +50,7 @@
     licenser = [],
     artinfo = null,
     klasser,
+    kandidater = [],
     endast,
     prefix = 'falt',
     onandra,
@@ -100,6 +105,14 @@
       satt('projekt', v);
     }
   }
+
+  const kandidattext = $derived.by(() => {
+    const antal = kandidater.length === 1 ? 'En fil har samma namn.' : `${kandidater.length} filer har samma namn.`;
+    const vald = rad.fil_kontinuerlig;
+    if (!vald) return `${antal} Ingen är vald.`;
+    if (forslag.has('fil_kontinuerlig')) return `${antal} Den första är ifylld som förslag.`;
+    return kandidater.some((k) => samma(k, vald)) ? `${antal} Du har valt en av dem.` : `${antal} Du har valt en annan fil.`;
+  });
 
   const farger = $derived(new Map((klasser ? legendfarger(klasser) : []).map(({ klass, rgb }) => [klass.varde, rgb])));
   function andraKlass(i: number, del: Partial<Klass>) {
@@ -296,9 +309,21 @@
               >Modellens sannolikhet, som visas när man väljer det kontinuerliga lagret. En fil med samma namn i en annan mapp föreslås.</span
             >
             {@render felrad('fil_kontinuerlig')}
+            {#if kandidater.length > 0}
+              <fieldset class="kandidater">
+                <legend>Filer med samma namn i andra mappar</legend>
+                <p class="hjalp">{kandidattext}</p>
+                {#each kandidater as k (k)}
+                  <label
+                    ><input type="radio" name="{prefix}-kandidat" checked={samma(rad.fil_kontinuerlig, k)} onchange={() => onandra('fil_kontinuerlig', k)} />
+                    <span>{k.normalize('NFC')}</span></label
+                  >
+                {/each}
+              </fieldset>
+            {/if}
             <div class="filknappar">
               <button type="button" class="knapp" id="{fid('fil_kontinuerlig')}-knapp" onclick={() => onvaljKontinuerlig?.()}
-                >{rad.fil_kontinuerlig ? 'Byt kontinuerlig fil' : 'Välj kontinuerlig fil'}</button
+                >{kandidater.length > 0 ? 'Välj en annan fil' : rad.fil_kontinuerlig ? 'Byt kontinuerlig fil' : 'Välj kontinuerlig fil'}</button
               >
               {#if rad.fil_kontinuerlig}
                 <button type="button" class="knapp text" aria-label="Ta bort den kontinuerliga filen" onclick={() => ontaBortKontinuerlig?.()}>Ta bort</button>
@@ -486,6 +511,35 @@
     flex: none;
     width: 18px;
     height: 18px;
+  }
+  .kandidater {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 6px 0 0;
+    padding: 10px 12px;
+    border: 1px solid var(--kortkant);
+    border-radius: 4px;
+  }
+  .kandidater legend {
+    padding: 0 4px;
+    font-size: 0.875rem;
+    font-weight: 500;
+  }
+  .kandidater label {
+    display: flex;
+    gap: 8px;
+    align-items: flex-start;
+    font-size: 0.95rem;
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+  .kandidater input {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    margin: 2px 0 0;
+    accent-color: var(--tema);
   }
   .filknappar {
     display: flex;

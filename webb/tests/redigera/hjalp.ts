@@ -135,6 +135,8 @@ export async function startaRedigering(page: Page, svaren: Svar = {}, alternativ
   const loggen: Fraga[] = [];
   const omatchade: Fraga[] = [];
   const utanHuvud: Fraga[] = [];
+  // Sant när stang() har börjat: då får en förhandsvisningsfil som fortfarande hämtas avbrytas tyst.
+  let stanger = false;
 
   function hitta(f: Fraga, med: string): [string, Mock] | null {
     const metod = `${f.metod} `;
@@ -196,11 +198,12 @@ export async function startaRedigering(page: Page, svaren: Svar = {}, alternativ
     if (!traff && filserver && f.metod === 'GET') {
       const m = /^\/forhandsvisning\/([0-9a-f]{16}\/[^/]+)$/.exec(url.pathname);
       if (m) {
-        // Kartan hämtar rutor i förväg; stängs filservern när testet är slut medan en hämtning pågår
-        // avbryts anropet, i stället för att felet räknas mot testet.
+        // Kartan hämtar rutor i förväg. Stängs filservern när testet är slut medan en hämtning pågår
+        // avbryts anropet tyst; under testet är ett fel här ett fel i testet.
         try {
           return await route.fulfill({ response: await route.fetch({ url: `${filserver.url}/${m[1]}` }) });
-        } catch {
+        } catch (e) {
+          if (!stanger) throw e;
           return route.abort('failed').catch(() => undefined);
         }
       }
@@ -227,6 +230,7 @@ export async function startaRedigering(page: Page, svaren: Svar = {}, alternativ
     utanHuvud,
     satt: (nyckel, mock) => void tabell.set(nyckel, mock),
     stang: async () => {
+      stanger = true;
       await server.stang();
       await filserver?.stang();
     },
