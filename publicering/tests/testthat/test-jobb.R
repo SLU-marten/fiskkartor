@@ -150,3 +150,61 @@ test_that("ett jobb körs i en egen process", {
   expect_true(file.exists(file.path(mapp, id, "pid")))
   expect_false(as.integer(readLines(file.path(mapp, id, "pid"))) == Sys.getpid())
 })
+
+test_that("avbryt innan processen hunnit skriva pid stoppar jobbet när det väl startar", {
+  mapp <- tempfile("jobb"); on.exit(unlink(mapp, recursive = TRUE))
+  koerdes <- FALSE
+  med_typer(list(prov = function(arg, framsteg) { koerdes <<- TRUE; "klart" }))
+  j <- starta_utan_process("prov", list(), mapp)
+  testthat::local_mocked_bindings(.avbrytfrist = function() 0.2)
+  s <- avbryt_jobb(j$id, mapp)  # ingen pid än: statusen blir avbrutet direkt
+  expect_equal(s$tillstand, "avbrutet")
+  kor_jobb(j$fil)               # barnprocessen startar först nu
+  expect_false(koerdes)
+  expect_equal(jobb_lage(j$id, mapp)$tillstand, "avbrutet")
+})
+
+test_that("kor_jobb kör inte jobbet om avbryt redan finns", {
+  mapp <- tempfile("jobb"); on.exit(unlink(mapp, recursive = TRUE))
+  koerdes <- FALSE
+  med_typer(list(prov = function(arg, framsteg) { koerdes <<- TRUE; "klart" }))
+  j <- starta_utan_process("prov", list(), mapp)
+  file.create(file.path(mapp, j$id, "avbryt"))
+  kor_jobb(j$fil)
+  expect_false(koerdes)
+  expect_equal(jobb_lage(j$id, mapp)$tillstand, "avbrutet")
+})
+
+test_that("statusskrivningen provar igen när status.json är låst", {
+  mapp <- tempfile("jobb"); on.exit(unlink(mapp, recursive = TRUE))
+  med_typer(list(prov = function(arg, framsteg) { framsteg(0.5, "x"); "ok" }))
+  j <- starta_utan_process("prov", list(), mapp)
+  orig <- .json_jobb
+  n <- 0
+  testthat::local_mocked_bindings(
+    .statusvila = function() 0,
+    .json_jobb = function(x, sokvag) { n <<- n + 1; if (n <= 3) stop("låst") else orig(x, sokvag) }
+  )
+  kor_jobb(j$fil)
+  expect_equal(jobb_lage(j$id, mapp)$tillstand, "klar")
+})
+
+test_that("kor_jobb kastar aldrig ut ett statusfel", {
+  mapp <- tempfile("jobb"); on.exit(unlink(mapp, recursive = TRUE))
+  med_typer(list(prov = function(arg, framsteg) stop("jobbfel")))
+  j <- starta_utan_process("prov", list(), mapp)
+  testthat::local_mocked_bindings(
+    .statusvila = function() 0,
+    .json_jobb = function(x, sokvag) stop("låst")
+  )
+  expect_no_error(kor_jobb(j$fil))
+})
+
+test_that("ett jobb vars status inte går att läsa räknas fortfarande som pågående", {
+  mapp <- tempfile("jobb"); on.exit(unlink(mapp, recursive = TRUE))
+  testthat::local_mocked_bindings(.starta_process = function(fil, mapp) invisible(NULL))
+  starta_jobb("publicera", list(), mapp = mapp)
+  testthat::local_mocked_bindings(.las_status = function(dir) NULL, .lever = function(pid) TRUE)
+  fel <- tryCatch(starta_jobb("publicera", list(), mapp = mapp), error = function(e) e)
+  expect_s3_class(fel, "fiskkartor_upptagen")
+})

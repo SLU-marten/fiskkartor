@@ -39,6 +39,20 @@
              file.path(dir, "status.json"))
 }
 
+# Vila (sekunder) mellan omförsök när status.json är låst (på Windows kan omdöpningen krocka
+# med att servern läser filen).
+.statusvila <- function() 0.05
+
+# Skriver status med omförsök och kastar aldrig; ger TRUE om skrivningen lyckades.
+.skriv_status_forsok <- function(..., forsok = 5) {
+  for (i in seq_len(forsok)) {
+    ok <- tryCatch({ .skriv_status(...); TRUE }, error = function(e) FALSE)
+    if (ok) return(TRUE)
+    Sys.sleep(.statusvila())
+  }
+  FALSE
+}
+
 # Skriver ett R-stränglitteral med allt utanför ASCII som \U{...}, så att sökvägar med
 # svenska tecken överlever en Rscript -e på Windows oavsett teckentabell.
 .rlitteral <- function(x) {
@@ -108,11 +122,23 @@
 .jobb_pagar <- function(mapp) {
   ids <- list.dirs(mapp, full.names = FALSE, recursive = FALSE)
   for (id in ids) {
+    dir <- file.path(mapp, id)
     s <- tryCatch(jobb_lage(id, mapp), error = function(e) NULL)
-    if (is.null(s) || !identical(s$tillstand, "pagar")) next
-    j <- tryCatch(jsonlite::read_json(file.path(mapp, id, "arg.json"), simplifyVector = FALSE),
+    if (is.null(s)) {
+      # Statusen gick inte att läsa (t.ex. låst av en pågående omdöpning): räkna jobbet som
+      # pågående om det startades nyligen och processen inte är känd som död.
+      pid <- .las_pid(dir)
+      if (!is.na(pid) && !.lever(pid)) next
+      startad <- tryCatch(as.POSIXct(readLines(file.path(dir, "startad"), n = 1L, warn = FALSE),
+                                     format = "%Y-%m-%dT%H:%M:%OS", tz = "UTC"),
+                          error = function(e) NA)
+      if (is.na(startad) || as.numeric(difftime(Sys.time(), startad, units = "secs")) > 600) next
+    } else if (!identical(s$tillstand, "pagar")) {
+      next
+    }
+    j <- tryCatch(jsonlite::read_json(file.path(dir, "arg.json"), simplifyVector = FALSE),
                   error = function(e) NULL)
-    if (isTRUE(j$andrar)) return(TRUE)
+    if (is.null(j) || isTRUE(j$andrar)) return(TRUE)
   }
   FALSE
 }
@@ -139,20 +165,27 @@ kor_jobb <- function(fil) {
   writeLines(as.character(Sys.getpid()), file.path(dir, "pid"))
   j <- jsonlite::read_json(fil, simplifyVector = FALSE)
   typ <- j$typ
+  # Avbrutet innan processen hann starta: skriv inte över en sluttillstånd och kör inget.
+  s0 <- .las_status(dir)
+  if (!is.null(s0) && !identical(s0$tillstand, "pagar")) return(invisible(NULL))
+  if (file.exists(file.path(dir, "avbryt"))) {
+    .skriv_status_forsok(dir, typ, "avbrutet", NULL, "Avbrutet", forsok = 40)
+    return(invisible(NULL))
+  }
   framsteg <- function(andel = NULL, text = "") {
     if (file.exists(file.path(dir, "avbryt"))) stop("avbrutet", call. = FALSE)
-    .skriv_status(dir, typ, "pagar", andel, text)
+    .skriv_status_forsok(dir, typ, "pagar", andel, text)  # förloppet är bästa möjliga
     invisible(NULL)
   }
   tryCatch({
-    .skriv_status(dir, typ, "pagar", 0, "Startar")
+    .skriv_status_forsok(dir, typ, "pagar", 0, "Startar")
     resultat <- .jobbtyp(typ)(j$arg, framsteg)
-    .skriv_status(dir, typ, "klar", 1, "Klart", resultat)
+    .skriv_status_forsok(dir, typ, "klar", 1, "Klart", resultat, forsok = 40)
   }, error = function(e) {
     if (identical(conditionMessage(e), "avbrutet")) {
-      .skriv_status(dir, typ, "avbrutet", NULL, "Avbrutet")
+      .skriv_status_forsok(dir, typ, "avbrutet", NULL, "Avbrutet", forsok = 40)
     } else {
-      .skriv_status(dir, typ, "fel", NULL, conditionMessage(e))
+      .skriv_status_forsok(dir, typ, "fel", NULL, conditionMessage(e), forsok = 40)
     }
   })
   invisible(NULL)
