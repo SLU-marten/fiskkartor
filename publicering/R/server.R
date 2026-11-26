@@ -160,9 +160,9 @@ serva_fil <- function(sokvag, range = NULL, typ = NULL) {
                      "($b | ForEach-Object { $_.ToString('x2') }) -join ''")
   tryCatch(
     .giltig_hex(suppressWarnings(system2("powershell",
-                                         c("-NoProfile", "-NonInteractive", "-Command",
+                                         c("-NoProfile", "-NonInteractive", "-InputFormat", "None", "-Command",
                                            shQuote(kommando, type = "cmd")),
-                                         stdout = TRUE, stderr = FALSE))),
+                                         stdout = TRUE, stderr = FALSE, timeout = 10))),
     error = function(e) NULL)
 }
 
@@ -172,6 +172,7 @@ serva_fil <- function(sokvag, range = NULL, typ = NULL) {
 .ny_nyckel <- function() {
   hex <- if (.ar_windows()) .slump_windows() else .slump_unix()
   if (!is.null(hex)) return(hex)
+  warning("Hittade ingen säker slumpkälla; nyckeln är svagare än vanligt.", call. = FALSE)
   finns <- exists(".Random.seed", envir = globalenv(), inherits = FALSE)
   if (finns) fro <- get(".Random.seed", envir = globalenv())
   on.exit({

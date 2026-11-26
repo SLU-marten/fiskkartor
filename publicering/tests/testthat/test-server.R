@@ -393,11 +393,12 @@ test_that("nyckeln faller tillbaka på slumptalen, utan att röra fröet, när O
     .slump_windows = function() NULL)
   set.seed(7)
   fore <- .Random.seed
-  n <- .ny_nyckel()
+  expect_warning(n <- .ny_nyckel(), "slumpkälla")
   expect_match(n, "^[0-9a-f]{32}$")
   expect_identical(.Random.seed, fore)
   testthat::local_mocked_bindings(.ar_windows = function() FALSE, .slump_unix = function() NULL)
-  expect_match(.ny_nyckel(), "^[0-9a-f]{32}$")
+  expect_warning(k <- .ny_nyckel(), "slumpkälla")
+  expect_match(k, "^[0-9a-f]{32}$")
 })
 
 test_that("utdata från OS-slumpen valideras", {
@@ -444,4 +445,18 @@ test_that("en symlänk i webbmappen ut ur roten serveras inte", {
   skip_if(!file.symlink(ute, file.path(t$webbmapp, "lank")), "symlänkar går inte att skapa")
   s <- skapa_app(t$lage)$call(gor_req("/lank/h.js", kaka = kaka_ok))
   expect_equal(s$status, 400L)
+})
+
+test_that(".slump_windows ger riktig slump från PowerShell", {
+  skip_on_os(c("mac", "linux", "solaris"))
+  h <- .slump_windows()
+  expect_type(h, "character")
+  expect_match(h, "^[0-9a-f]{32,}$")
+  expect_false(identical(h, .slump_windows()))
+})
+
+test_that(".slump_unix ger riktig slump på unix", {
+  skip_on_os("windows")
+  skip_if(!file.exists("/dev/urandom"))
+  expect_match(.slump_unix(), "^[0-9a-f]{32}$")
 })
