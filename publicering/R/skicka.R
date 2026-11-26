@@ -19,10 +19,22 @@
   length(.git(c("ls-remote", "--heads", remote, paste0("refs/heads/", gren)))) > 0
 }
 
-# Alla filer i mappen som relativa sökvägar med "/", utan .git.
+# Fil i dataträdets rot med sha:n för den commit trädet hämtades från (tom om grenen inte fanns).
+# Den skickas aldrig och räknas inte som en datafil.
+.GRUNDFIL <- ".fiskkartor-grund"
+
+# Grundens sha, "" om grenen inte fanns när trädet hämtades, NULL om filen saknas.
+.las_grund <- function(mapp) {
+  f <- file.path(mapp, .GRUNDFIL)
+  if (!file.exists(f)) return(NULL)
+  rader <- trimws(readLines(f, warn = FALSE))
+  if (length(rader)) rader[1] else ""
+}
+
+# Alla filer i mappen som relativa sökvägar med "/", utan .git och grundfilen.
 .filer_i <- function(mapp) {
   f <- list.files(mapp, recursive = TRUE, all.files = TRUE, no.. = TRUE)
-  f[!grepl("(^|/)\\.git(/|$)", f)]
+  f[!grepl("(^|/)\\.git(/|$)", f) & f != .GRUNDFIL]
 }
 
 #' Kontrollerar GitHubs gränser: ingen fil över `max_fil_mb` och hela trädet under `max_total_mb`.
@@ -51,10 +63,12 @@ hamta_data <- function(remote, mapp, gren = "data") {
   if (!.gren_finns(remote, gren)) {
     dir.create(mapp, recursive = TRUE, showWarnings = FALSE)
     message(sprintf("Grenen %s finns inte ännu i %s. Börjar med en tom mapp.", gren, remote))
+    writeLines(character(0), file.path(mapp, .GRUNDFIL))
     return(invisible(mapp))
   }
   .git(c("-c", "core.autocrlf=false", "clone", "--quiet", "--depth", "1", "--single-branch",
          "--branch", gren, remote, mapp))
+  writeLines(.git(c("rev-parse", "HEAD"), mapp), file.path(mapp, .GRUNDFIL))
   unlink(file.path(mapp, ".git"), recursive = TRUE, force = TRUE)
   invisible(mapp)
 }
@@ -119,10 +133,13 @@ hamta_data <- function(remote, mapp, gren = "data") {
 #' Skickar dataträdet som en enda commit till datagrenen (force-push) och startar Pages-flödet.
 #' Stoppar om en fil är för stor, om en publicerad kartfil på grenen saknas i `mapp` eller har
 #' annat innehåll där (då har mappen inte hämtats med hamta_data()), eller om någon annan har
-#' publicerat sedan kontrollen. Returnerar commitens sha.
+#' publicerat sedan kontrollen. Om mappen hämtats med hamta_data() stoppar den också när grenen har
+#' flyttats sedan dess, så att en kollegas ändringar inte skrivs över. Är trädet identiskt med
+#' grenens skickas ingenting. Returnerar commitens sha osynligt, med attributet `skickat`.
+#' `starta_pages = FALSE` hoppar över start av Pages-flödet.
 skicka_data <- function(mapp, remote, gren = "data",
                         meddelande = paste("data:", format(Sys.time(), "%Y-%m-%d %H:%M")),
-                        tillat_borttag = FALSE) {
+                        tillat_borttag = FALSE, starta_pages = TRUE) {
   fel <- kontrollera_storlek(mapp)
   if (length(fel)) stop(paste(c("Kan inte skicka dataträdet:", fel), collapse = "\n"), call. = FALSE)
 
@@ -130,13 +147,18 @@ skicka_data <- function(mapp, remote, gren = "data",
   on.exit(unlink(arbets, recursive = TRUE, force = TRUE), add = TRUE)
   .git(c("init", "--quiet", arbets))
   trad <- normalizePath(mapp, winslash = "/")
-  .git(c("--work-tree", trad, "-c", "core.autocrlf=false", "add", "--all"), arbets)
+  .git(c("--work-tree", trad, "-c", "core.autocrlf=false", "add", "--all", "--", paste0(":(top,exclude)", .GRUNDFIL)), arbets)
 
   # Förväntat läge på grenen när vi pushar: tomt om grenen inte finns.
   forvantad <- ""
   if (.gren_finns(remote, gren)) {
     .git(c("fetch", "--quiet", "--depth", "1", remote, gren), arbets)
     forvantad <- .git(c("rev-parse", "FETCH_HEAD"), arbets)
+    grund <- .las_grund(mapp)
+    if (!is.null(grund) && !identical(grund, forvantad)) {
+      stop(sprintf("Någon annan har skickat till grenen %s sedan dataträdet hämtades. Inget skickades. Hämta dataträdet på nytt med hamta_data() och gör ändringarna igen.", gren),
+           call. = FALSE)
+    }
     pa_grenen <- .blobbar_trad(arbets, "FETCH_HEAD")
     lokalt <- .blobbar_index(arbets, trad)
     publicerade <- grep(.VERSIONSFIL, names(pa_grenen), value = TRUE)
@@ -155,6 +177,13 @@ skicka_data <- function(mapp, remote, gren = "data",
     }
   }
 
+  # Identiskt med grenens träd: inget att skicka, så att ett nytt försök är ofarligt.
+  if (nzchar(forvantad) &&
+      identical(.git(c("write-tree"), arbets), .git(c("rev-parse", "FETCH_HEAD^{tree}"), arbets))) {
+    message(sprintf("Inga ändringar att skicka till %s.", gren))
+    return(invisible(structure(forvantad, skickat = FALSE)))
+  }
+
   namn <- tryCatch(.git(c("config", "user.name"), arbets), error = function(e) character(0))
   epost <- tryCatch(.git(c("config", "user.email"), arbets), error = function(e) character(0))
   identitet <- c(if (!length(namn)) c("-c", "user.name=fiskkartor"),
@@ -170,8 +199,9 @@ skicka_data <- function(mapp, remote, gren = "data",
                  conditionMessage(pushad)), collapse = "\n"), call. = FALSE)
   }
   sha <- .git(c("rev-parse", "HEAD"), arbets)
+  writeLines(sha, file.path(mapp, .GRUNDFIL))
   antal <- length(.filer_i(mapp))
   message(sprintf("Skickade %d %s till %s (%s).", antal, if (antal == 1) "fil" else "filer", gren, substr(sha, 1, 7)))
-  .starta_pages(remote)
-  invisible(sha)
+  if (starta_pages) .starta_pages(remote)
+  invisible(structure(sha, skickat = TRUE))
 }

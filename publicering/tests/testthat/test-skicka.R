@@ -72,7 +72,8 @@ test_that("hamta_data ger en tom mapp när grenen inte finns och vägrar en mapp
   mapp <- tempfile("ny")
   hamta_data(bar, mapp)
   expect_true(dir.exists(mapp))
-  expect_length(list.files(mapp, all.files = TRUE, no.. = TRUE), 0)
+  expect_length(.filer_i(mapp), 0)
+  expect_identical(.las_grund(mapp), "")
   full <- datatrad(list("x.txt" = "x"))
   expect_error(hamta_data(bar, full), "inte tom")
 })
@@ -145,4 +146,72 @@ test_that("visningskopior (*_3006.tif) får bytas, originalen skyddas som förut
                                             "kartor/p/a/v1/visning_3006.tif" = "kopia B")), bar),
                   error = conditionMessage)
   expect_match(fel, "kartor/p/a/v1/visning.tif", fixed = TRUE)
+})
+
+test_that("en kollegas textändring skrivs inte över", {
+  bar <- bar_repo()
+  skicka_data(datatrad(list("katalog/katalog.json" = "{\"a\": 1}", "anteckning.txt" = "ett")), bar)
+  a <- file.path(tempfile("a"), "data")
+  b <- file.path(tempfile("b"), "data")
+  hamta_data(bar, a)
+  hamta_data(bar, b)
+  writeLines("{\"a\": 2}", file.path(b, "katalog/katalog.json"))
+  skicka_data(b, bar)
+  writeLines("tva", file.path(a, "anteckning.txt"))
+  fel <- tryCatch(skicka_data(a, bar), error = conditionMessage)
+  expect_match(fel, "Någon annan har skickat till grenen data sedan dataträdet hämtades.", fixed = TRUE)
+  expect_identical(git("-C", bar, "show", "data:katalog/katalog.json"), "{\"a\": 2}")
+})
+
+test_that("grunden följer med egna sändningar", {
+  bar <- bar_repo()
+  skicka_data(datatrad(list("katalog/katalog.json" = "{}")), bar)
+  a <- file.path(tempfile("a"), "data")
+  hamta_data(bar, a)
+  writeLines("ett", file.path(a, "x.txt"))
+  expect_no_error(skicka_data(a, bar))
+  writeLines("tva", file.path(a, "x.txt"))
+  expect_no_error(skicka_data(a, bar))
+  expect_identical(.las_grund(a), git("-C", bar, "rev-parse", "data"))
+})
+
+test_that("grunden skickas inte", {
+  bar <- bar_repo()
+  skicka_data(datatrad(list("katalog/katalog.json" = "{}")), bar)
+  a <- file.path(tempfile("a"), "data")
+  hamta_data(bar, a)
+  expect_true(file.exists(file.path(a, ".fiskkartor-grund")))
+  writeLines("ett", file.path(a, "x.txt"))
+  skicka_data(a, bar)
+  expect_false(".fiskkartor-grund" %in% git("-C", bar, "ls-tree", "-r", "--name-only", "data"))
+})
+
+test_that("grunden räknas inte i kontrollera_storlek", {
+  mapp <- datatrad(list("a.txt" = "a"))
+  writeLines("abc", file.path(mapp, ".fiskkartor-grund"))
+  expect_false(".fiskkartor-grund" %in% .filer_i(mapp))
+})
+
+test_that("utan ändringar skickas ingenting", {
+  bar <- bar_repo()
+  mapp <- datatrad(list("katalog/katalog.json" = "{}"))
+  forsta <- skicka_data(mapp, bar)
+  expect_true(attr(forsta, "skickat"))
+  andra <- skicka_data(mapp, bar)
+  expect_false(attr(andra, "skickat"))
+  expect_identical(git("-C", bar, "rev-list", "--count", "data"), "1")
+  expect_identical(git("-C", bar, "rev-parse", "data"), as.character(forsta))
+  expect_identical(as.character(andra), as.character(forsta))
+})
+
+test_that("starta_pages = FALSE startar inget bygge", {
+  local_mocked_bindings(.starta_pages = function(...) stop("anropad"))
+  bar <- bar_repo()
+  expect_no_error(skicka_data(datatrad(list("katalog/katalog.json" = "{}")), bar, starta_pages = FALSE))
+})
+
+test_that("ett dataträd utan grund fungerar som förut", {
+  bar <- bar_repo()
+  skicka_data(datatrad(list("x.txt" = "1")), bar)
+  expect_no_error(skicka_data(datatrad(list("x.txt" = "2")), bar))
 })
