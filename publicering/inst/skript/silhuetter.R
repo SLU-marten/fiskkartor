@@ -11,11 +11,6 @@ if (length(arg) != 2) stop("Ange mappen med bilderna och katalogens katalog.json
 mapp <- arg[1]
 katalog <- arg[2]
 
-# Arterna i mönstren. Alla finns i katalogen och har tydliga silhuetter.
-MONSTERARTER <- c("Torsk", "Abborre", "Gädda", "Sill", "Rödspätta", "Piggvar", "Marulk", "Havskatt",
-                  "Sjurygg", "Gös", "Lyrtorsk", "Berggylta", "Ål", "Storspigg", "Tånglake", "Krabbtaska",
-                  "Vitling", "Sutare", "Havsmus", "Knot", "Kolja", "Gärs", "Skrubbskädda", "Id")
-
 s <- silhuetter(mapp)
 ut <- file.path("webb", "src", "assets", "arter")
 dir.create(ut, recursive = TRUE, showWarnings = FALSE)

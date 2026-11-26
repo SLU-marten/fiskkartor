@@ -61,3 +61,69 @@ test_that("saknade_arter följer webbens namnregel", {
   s <- list(Braxen = list(), Torsk = list(), "Europeisk hummer" = list(), Skrubbskädda = list())
   expect_identical(saknade_arter(s, k), "Fenknot")
 })
+
+test_that("spara_silhuett lägger till arten under katalogens namn", {
+  assets <- withr::local_tempdir()
+  writeLines("{}", file.path(assets, "silhuetter.json"))
+  s <- spara_silhuett(testbild(bakgrund = c(255, 255, 255), fisk = c(60, 60, 60)), "Hälleflundra", assets)
+  expect_named(s, c("w", "h", "d"))
+  j <- jsonlite::read_json(file.path(assets, "silhuetter.json"))
+  expect_named(j, "Hälleflundra")
+  expect_identical(j[["Hälleflundra"]]$d, s$d)
+  expect_true(file.exists(file.path(assets, "monster-sidhuvud.svg")))
+  expect_true(file.exists(file.path(assets, "monster-meny.svg")))
+  expect_length(list.files(assets), 3)
+})
+
+test_that("spara_silhuett sorterar i svensk ordning och ersätter en befintlig art", {
+  assets <- withr::local_tempdir()
+  post <- list(w = 1L, h = 1L, d = "M0 0Z")
+  jsonlite::write_json(list(Ål = post, Zander = post, Abborre = post), file.path(assets, "silhuetter.json"), auto_unbox = TRUE)
+  fil <- testbild(bakgrund = c(255, 255, 255), fisk = c(60, 60, 60))
+  spara_silhuett(fil, "Abborre", assets)
+  spara_silhuett(fil, "Ödla", assets)
+  j <- jsonlite::read_json(file.path(assets, "silhuetter.json"))
+  expect_identical(names(j), c("Abborre", "Zander", "Ål", "Ödla"))
+  expect_gt(j$Abborre$w, 100)
+})
+
+test_that("granska_silhuett varnar för flera delar och felar för en hel bild", {
+  g <- granska_silhuett(testbild(bakgrund = c(255, 255, 255), fisk = c(60, 60, 60)))
+  expect_named(g, c("silhuett", "kontroll"))
+  expect_identical(g$kontroll[[1]], list(typ = "ok", text = "Bakgrunden är vit och skildes från fisken"))
+  expect_identical(g$kontroll[[2]], list(typ = "ok", text = "En sammanhängande form"))
+  svart <- granska_silhuett(testbild(bakgrund = c(0, 0, 0), fisk = c(200, 200, 200)))
+  expect_match(svart$kontroll[[1]]$text, "svart")
+  genomskinlig <- granska_silhuett(testbild(bakgrund = c(255, 255, 255), fisk = c(255, 255, 255), alfa = TRUE))
+  expect_match(genomskinlig$kontroll[[1]]$text, "genomskinlig")
+  # Fisken delad i två delar av en bakgrundsfärgad list.
+  delad <- withr::local_tempfile(fileext = ".png")
+  r <- suppressWarnings(terra::rast(testbild(bakgrund = c(255, 255, 255), fisk = c(60, 60, 60))))
+  v <- terra::values(r)
+  xy <- terra::xyFromCell(r, seq_len(terra::ncell(r)))
+  v[xy[, 1] >= 98 & xy[, 1] <= 102, ] <- 255
+  terra::values(r) <- v
+  terra::writeRaster(r, delad, datatype = "INT1U", filetype = "PNG")
+  unlink(paste0(delad, ".aux.xml"))
+  gd <- granska_silhuett(delad)
+  expect_identical(gd$kontroll[[2]]$typ, "varning")
+  expect_match(gd$kontroll[[2]]$text, "^[0-9]+ delar$")
+  # Allt i samma färg: ingen bakgrund att skilja.
+  hel <- granska_silhuett(testbild(bakgrund = c(90, 90, 90), fisk = c(90, 90, 90)))
+  expect_identical(hel$kontroll[[1]]$typ, "fel")
+  expect_identical(hel$kontroll[[1]]$text, "Bakgrunden gick inte att skilja från fisken")
+})
+
+test_that("skriptet och paketet ger samma mönster", {
+  fil <- testthat::test_path("..", "..", "..", "webb", "src", "assets", "arter", "silhuetter.json")
+  skip_if_not(file.exists(fil), "webbens tillgångar finns inte här")
+  s <- jsonlite::read_json(fil)
+  ut <- withr::local_tempfile(fileext = ".svg")
+  writeLines(monster_meny(s, MONSTERARTER), ut, useBytes = TRUE)
+  expect_identical(digest::digest(file = ut, algo = "sha256"),
+                   digest::digest(file = file.path(dirname(fil), "monster-meny.svg"), algo = "sha256"))
+  # Och att json skrivs tillbaka byte för byte med samma skrivare.
+  tillbaka <- withr::local_tempfile(fileext = ".json")
+  jsonlite::write_json(s, tillbaka, auto_unbox = TRUE)
+  expect_identical(digest::digest(file = tillbaka, algo = "sha256"), digest::digest(file = fil, algo = "sha256"))
+})

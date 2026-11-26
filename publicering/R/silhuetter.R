@@ -4,9 +4,14 @@
 # Katalogens artnamn som har en annan bild. Webben har samma tabell (webb/src/lib/arter.ts).
 ART_ALIAS <- c("Hummer" = "Europeisk hummer", "Östersjöflundra" = "Skrubbskädda")
 
-#' Silhuetten i en bild: bakgrunden är det som hänger ihop med kanten och har kantens vanligaste
-#' färg (eller är genomskinligt, när kanten är det). Allt annat är arten. Ger bredd, höjd och en SVG-sökväg med y nedåt.
-silhuett <- function(fil, tolerans = 0.005) {
+# Arterna i mönstren. Alla finns i katalogen och har tydliga silhuetter.
+MONSTERARTER <- c("Torsk", "Abborre", "Gädda", "Sill", "Rödspätta", "Piggvar", "Marulk", "Havskatt",
+                  "Sjurygg", "Gös", "Lyrtorsk", "Berggylta", "Ål", "Storspigg", "Tånglake", "Krabbtaska",
+                  "Vitling", "Sutare", "Havsmus", "Knot", "Kolja", "Gärs", "Skrubbskädda", "Id")
+
+# Läser bilden och avgör vad som är bakgrund. Ger också bakgrundens slag: "genomskinlig" när kanten
+# är genomskinlig, annars färgen ("vit", "svart" eller "enfärgad" för övriga färger).
+.bildbakgrund <- function(fil) {
   r <- suppressWarnings(terra::rast(fil))
   nr <- terra::nrow(r)
   nc <- terra::ncol(r)
@@ -18,13 +23,26 @@ silhuett <- function(fil, tolerans = 0.005) {
   # alfakanal har täckande kant, och då avgör färgen.
   if (ncol(v) >= 4 && any(v[kant, 4] < 40)) {
     bakgrund <- v[, 4] < 40
+    typ <- "genomskinlig"
   } else {
     if (ncol(v) < 3) v <- cbind(v[, 1], v[, 1], v[, 1])
     nyckel <- paste(v[kant, 1], v[kant, 2], v[kant, 3])
     farg <- as.numeric(strsplit(names(which.max(table(nyckel))), " ")[[1]])
     bakgrund <- abs(v[, 1] - farg[1]) < 10 & abs(v[, 2] - farg[2]) < 10 & abs(v[, 3] - farg[3]) < 10
+    typ <- if (all(farg > 235)) "vit" else if (all(farg < 20)) "svart" else "enfärgad"
   }
   bakgrund[is.na(bakgrund)] <- TRUE
+  list(nr = nr, nc = nc, kant = kant, bakgrund = bakgrund, typ = typ)
+}
+
+#' Silhuetten i en bild: bakgrunden är det som hänger ihop med kanten och har kantens vanligaste
+#' färg (eller är genomskinligt, när kanten är det). Allt annat är arten. Ger bredd, höjd och en SVG-sökväg med y nedåt.
+silhuett <- function(fil, tolerans = 0.005) {
+  bild <- .bildbakgrund(fil)
+  nr <- bild$nr
+  nc <- bild$nc
+  kant <- bild$kant
+  bakgrund <- bild$bakgrund
 
   # Bara bakgrund som når kanten räknas: en ljus buk inne i fisken hör till fisken.
   p <- terra::values(terra::patches(.bildraster(nr, nc, ifelse(bakgrund, 1L, NA_integer_)), directions = 4))[, 1]
@@ -195,4 +213,39 @@ monster_meny <- function(s, arter, fro = 5L) {
     })
   })
   .svg(platser, s, bredd, hojd)
+}
+
+#' Granskar en bild inför sparandet: silhuetten och en lista med kontroller (`{typ, text}`).
+granska_silhuett <- function(fil) {
+  bild <- .bildbakgrund(fil)
+  hel <- "Bakgrunden gick inte att skilja från fisken"
+  fel <- list(silhuett = NULL, kontroll = list(list(typ = "fel", text = hel)))
+  if (all(bild$bakgrund)) return(fel)
+  s <- tryCatch(silhuett(fil), error = function(e) NULL)
+  if (is.null(s) || (s$w >= 0.98 * bild$nc && s$h >= 0.98 * bild$nr)) return(fel)
+  delar <- lengths(regmatches(s$d, gregexpr("M", s$d, fixed = TRUE)))
+  list(silhuett = s, kontroll = list(
+    list(typ = "ok", text = paste0("Bakgrunden är ", bild$typ, " och skildes från fisken")),
+    if (delar == 1) list(typ = "ok", text = "En sammanhängande form")
+    else list(typ = "varning", text = paste(delar, "delar"))
+  ))
+}
+
+# Skriver en textfil som skriptet gör: UTF-8 byte för byte, via en temporär fil.
+.skriv_text <- function(text, sokvag) {
+  .skriv_atomiskt(function(tmp) writeLines(text, tmp, useBytes = TRUE), sokvag)
+}
+
+#' Sparar silhuetten ur en bild som `art` i `<assets>/silhuetter.json` (nycklar i svensk ordning) och
+#' gör om båda mönstren. Bilden sparas aldrig, bara silhuetten. Ger silhuetten (w, h, d).
+spara_silhuett <- function(fil, art, assets) {
+  s <- silhuett(fil)
+  json <- file.path(assets, "silhuetter.json")
+  alla <- if (file.exists(json)) jsonlite::read_json(json, simplifyVector = FALSE) else list()
+  alla[[art]] <- list(w = s$w, h = s$h, d = s$d)
+  alla <- alla[stringi::stri_sort(names(alla), locale = "sv")]
+  .skriv_atomiskt(function(tmp) jsonlite::write_json(alla, tmp, auto_unbox = TRUE), json)
+  .skriv_text(monster_sidhuvud(alla, MONSTERARTER), file.path(assets, "monster-sidhuvud.svg"))
+  .skriv_text(monster_meny(alla, MONSTERARTER), file.path(assets, "monster-meny.svg"))
+  s
 }
