@@ -195,7 +195,15 @@ export async function startaRedigering(page: Page, svaren: Svar = {}, alternativ
     const traff = hitta(f, url.search);
     if (!traff && filserver && f.metod === 'GET') {
       const m = /^\/forhandsvisning\/([0-9a-f]{16}\/[^/]+)$/.exec(url.pathname);
-      if (m) return route.fulfill({ response: await route.fetch({ url: `${filserver.url}/${m[1]}` }) });
+      if (m) {
+        // Kartan hämtar rutor i förväg; stängs filservern när testet är slut medan en hämtning pågår
+        // avbryts anropet, i stället för att felet räknas mot testet.
+        try {
+          return await route.fulfill({ response: await route.fetch({ url: `${filserver.url}/${m[1]}` }) });
+        } catch {
+          return route.abort('failed').catch(() => undefined);
+        }
+      }
     }
     if (!traff) {
       omatchade.push(f);

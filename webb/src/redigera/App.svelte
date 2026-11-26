@@ -1,7 +1,9 @@
 <script lang="ts">
-  // Skalet: sidhuvudet, meddelandena från verktyget och den vy som hashen väljer. Kartlistan finns; vyerna för
-  // ny karta, ny omgång, ändra flera och arter läggs till i vyer/ av de senare stegen; tills dess visar
-  // skalet bara rubriken. Före första inställningen visas inställningarna oavsett hash.
+  // Skalet: sidhuvudet, meddelandena från verktyget och den vy som hashen väljer. Kartlistan, ny karta och
+  // en karta finns; vyerna för ny omgång, ändra flera och arter läggs till i vyer/ av de senare stegen;
+  // tills dess visar skalet bara rubriken. Före första inställningen visas inställningarna oavsett hash.
+  // Kartvyn skapas på nytt för varje ny hash ({#key rutt}); när en ny karta sparas byter vyn adressen
+  // med history.replaceState, utan hashchange, så att den inte läses om.
   import { onDestroy, onMount, tick, untrack } from 'svelte';
   import type { BorjaOmResultat } from './api';
   import { Jobbkorning } from './jobb.svelte';
@@ -11,6 +13,7 @@
   import { laddaLage, lagestate } from './lage.svelte';
   import { lank, tolkaRutt, type Vy } from './rutt';
   import Installningar from './vyer/Installningar.svelte';
+  import KartaVy from './vyer/Karta.svelte';
   import Kartor from './vyer/Kartor.svelte';
   import './redigera.css';
 
@@ -102,6 +105,10 @@
       <Installningar {lage} />
     {:else if rutt.vy === 'kartor'}
       <Kartor />
+    {:else if rutt.vy === 'ny' || rutt.vy === 'karta'}
+      {#key rutt}
+        <KartaVy id={rutt.vy === 'karta' ? (rutt.id ?? null) : null} />
+      {/key}
     {:else}
       <h1>{RUBRIKER[rutt.vy]}</h1>
     {/if}
