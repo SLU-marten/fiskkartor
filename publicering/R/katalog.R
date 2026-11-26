@@ -87,9 +87,10 @@ las_katalog <- function(sokvag, flik = "katalog") {
 
 # Texten i visas-cellen. Ett utkast skrivs som "utkast". Ett värde som inte kunde tolkas skrivs som
 # det stod (`ratext`), så att en rad som inte ändras aldrig rörs. Annars stoppar den.
-.visas_text <- function(visas, utkast, ratext, id) {
+# `orort` markerar rader som inte sparas nu: en tom cell på en sådan rad skrivs tillbaka som den var.
+.visas_text <- function(visas, utkast, ratext, id, orort = FALSE) {
   ut <- ifelse(utkast, "utkast", ifelse(is.na(visas), NA_character_, ifelse(visas, "ja", "nej")))
-  saknas <- is.na(ut) & is.na(ratext)
+  saknas <- is.na(ut) & is.na(ratext) & !orort
   if (any(saknas)) stop(sprintf("visas saknas för %s", id[saknas][1]), call. = FALSE)
   ifelse(is.na(ut), ratext, ut)
 }
@@ -99,13 +100,13 @@ las_katalog <- function(sokvag, flik = "katalog") {
 }
 
 # Katalogens tabell så som den skrivs till Excel. `ratext` är texten för visas och ar som de stod
-# i filen (för rader som inte ändras), eller NULL.
-.katalogtabell <- function(df, ratext = NULL) {
+# i filen (för rader som inte ändras), eller NULL. `orort` markerar de rader som inte sparas nu.
+.katalogtabell <- function(df, ratext = NULL, orort = FALSE) {
   tab <- df[, KATALOG_KOLUMNER, drop = FALSE]
   n <- nrow(tab)
   rv <- if (is.null(ratext)) rep(NA_character_, n) else ratext$visas
   ra <- if (is.null(ratext)) rep(NA_character_, n) else ratext$ar
-  tab$visas <- .visas_text(tab$visas, .utkast_kolumn(df), rv, tab$id)
+  tab$visas <- .visas_text(tab$visas, .utkast_kolumn(df), rv, tab$id, orort)
   trasig_ar <- is.na(tab$ar) & !is.na(ra)
   if (any(trasig_ar)) {
     tab$ar <- ifelse(trasig_ar, ra, as.character(tab$ar))
@@ -172,19 +173,22 @@ spara_rader <- function(sokvag, rader, grunder) {
   ny_fil <- fil[, kol, drop = FALSE]
   ra_visas <- ratext$visas
   ra_ar <- ratext$ar
+  orort <- rep(TRUE, nrow(ny_fil))
   for (i in seq_len(nrow(rader))) {
     rad <- rader[i, kol, drop = FALSE]
     if (is.na(plats[i])) {
       ny_fil <- rbind(ny_fil, rad)
       ra_visas <- c(ra_visas, NA_character_)
       ra_ar <- c(ra_ar, NA_character_)
+      orort <- c(orort, FALSE)
     } else {
       ny_fil[plats[i], ] <- rad
       ra_visas[plats[i]] <- NA_character_
       ra_ar[plats[i]] <- NA_character_
+      orort[plats[i]] <- FALSE
     }
   }
-  tab <- .katalogtabell(ny_fil, list(visas = ra_visas, ar = ra_ar))
+  tab <- .katalogtabell(ny_fil, list(visas = ra_visas, ar = ra_ar), orort)
   .skriv_atomiskt(function(tmp) writexl::write_xlsx(list(katalog = tab), tmp), sokvag)
   exportera_csv(sokvag)
   invisible(sokvag)

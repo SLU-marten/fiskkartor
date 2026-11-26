@@ -174,3 +174,21 @@ test_that("spara_rader rör inte en annan rads trasiga cell", {
   spara_rader(f, b, list(k[2, , drop = FALSE]))
   expect_match(las_katalog(f)$cellfel[1], "kanske")
 })
+
+test_that("spara_rader låter en annan rads tomma visas vara kvar", {
+  f <- sparmiljo()
+  k <- las_katalog(f)
+  tab <- k[, KATALOG_KOLUMNER]
+  tab$visas <- c("ja", NA)
+  writexl::write_xlsx(list(katalog = tab), f)
+  k <- las_katalog(f)
+  expect_match(k$cellfel[2], "visas saknas")
+  a <- k[1, , drop = FALSE]; a$titel <- "A ny"
+  spara_rader(f, a, list(k[1, , drop = FALSE]))
+  efter <- las_katalog(f)
+  expect_identical(efter$titel, c("A ny", "B"))
+  expect_match(efter$cellfel[2], "visas saknas")
+  # Den egna raden med tom visas stoppas däremot
+  b <- k[2, , drop = FALSE]
+  expect_error(spara_rader(f, b, list(k[2, , drop = FALSE])), "visas saknas för b")
+})
