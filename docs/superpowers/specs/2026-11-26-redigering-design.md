@@ -65,8 +65,15 @@ senare, till exempel en på nätet, avgörs det då.
   komponenter och stilar (sidhuvudet, kartan, artikonerna, artkortet, metadatan och färgerna).
 - **De som använder verktyget har R och Git.** De behöver inte ha Node: det byggda gränssnittet
   följer med i R-paketet.
-- **Skrivrätt till GitHub-repot** krävs för att skicka. Den som saknar den kan ändra och publicera
-  lokalt, och verktyget säger att någon med skrivrätt måste skicka.
+- **Alla som använder verktyget får skrivrätt till GitHub-repot** (Mårten 09:47) och skickar själva.
+  Verktyget kontrollerar skrivrätten när det startar. Saknas den säger det att Mårten behöver lägga
+  till personen som medarbetare på GitHub. Något sätt att lämna över ändringar till någon annan
+  behövs inte.
+- **Källfilerna ligger på en gemensam disk** med samma mappstruktur för alla (Mårten 09:47). Varje
+  dator pekar `filrot` på den mappen, så katalogens relativa filvägar fungerar för alla. Nya filer
+  läggs på den gemensamma disken innan de läggs in: filbläddraren visar bara `filrot`.
+- **Sällan flera samtidigt** (Mårten 09:47). En person i taget räcker. Verktyget ska stoppa säkert när
+  någon annan har skickat, inte slå ihop ändringar.
 - **Windows** är den viktigaste plattformen (förvaltaren och CI kör Windows). macOS och Linux ska
   fungera.
 - **Tillgänglighet:** WCAG 2.1 AA, som portalen. Verktyget är internt, men samma krav gäller.
@@ -144,16 +151,37 @@ Uppe till höger visar sidhuvudet antalet ändringar som inte är skickade.
    När verktyget startar hämtar det `main` (`git pull --ff-only`) om det går utan krockar, och säger
    till om det inte går.
 
+### När någon annan har hunnit skicka
+
+En person i taget räcker, men verktyget ska aldrig tappa någons ändringar.
+
+- **Dataträdet:** `hamta_data()` sparar vilken commit på grenen `data` som hämtades (utanför det som
+  skickas). `skicka_data()` vägrar om grenen har ändrats sedan dess, också när ändringen bara gäller
+  text eller en dold karta. I dag jämförs bara kartfilerna, och kontrollen görs först när man skickar,
+  så en kollegas textändring kan skrivas över. Det rättas i paketet.
+- **Katalogen på `main`:** har `main` ändrats sedan man hämtade, skickas ingenting.
+- **Då erbjuder verktyget "Börja om från deras version":**
+  - de egna ändringarna sparas i en Excelfil vid sidan om (`mina-andringar-<datum>.xlsx`, samma
+    kolumner som katalogen);
+  - katalogen och dataträdet hämtas på nytt;
+  - de egna raderna kan sedan läsas in igen med "Fyll i från Excel" och publiceras.
+- Verktyget uppmuntrar att man skickar när man är klar för dagen, så att krockar blir sällsynta.
+
 ### Vyerna (enligt skisserna)
 
 1. **Kartlistan** (Red-Kartor): alla rader med sökning, filter på projekt och status, och "Visa dolda
    kartor". Kryssrutor för att markera kartor. Med markerade kartor visas "Ändra fält" och "Dölj på
    webbplatsen". Knapparna "Ny karta" och "Ny omgång".
 2. **Ny karta och ändra en karta** (Red-NyKarta), i tre spalter:
-   - **Filen:** man väljer filen i en filbläddrare som börjar i `filrot`. Verktyget gör en tillfällig
+   - **Filerna:** man väljer filen i en filbläddrare som börjar i `filrot`. Verktyget gör en tillfällig
      COG med `skriv_cog()` och visar den i portalens kartkomponent, med teckenförklaring. Under kartan
      står fakta om filen (koordinatsystem, upplösning, storlek, värden, nodata, ungefärlig storlek på
      webben) och kontrollen från `validera_raster()`.
+   - **Den kontinuerliga filen** (`fil_kontinuerlig`, frivillig, finns för de flesta kartor) väljs i
+     ett andra fält. Har den klassade filen en fil med samma namn i en mapp för kontinuerliga filer
+     (som `rst/NMK Ryssja/X.tif` och `data/rst/NMK Ryssja/X.tif` i dag) föreslås den. Förhandsvisningen
+     kan växla mellan de två, och kontrollen och storleken på webben gäller båda. `skala_kalla` och
+     `enhet` står vid den kontinuerliga filen.
    - **Uppgifterna:** katalogens fält i grupper (Kartan, Art, Källa och licens, Klasser, Fler
      uppgifter). Förslag fylls i från filnamnet och från andra kartor över samma art (vetenskapligt
      namn, källa och liknande). Id föreslås med `skapa_id()` och låses när kartan har publicerats.
@@ -162,10 +190,13 @@ Uppe till höger visar sidhuvudet antalet ändringar som inte är skickade.
      som saknas står i rött, och Publicera går inte att trycka på förrän raden är utan fel.
    - Att ändra en befintlig karta är samma vy. Byter man fil syns det att kartan får en ny version.
 3. **Ny omgång** (Red-Omgang):
-   - välj flera filer eller en mapp i filbläddraren;
+   - välj flera klassade filer eller en mapp i filbläddraren;
    - fyll i de gemensamma uppgifterna en gång;
-   - en rad per fil med en liten karta, titel, art och livsstadium, förslag från filnamnen och kontroll;
-   - "Fyll i från Excel" läser en tabell med en rad per fil (kolumnen `fil` och katalogens kolumnnamn);
+   - en rad per karta med en liten karta, titel, art och livsstadium, förslag från filnamnen och
+     kontroll. Den kontinuerliga filen paras med den klassade efter samma regel som för en karta, och
+     raden visar om en kontinuerlig fil hittades;
+   - "Fyll i från Excel" läser en tabell med en rad per karta (kolumnen `fil_klassad` och katalogens
+     övriga kolumnnamn, också `fil_kontinuerlig`). Tabellen laddas upp i webbläsaren;
    - den valda filen visas större med alla uppgifter;
    - "Publicera N kartor" publicerar de rader som klarar kontrollen. Övriga sparas som utkast.
 4. **Ändra flera kartor** (Red-AndraFlera):
@@ -176,11 +207,15 @@ Uppe till höger visar sidhuvudet antalet ändringar som inte är skickade.
    - en förhandsvisning listar varje ändring med värdet före och efter innan något sparas.
 5. **Arter** (Red-NyArt): arterna i katalogen med silhuett eller markeringen "Saknar silhuett". För en
    art utan silhuett:
-   - man väljer bilden från Artfakta;
+   - man laddar upp bilden från Artfakta i webbläsaren;
    - verktyget kör `silhuett()` och visar bilden bredvid silhuetten, med kontrollen;
    - silhuetten visas som liten och stor ikon och på artkortet;
-   - "Spara silhuetten" lägger till arten i `silhuetter.json` och gör om mönstren. Bilden sparas inte i
-     repot. Ett annat namn för bilden (alias) går att ange.
+   - "Spara silhuetten" lägger till arten i `silhuetter.json` under katalogens namn och gör om
+     mönstren. Bilden sparas inte i repot. Eftersom silhuetten sparas under katalogens namn behövs
+     inget alias. Raden om ett annat namn i skissen tas bort, och de alias som finns i koden i dag
+     (Hummer, Östersjöflundra) ligger kvar.
+   - Verktyget läser `silhuetter.json` från repot när det körs, inte från bygget, så en ny silhuett
+     syns direkt i verktyget. Portalen byggs om av GitHub när `main` skickas.
 
 ### Förslag ur filnamn
 
@@ -213,6 +248,23 @@ Förslagen är bara förslag och märks så i gränssnittet.
 - **Ett test från början till slut** startar R-servern med testdata och lägger in en karta genom
   gränssnittet. Det körs i CI där både R och Node finns.
 - **CI kontrollerar** att det incheckade bygget i `publicering/inst/redigera/` stämmer med källkoden.
+
+## Beslut efter granskningen
+
+En granskare läste designen som om den skulle bygga verktyget. Mårten svarade på tre frågor 09:47:
+källfilerna ligger på en gemensam disk, flera samtidigt är sällsynt, och alla får skrivrätt. Övriga
+frågor avgjordes av Claude:
+
+- **Den kontinuerliga filen** ingår i vyerna, med parning på samma filnamn och i Excelimporten.
+- **Nya arters silhuetter** sparas under katalogens namn, utan aliasfunktion.
+- **Silhuetterna läses när verktyget körs**, så att verktygets bygge inte behöver göras om.
+- **Excelfilen och Artfaktabilden laddas upp i webbläsaren.** Filbläddraren visar bara `filrot`.
+- **Paketets `hamta_data()` och `skicka_data()` ändras** så att en kollegas ändringar på grenen `data`
+  aldrig skrivs över (se "När någon annan har hunnit skicka").
+- **Målet för Skicka** är grenen `data` som i dag, men byggs så att det kan bytas mot en annan plats
+  (till exempel aqua.slu.se) utan att gränssnittet ändras. GitHubs gränser (100 MB per fil, 950 MB
+  totalt) kontrolleras som i dag.
+- **Statusarna Ändrad och Inte skickad** visas var för sig i kartlistan.
 
 ## Det byggaren avgör
 
