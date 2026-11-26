@@ -19,7 +19,7 @@
 // 'GET /api/filer?mapp=NMK Trål' matchar både kodade och NFD-skrivna anrop.
 //
 // Nycklarna är "METOD /sökväg". ":namn" i sökvägen matchar ett led, och en nyckel med ?fråga matchar
-// bara den frågan. Exakta nycklar går före mönster. GET /api/lage får ett standardsvar (lage()) om
+// bara den frågan. Exakta nycklar går före mönster. GET /api/lage, GET /api/kartor (tom lista) och GET /api/silhuetter får ett standardsvar (lage()) om
 // testet inte anger något. Ett anrop utan svar ger 404, precis som servern, och syns i r.omatchade.
 // Som servern svarar låtsas-API:et 403 på ändrande anrop utan X-Fiskkartor (r.utanHuvud).
 import type { Page, Route } from '@playwright/test';
@@ -130,7 +130,7 @@ export type Alternativ = {
 export async function startaRedigering(page: Page, svaren: Svar = {}, alternativ: Alternativ = {}): Promise<Redigering> {
   const server = await startaRangeServer(BYGGE);
   const filserver = alternativ.forhandsvisning ? await startaRangeServer(alternativ.forhandsvisning) : null;
-  const tabell = new Map<string, Mock>(Object.entries({ 'GET /api/lage': lage(), ...svaren }));
+  const tabell = new Map<string, Mock>(Object.entries({ 'GET /api/lage': lage(), 'GET /api/kartor': { kartor: [], jobb: null }, 'GET /api/silhuetter': {}, ...svaren }));
   const rakna = new Map<string, number>();
   const loggen: Fraga[] = [];
   const omatchade: Fraga[] = [];

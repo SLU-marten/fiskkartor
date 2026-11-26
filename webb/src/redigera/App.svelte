@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Skalet: sidhuvudet, meddelandena från verktyget och den vy som hashen väljer. Vyerna för kartlistan,
+  // Skalet: sidhuvudet, meddelandena från verktyget och den vy som hashen väljer. Kartlistan finns; vyerna för
   // ny karta, ny omgång, ändra flera och arter läggs till i vyer/ av de senare stegen; tills dess visar
   // skalet bara rubriken. Före första inställningen visas inställningarna oavsett hash.
   import { onDestroy, onMount, tick, untrack } from 'svelte';
@@ -11,6 +11,7 @@
   import { laddaLage, lagestate } from './lage.svelte';
   import { lank, tolkaRutt, type Vy } from './rutt';
   import Installningar from './vyer/Installningar.svelte';
+  import Kartor from './vyer/Kartor.svelte';
   import './redigera.css';
 
   let rutt = $state(tolkaRutt(location.hash));
@@ -99,6 +100,8 @@
     {/if}
     {#if visaInstallningar}
       <Installningar {lage} />
+    {:else if rutt.vy === 'kartor'}
+      <Kartor />
     {:else}
       <h1>{RUBRIKER[rutt.vy]}</h1>
     {/if}

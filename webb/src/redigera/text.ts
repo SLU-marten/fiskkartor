@@ -9,8 +9,8 @@ export function ejSkickade(n: number): string {
 
 export const STATUSTEXT: Record<Status, string> = {
   utkast: 'Utkast',
-  andrad: 'Ändrad, inte skickad',
-  inte_skickad: 'Publicerad, inte skickad',
+  andrad: 'Ändrad',
+  inte_skickad: 'Inte skickad',
   publicerad: 'Publicerad',
   dold: 'Dold',
   fel: 'Fel i raden',
