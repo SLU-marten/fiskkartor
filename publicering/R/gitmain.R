@@ -11,10 +11,15 @@ SILHUETT_FILER <- file.path("webb/src/assets/arter",
 .tolka_push <- function(utskrift, ok) {
   if (isTRUE(ok)) return(TRUE)
   text <- paste(utskrift, collapse = "\n")
-  if (grepl("403|Permission|denied|not allowed|Authentication failed", text, ignore.case = TRUE)) return(FALSE)
+  if (grepl("Authentication failed|could not read Username|terminal prompts disabled", text, ignore.case = TRUE)) {
+    return(structure(NA, meddelande = .MEDDELANDE_INTE_INLOGGAD))
+  }
+  if (grepl("403|Permission|denied|not allowed", text, ignore.case = TRUE)) return(FALSE)
   if (grepl("non-fast-forward|fetch first|rejected", text, ignore.case = TRUE)) return(TRUE)
   structure(NA, meddelande = text)
 }
+
+.MEDDELANDE_INTE_INLOGGAD <- "Git är inte inloggat mot GitHub på den här datorn. Öppna repot i en terminal och kör git fetch en gång för att logga in."
 
 # Ändrade, köade och ospårade filer som relativa sökvägar.
 .andrade_filer <- function(repo) {
@@ -81,20 +86,31 @@ skicka_main <- function(repo, meddelande) {
     stop("Någon annan har skickat till main. Starta om verktyget så hämtas ändringarna, och försök sedan igen.",
          call. = FALSE)
   }
+  if (is.na(lage$efter) || !isTRUE(lage$kan_pusha)) {
+    if (identical(lage$kan_pusha, FALSE)) {
+      stop("Du har inte skrivrättigheter till fiskkartor på GitHub. Be Mårten lägga till dig som medarbetare. Inget skickades.",
+           call. = FALSE)
+    }
+    mer <- attr(lage$kan_pusha, "meddelande")
+    stop(paste(c("Kunde inte nå GitHub, så inget skickades. Kontrollera nätverket och försök igen.",
+                 if (!is.null(mer) && nzchar(mer)) mer), collapse = "\n"), call. = FALSE)
+  }
   andrade <- intersect(.andrade_filer(repo), c(KATALOG_FILER, SILHUETT_FILER))
-  if (!length(andrade)) {
+  if (!length(andrade) && !isTRUE(lage$fore > 0)) {
     return(list(skickat = FALSE, sha = .git(c("rev-parse", "HEAD"), repo)[1]))
   }
-  for (f in andrade) .git(c("add", "--", f), repo)
-  namn <- tryCatch(.git(c("config", "user.name"), repo), error = function(e) character(0))
-  epost <- tryCatch(.git(c("config", "user.email"), repo), error = function(e) character(0))
-  identitet <- c(if (!length(namn)) c("-c", "user.name=fiskkartor"),
-                 if (!length(epost)) c("-c", "user.email=SLU-Aqua-fiskkartor@slu.se"))
-  .git(c(identitet, "commit", "--quiet", "-m", meddelande), repo)
+  if (length(andrade)) {
+    for (f in andrade) .git(c("add", "--", f), repo)
+    namn <- tryCatch(.git(c("config", "user.name"), repo), error = function(e) character(0))
+    epost <- tryCatch(.git(c("config", "user.email"), repo), error = function(e) character(0))
+    identitet <- c(if (!length(namn)) c("-c", "user.name=fiskkartor"),
+                   if (!length(epost)) c("-c", "user.email=SLU-Aqua-fiskkartor@slu.se"))
+    .git(c(identitet, "commit", "--quiet", "-m", meddelande), repo)
+  }
   sha <- .git(c("rev-parse", "HEAD"), repo)[1]
   pushad <- tryCatch(.git(c("push", "--quiet", "origin", "main"), repo, natverk = TRUE), error = function(e) e)
   if (inherits(pushad, "error")) {
-    stop(paste(c("Kunde inte skicka till main. Ändringen är committad lokalt men inte skickad.",
+    stop(paste(c("Kunde inte skicka till main. Ändringen är committad lokalt och skickas nästa gång du försöker.",
                  conditionMessage(pushad)), collapse = "\n"), call. = FALSE)
   }
   list(skickat = TRUE, sha = sha)

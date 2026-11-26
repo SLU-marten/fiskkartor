@@ -9,16 +9,17 @@
 # att vänta på inmatning (verktygets server är enkeltrådad). Lagrade inloggningar fungerar som vanligt.
 .git_utfall <- function(args, mapp = NULL, natverk = FALSE) {
   if (!nzchar(Sys.which("git"))) stop("Hittar inte git. Installera Git och försök igen.", call. = FALSE)
-  if (natverk) {
-    namn <- c("GIT_TERMINAL_PROMPT", "GCM_INTERACTIVE")
-    fore <- Sys.getenv(namn, unset = NA_character_)
-    Sys.setenv(GIT_TERMINAL_PROMPT = "0", GCM_INTERACTIVE = "never")
-    on.exit({
-      for (i in seq_along(namn)) {
-        if (is.na(fore[[i]])) Sys.unsetenv(namn[i]) else do.call(Sys.setenv, stats::setNames(list(fore[[i]]), namn[i]))
-      }
-    }, add = TRUE)
-  }
+  # Utskriften tolkas av koden, så git körs alltid med engelska meddelanden (LC_ALL/LANGUAGE = C),
+  # även på en dator med svensk git. Återställs efteråt.
+  nya <- c(LC_ALL = "C", LANGUAGE = "C",
+           if (natverk) c(GIT_TERMINAL_PROMPT = "0", GCM_INTERACTIVE = "never"))
+  fore <- Sys.getenv(names(nya), unset = NA_character_)
+  do.call(Sys.setenv, as.list(nya))
+  on.exit({
+    for (i in seq_along(nya)) {
+      if (is.na(fore[[i]])) Sys.unsetenv(names(nya)[i]) else do.call(Sys.setenv, stats::setNames(list(fore[[i]]), names(nya)[i]))
+    }
+  }, add = TRUE)
   helt <- c(if (!is.null(mapp)) c("-C", mapp), args)
   ut <- suppressWarnings(system2("git", shQuote(helt), stdout = TRUE, stderr = TRUE))
   list(ok = is.null(attr(ut, "status")), utskrift = as.character(ut))

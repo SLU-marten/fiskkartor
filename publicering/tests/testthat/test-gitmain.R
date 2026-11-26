@@ -77,8 +77,68 @@ test_that("git_lage listar andra ändrade filer", {
 test_that(".tolka_push skiljer behörighet från krock", {
   expect_false(.tolka_push("remote: Permission to SLU-marten/fiskkartor.git denied to x.", FALSE))
   expect_false(.tolka_push("fatal: unable to access: The requested URL returned error: 403", FALSE))
+  for (u in c("remote: Authentication failed for 'https://github.com/x.git'",
+              "fatal: could not read Username for 'https://github.com': terminal prompts disabled")) {
+    r <- .tolka_push(u, FALSE)
+    expect_true(is.na(r))
+    expect_match(attr(r, "meddelande"), "inte inloggat", fixed = TRUE)
+  }
   expect_true(.tolka_push(" ! [rejected]        main -> main (fetch first)", FALSE))
   expect_true(.tolka_push("! [rejected] main -> main (non-fast-forward)", FALSE))
   expect_true(.tolka_push("Everything up-to-date", TRUE))
   expect_true(is.na(.tolka_push("fatal: Could not resolve host: github.com", FALSE)))
+})
+
+test_that("skicka_main stoppar utan commit när hämtningen misslyckas", {
+  m <- main_repo()
+  git("-C", m$klon, "remote", "set-url", "origin", file.path(tempdir(), "finns-inte-alls"))
+  skriv_fil(m$klon, "katalog/katalog.xlsx", "b")
+  fore <- git("-C", m$klon, "rev-parse", "HEAD")
+  expect_error(skicka_main(m$klon, "x"), "Kunde inte nå GitHub")
+  expect_identical(git("-C", m$klon, "rev-parse", "HEAD"), fore)
+})
+
+test_that("skicka_main stoppar utan commit när skrivrättighet saknas", {
+  m <- main_repo()
+  skriv_fil(m$klon, "katalog/katalog.xlsx", "b")
+  fore <- git("-C", m$klon, "rev-parse", "HEAD")
+  testthat::local_mocked_bindings(
+    git_lage = function(repo) list(gren = "main", ren = FALSE, andrade = character(0),
+                                   fore = 0L, efter = 0L, kan_pusha = FALSE))
+  expect_error(skicka_main(m$klon, "x"), "Be Mårten")
+  expect_identical(git("-C", m$klon, "rev-parse", "HEAD"), fore)
+})
+
+test_that("stoppen före commit lämnar HEAD orörd", {
+  m <- main_repo()
+  fore <- git("-C", m$klon, "rev-parse", "HEAD")
+  skriv_fil(m$klon, "katalog/katalog.xlsx", "b")
+  skriv_fil(m$klon, "README.md", "ändrad")
+  expect_error(skicka_main(m$klon, "x"), "Andra filer")
+  git("-C", m$klon, "checkout", "--quiet", "--", "README.md")
+  git("-C", m$klon, "checkout", "--quiet", "-b", "data")
+  expect_error(skicka_main(m$klon, "x"), "main")
+  git("-C", m$klon, "checkout", "--quiet", "main")
+  expect_identical(git("-C", m$klon, "rev-parse", "HEAD"), fore)
+})
+
+test_that("en kvarlämnad lokal commit skickas vid nästa försök", {
+  m <- main_repo()
+  skriv_fil(m$klon, "katalog/katalog.xlsx", "b")
+  git("-C", m$klon, "commit", "--quiet", "-am", "kvar")
+  expect_identical(git_lage(m$klon)$fore, 1L)
+  u <- skicka_main(m$klon, "x")
+  expect_true(u$skickat)
+  expect_identical(git("-C", m$bar, "rev-parse", "main"), git("-C", m$klon, "rev-parse", "HEAD"))
+  expect_identical(u$sha, git("-C", m$bar, "rev-parse", "main"))
+  expect_false(skicka_main(m$klon, "x")$skickat)
+})
+
+test_that(".git_utfall kör git med LC_ALL och LANGUAGE satta till C och återställer dem", {
+  skip_on_os("windows")
+  withr::local_envvar(LC_ALL = "C.UTF-8", LANGUAGE = "sv")
+  r <- .git_utfall(c("-c", "alias.milj=!echo $LC_ALL/$LANGUAGE", "milj"))
+  expect_identical(r$utskrift, "C/C")
+  expect_identical(Sys.getenv("LC_ALL"), "C.UTF-8")
+  expect_identical(Sys.getenv("LANGUAGE"), "sv")
 })
