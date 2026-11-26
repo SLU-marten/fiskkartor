@@ -14,6 +14,7 @@
   import { onDestroy, onMount } from 'svelte';
   import Artikon from '../../komponenter/Artikon.svelte';
   import { anvandSilhuetter, type Silhuett } from '../../lib/arter';
+  import { normalisera } from '../../lib/sok';
   import { ApiFel, andra, hamta, type DoljSvar, type KartorSvar, type KartRad, type Status } from '../api';
   import Jobbrad from '../komponenter/Jobbrad.svelte';
   import StatusPille from '../komponenter/Status.svelte';
@@ -68,7 +69,7 @@
   }
   onMount(() => void ladda());
 
-  const norm = (t: string | null | undefined) => (t ?? '').normalize('NFC').toLocaleLowerCase('sv');
+  const norm = (t: string | null | undefined) => normalisera(t ?? '');
   const forstaArt = (k: KartRad) => norm(k.rad.art).split('/')[0].trim();
 
   const sorterade = $derived([...(kartor ?? [])].sort((a, b) => (a.rad.titel ?? a.rad.id ?? '').localeCompare(b.rad.titel ?? b.rad.id ?? '', 'sv')));

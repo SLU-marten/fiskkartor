@@ -10,7 +10,7 @@ test.afterEach(async () => {
 });
 
 type Delar = Partial<Rad> & { id: string; titel: string };
-function kartrad(delar: Delar, status: Status = 'publicerad', version: number | null = 1): KartRad & { version: number | null } {
+function kartrad(delar: Delar, status: Status = 'publicerad', version: number | null = 1): KartRad {
   const rad = Object.fromEntries(KATALOG_KOLUMNER.map((k) => [k, null])) as Rad;
   Object.assign(rad, { visas: 'ja', projekt: 'NMK', ar: '2021', ...delar });
   return { rad, status, fel: [], version };
@@ -57,6 +57,12 @@ test('kartlistan visar rader med status, art och version', async ({ page }) => {
   const sok = page.getByLabel('Sök');
   await sok.fill('gädda');
   await expect(rader(page)).toHaveCount(1);
+  // Sökningen bortser från diakritiska tecken, som portalens.
+  await sok.fill('gadda');
+  await expect(rader(page)).toHaveCount(1);
+  await expect(rader(page)).toContainText('Gädda uppväxt ostkusten');
+  await sok.fill('VASTKUSTEN');
+  await expect(rader(page)).toHaveCount(2);
   await sok.fill('abborre-lek');
   await expect(rader(page)).toHaveCount(1);
   await expect(rader(page)).toContainText('Abborre lek ostkusten');
@@ -91,7 +97,7 @@ test('filter på projekt och status, och visa dolda', async ({ page }) => {
 test('markera tre kartor visar Ändra fält och Dölj markerade', async ({ page }) => {
   await oppna(page, {
     'POST /api/dolj': (f: Fraga) => ({
-      kartor: (f.json.ids as string[]).map((id) => ({ ...KARTOR.find((k) => k.rad.id === id)!, status: 'inte_skickad', rad: { ...KARTOR.find((k) => k.rad.id === id)!.rad, visas: 'nej' } })),
+      kartor: (f.json.ids as string[]).map((id) => ({ ...KARTOR.find((k) => k.rad.id === id)!, status: 'inte_skickad', version: 4, rad: { ...KARTOR.find((k) => k.rad.id === id)!.rad, visas: 'nej' } })),
       meddelanden: ['katalog.csv kunde inte skrivas.'],
     }),
   });
@@ -119,6 +125,7 @@ test('markera tre kartor visar Ändra fält och Dölj markerade', async ({ page 
   await expect(page.getByRole('region', { name: 'Markerade kartor' })).toHaveCount(0);
   await page.getByLabel('Visa dolda kartor').check();
   await expect(rader(page).filter({ hasText: 'Abborre lek' })).toContainText('Inte skickad');
+  await expect(rader(page).filter({ hasText: 'Abborre lek' })).toContainText('v4');
   await expect(rader(page).filter({ hasText: 'Kolja' })).toContainText('Inte skickad');
 });
 

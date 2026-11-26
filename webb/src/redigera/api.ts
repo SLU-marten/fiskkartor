@@ -14,9 +14,8 @@ export type KatalogKolumn = (typeof KATALOG_KOLUMNER)[number];
 
 export type Rad = Record<KatalogKolumn, string | null>; // visas: 'ja' | 'nej' | 'utkast'
 export type Status = 'utkast' | 'andrad' | 'inte_skickad' | 'publicerad' | 'dold' | 'fel' | 'kontrolleras';
-// version: den publicerade versionen (v1, v2 …), null för en karta som inte är publicerad. Servern skickar den
-// inte i kartlistan än (se task-14-report.md); kartlistan visar "–" när fältet saknas.
-export type KartRad = { rad: Rad; status: Status; fel: string[]; version?: number | null };
+// version: kartans aktuella version (heltal), null när den inte är publicerad (api-tillagg.md).
+export type KartRad = { rad: Rad; status: Status; fel: string[]; version: number | null };
 export type Lage = {
   installningar: { repo: string; filrot: string; data: string } | null;
   meddelanden: string[];

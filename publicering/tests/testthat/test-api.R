@@ -98,16 +98,21 @@ test_that("GET /api/kartor ger rader och status", {
 
   s2 <- anropa(m, "GET", "/api/kartor")
   expect_equal(per_id(s2$json$kartor)[[TORSK]]$status, "publicerad")
+  expect_equal(per_id(s2$json$kartor)[[TORSK]]$version, 1L)
+  expect_null(per_id(s2$json$kartor)[[GADDA]]$version)
+  expect_match(s2$text, '"version":null', fixed = TRUE)
   expect_null(s2$json$jobb)
 
   e <- anropa(m, "GET", paste0("/api/kartor/", TORSK))
   expect_equal(e$status, 200L)
   expect_equal(e$json$status, "publicerad")
   expect_equal(e$json$publicerad$aktuellVersion, 1L)
+  expect_equal(e$json$version, 1L)
   expect_type(e$json$publicerad$versioner, "list")
   g <- anropa(m, "GET", paste0("/api/kartor/", GADDA))
   expect_match(g$text, '"publicerad":null', fixed = TRUE)
   expect_equal(g$json$status, "utkast")
+  expect_match(g$text, '"version":null', fixed = TRUE)
   expect_equal(anropa(m, "GET", "/api/kartor/finns-inte")$status, 404L)
 })
 
@@ -504,6 +509,7 @@ test_that("POST /api/dolj döljer och publicerar", {
   expect_length(s$json$kartor, 1)
   expect_equal(s$json$kartor[[1]]$rad$visas, "nej")
   expect_equal(s$json$kartor[[1]]$status, "inte_skickad")
+  expect_equal(s$json$kartor[[1]]$version, 1L)  # att dölja ger ingen ny version
   expect_type(s$json$meddelanden, "list")
   kartor <- jsonlite::read_json(file.path(m$data, "katalog", "katalog.json"))$kartor
   torsk <- Filter(function(k) k$id == TORSK, kartor)[[1]]
@@ -523,6 +529,7 @@ test_that("POST /api/dolj: en rad som aldrig publicerats och saknar filer blir d
   s <- anropa(m, "POST", "/api/dolj", list(ids = I("utan-fil")))
   expect_equal(s$status, 200L)
   expect_equal(s$json$kartor[[1]]$status, "dold")
+  expect_match(s$text, '"version":null', fixed = TRUE)
   k <- per_id(anropa(m, "GET", "/api/kartor")$json$kartor)
   expect_equal(k[["utan-fil"]]$status, "dold")
   ids <- vapply(jsonlite::read_json(file.path(m$data, "katalog", "katalog.json"))$kartor, function(k) k$id, "")

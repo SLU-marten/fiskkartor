@@ -240,8 +240,12 @@
   invisible(rad)
 }
 
-.kartrad <- function(df, i, status, fel) {
-  list(rad = .rad_ut(df, i), status = status, fel = I(as.character(fel)))
+# `version`: kartans aktuella version i dataträdets katalog.json (aktuellVersion), null när kartan inte
+# är publicerad. `lokalt` är posterna ur .las_kartor().
+.kartrad <- function(df, i, status, fel, lokalt) {
+  v <- lokalt[[df$id[[i]]]]$aktuellVersion
+  list(rad = .rad_ut(df, i), status = status, fel = I(as.character(fel)),
+       version = if (is.null(v)) NULL else as.integer(v))
 }
 
 # Nycklar (sökväg, storlek, ändringstid) för filer, så att en spärr släpper när filen ändras.
@@ -297,8 +301,9 @@
 .kartrader <- function(lage, inst, ids) {
   df <- las_katalog(.katalogfil(inst))
   rader <- which(!is.na(df$id) & df$id %in% ids)
-  st <- .kartstatus(lage, inst, df[rader, , drop = FALSE])$status
-  lapply(seq_along(rader), function(j) .kartrad(df, rader[j], st$status[[j]], st$fel[[j]]))
+  ks <- .kartstatus(lage, inst, df[rader, , drop = FALSE])
+  st <- ks$status
+  lapply(seq_along(rader), function(j) .kartrad(df, rader[j], st$status[[j]], st$fel[[j]], ks$lokalt))
 }
 
 .andringar_json <- function(d) {
@@ -331,7 +336,7 @@
   inst <- .inst(lage)
   df <- las_katalog(.katalogfil(inst))
   st <- .kartstatus(lage, inst, df)
-  list(kartor = lapply(seq_len(nrow(df)), function(i) .kartrad(df, i, st$status$status[[i]], st$status$fel[[i]])),
+  list(kartor = lapply(seq_len(nrow(df)), function(i) .kartrad(df, i, st$status$status[[i]], st$status$fel[[i]], st$lokalt)),
        jobb = st$jobb)
 }
 
@@ -341,7 +346,7 @@
   i <- which(!is.na(df$id) & df$id == delar[[1]])[1]
   if (is.na(i)) .http_fel(404, sprintf("Hittar inte kartan %s.", delar[[1]]))
   st <- .kartstatus(lage, inst, df[i, , drop = FALSE])
-  c(.kartrad(df, i, st$status$status[[1]], st$status$fel[[1]]), list(publicerad = st$lokalt[[df$id[[i]]]]))
+  c(.kartrad(df, i, st$status$status[[1]], st$status$fel[[1]], st$lokalt), list(publicerad = st$lokalt[[df$id[[i]]]]))
 }
 
 # Svaret är KartRad och `meddelanden`: varningar från sparandet, till exempel att katalog.csv inte
