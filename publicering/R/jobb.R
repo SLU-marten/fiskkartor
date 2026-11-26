@@ -1,0 +1,210 @@
+# Bakgrundsjobb: allt långsamt körs i en egen R-process (httpuv kör R i en enda tråd) som
+# rapporterar förlopp i <mapp>/<id>/status.json (formen Jobb: id, typ, tillstand, andel,
+# meddelande, resultat). Övriga filer i jobbmappen: arg.json, startad, pid, avbryt, stdout.log, stderr.log.
+
+.jobbmapp <- function(cachemapp = .cachemapp()) file.path(cachemapp, "jobb")
+
+.ANDRANDE_JOBB <- c("publicera", "skicka", "borja_om", "hamta_data")
+
+.rscript <- function() {
+  namn <- if (.Platform$OS.type == "windows") "Rscript.exe" else "Rscript"
+  f <- file.path(R.home("bin"), namn)
+  if (file.exists(f)) return(f)
+  # Debian och Ubuntu lägger Rscript utanför R.home("bin")
+  Sys.which("Rscript")[[1]]
+}
+
+.jobbtyp <- function(typ) {
+  f <- JOBBTYPER[[typ]]
+  if (is.null(f)) stop("Okänd jobbtyp: ", typ, call. = FALSE)
+  f
+}
+
+# Sekunder som avbryt_jobb väntar på att jobbet själv stannar innan processen dödas.
+.avbrytfrist <- function() 5
+
+.nu <- function() format(Sys.time(), "%Y-%m-%dT%H:%M:%OS3", tz = "UTC")
+
+.json_jobb <- function(x, sokvag) {
+  .skriv_atomiskt(function(tmp) {
+    jsonlite::write_json(x, tmp, auto_unbox = TRUE, null = "null", na = "null", digits = NA,
+                         force = TRUE)
+  }, sokvag)
+}
+
+.skriv_status <- function(dir, typ, tillstand, andel = NULL, meddelande = "", resultat = NULL) {
+  .json_jobb(list(id = basename(dir), typ = typ, tillstand = tillstand,
+                  andel = if (is.null(andel)) NULL else as.numeric(andel),
+                  meddelande = meddelande, resultat = resultat),
+             file.path(dir, "status.json"))
+}
+
+# Skriver ett R-stränglitteral med allt utanför ASCII som \U{...}, så att sökvägar med
+# svenska tecken överlever en Rscript -e på Windows oavsett teckentabell.
+.rlitteral <- function(x) {
+  tecken <- utf8ToInt(enc2utf8(x))
+  delar <- vapply(tecken, function(k) {
+    if (k == 34L) "\\\""
+    else if (k == 92L) "\\\\"
+    else if (k < 32L || k > 126L) sprintf("\\U{%x}", k)
+    else intToUtf8(k)
+  }, "")
+  paste0("\"", paste(delar, collapse = ""), "\"")
+}
+
+.paket_installerat <- function() {
+  system.file(package = "fiskkartor") != "" &&
+    !(requireNamespace("pkgload", quietly = TRUE) && pkgload::is_dev_package("fiskkartor"))
+}
+
+.jobbuttryck <- function(fil) {
+  fil <- .rlitteral(normalizePath(fil, winslash = "/", mustWork = FALSE))
+  if (.paket_installerat()) {
+    sprintf("library(fiskkartor); fiskkartor:::kor_jobb(%s)", fil)
+  } else {
+    kalla <- .rlitteral(normalizePath(getNamespaceInfo("fiskkartor", "path"), winslash = "/",
+                                      mustWork = FALSE))
+    sprintf("pkgload::load_all(%s, quiet = TRUE); kor_jobb(%s)", kalla, fil)
+  }
+}
+
+.starta_process <- function(fil, dir) {
+  system2(.rscript(), c("-e", shQuote(.jobbuttryck(fil))), wait = FALSE,
+          stdout = file.path(dir, "stdout.log"), stderr = file.path(dir, "stderr.log"))
+  invisible(NULL)
+}
+
+.lever <- function(pid) {
+  pid <- as.integer(pid)
+  if (is.na(pid)) return(FALSE)
+  if (.Platform$OS.type == "windows") {
+    ut <- tryCatch(suppressWarnings(system2("tasklist", c("/FI", sprintf("\"PID eq %d\"", pid), "/NH"),
+                                            stdout = TRUE, stderr = FALSE)),
+                   error = function(e) character())
+    any(grepl(sprintf("(^|[^0-9])%d([^0-9]|$)", pid), ut))
+  } else {
+    isTRUE(tools::pskill(pid, 0L))
+  }
+}
+
+.doda <- function(pid) invisible(tools::pskill(as.integer(pid)))
+
+.las_status <- function(dir) {
+  fil <- file.path(dir, "status.json")
+  for (forsok in 1:5) {  # på Windows kan en läsning krocka med en pågående omdöpning
+    s <- tryCatch(jsonlite::read_json(fil, simplifyVector = FALSE), error = function(e) NULL)
+    if (!is.null(s)) return(s)
+    Sys.sleep(0.02)
+  }
+  NULL
+}
+
+.las_pid <- function(dir) {
+  f <- file.path(dir, "pid")
+  if (!file.exists(f)) return(NA_integer_)
+  suppressWarnings(as.integer(readLines(f, n = 1L, warn = FALSE)))
+}
+
+.jobb_pagar <- function(mapp) {
+  ids <- list.dirs(mapp, full.names = FALSE, recursive = FALSE)
+  for (id in ids) {
+    s <- tryCatch(jobb_lage(id, mapp), error = function(e) NULL)
+    if (is.null(s) || !identical(s$tillstand, "pagar")) next
+    j <- tryCatch(jsonlite::read_json(file.path(mapp, id, "arg.json"), simplifyVector = FALSE),
+                  error = function(e) NULL)
+    if (isTRUE(j$andrar)) return(TRUE)
+  }
+  FALSE
+}
+
+starta_jobb <- function(typ, arg, mapp = .jobbmapp(), andrar = typ %in% .ANDRANDE_JOBB) {
+  dir.create(mapp, recursive = TRUE, showWarnings = FALSE)
+  if (andrar && .jobb_pagar(mapp)) {
+    stop(structure(class = c("fiskkartor_upptagen", "error", "condition"),
+                   list(message = "Ett jobb pågår redan. Vänta tills det är klart.", call = NULL)))
+  }
+  id <- format(Sys.time(), "%Y%m%d-%H%M%S-", tz = "UTC")
+  id <- paste0(id, paste(sample(c(letters, 0:9), 6, replace = TRUE), collapse = ""))
+  dir <- file.path(mapp, id)
+  dir.create(dir, recursive = TRUE)
+  .json_jobb(list(typ = typ, arg = arg, andrar = andrar), file.path(dir, "arg.json"))
+  writeLines(.nu(), file.path(dir, "startad"))
+  .skriv_status(dir, typ, "pagar", NULL, "Startar")
+  .starta_process(file.path(dir, "arg.json"), dir)
+  id
+}
+
+kor_jobb <- function(fil) {
+  dir <- dirname(normalizePath(fil, winslash = "/", mustWork = TRUE))
+  writeLines(as.character(Sys.getpid()), file.path(dir, "pid"))
+  j <- jsonlite::read_json(fil, simplifyVector = FALSE)
+  typ <- j$typ
+  framsteg <- function(andel = NULL, text = "") {
+    if (file.exists(file.path(dir, "avbryt"))) stop("avbrutet", call. = FALSE)
+    .skriv_status(dir, typ, "pagar", andel, text)
+    invisible(NULL)
+  }
+  tryCatch({
+    .skriv_status(dir, typ, "pagar", 0, "Startar")
+    resultat <- .jobbtyp(typ)(j$arg, framsteg)
+    .skriv_status(dir, typ, "klar", 1, "Klart", resultat)
+  }, error = function(e) {
+    if (identical(conditionMessage(e), "avbrutet")) {
+      .skriv_status(dir, typ, "avbrutet", NULL, "Avbrutet")
+    } else {
+      .skriv_status(dir, typ, "fel", NULL, conditionMessage(e))
+    }
+  })
+  invisible(NULL)
+}
+
+jobb_lage <- function(id, mapp = .jobbmapp()) {
+  dir <- file.path(mapp, id)
+  s <- .las_status(dir)
+  if (is.null(s)) stop("Jobbet finns inte: ", id, call. = FALSE)
+  if (identical(s$tillstand, "pagar")) {
+    pid <- .las_pid(dir)
+    dott <- FALSE
+    if (is.na(pid)) {
+      startad <- tryCatch(as.POSIXct(readLines(file.path(dir, "startad"), n = 1L, warn = FALSE),
+                                     format = "%Y-%m-%dT%H:%M:%OS", tz = "UTC"),
+                          error = function(e) NA)
+      dott <- !is.na(startad) && as.numeric(difftime(Sys.time(), startad, units = "secs")) > 60
+    } else {
+      dott <- !.lever(pid)
+    }
+    if (dott) {
+      s2 <- .las_status(dir)  # jobbet kan ha hunnit bli klart precis innan processen försvann
+      if (!is.null(s2) && !identical(s2$tillstand, "pagar")) {
+        s <- s2
+      } else {
+        logg <- file.path(dir, "stderr.log")
+        rader <- if (file.exists(logg)) readLines(logg, warn = FALSE, encoding = "UTF-8") else character()
+        slut <- paste(utils::tail(rader, 20), collapse = "\n")
+        text <- "Jobbets process stannade oväntat."
+        if (nzchar(slut)) text <- paste0(text, "\n", slut)
+        .skriv_status(dir, s$typ, "fel", NULL, text)
+        s <- .las_status(dir)
+      }
+    }
+  }
+  s
+}
+
+avbryt_jobb <- function(id, mapp = .jobbmapp()) {
+  dir <- file.path(mapp, id)
+  file.create(file.path(dir, "avbryt"))
+  slut <- Sys.time() + .avbrytfrist()
+  s <- jobb_lage(id, mapp)
+  while (identical(s$tillstand, "pagar") && Sys.time() < slut) {
+    Sys.sleep(0.1)
+    s <- jobb_lage(id, mapp)
+  }
+  if (identical(s$tillstand, "pagar")) {
+    pid <- .las_pid(dir)
+    if (!is.na(pid)) .doda(pid)
+    .skriv_status(dir, s$typ, "avbrutet", NULL, "Avbrutet")
+    s <- jobb_lage(id, mapp)
+  }
+  s
+}
