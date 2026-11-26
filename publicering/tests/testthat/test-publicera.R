@@ -336,3 +336,22 @@ test_that(".skriv_json lämnar ingen .tmp-fil efter sig när den inte kan skriva
   expect_error(.skriv_json(list(a = 1), mal), "Kunde inte skriva")
   expect_false(file.exists(paste0(mal, ".tmp")))
 })
+
+test_that("publicera_alla hoppar över utkast", {
+  m <- publiceringsmiljo()
+  k <- las_katalog(m$katalog)
+  u <- testrad(id = "u-1", visas = NA); u$utkast <- TRUE
+  skriv_katalog(rbind(k[, c(KATALOG_KOLUMNER, "utkast")], u), m$katalog)
+  res <- suppressMessages(publicera_alla(m$katalog, m$rot, m$mal, idag = IDAG))
+  expect_equal(res$status[res$id == "u-1"], "utkast")
+  json <- jsonlite::read_json(file.path(m$mal$mapp, "katalog", "katalog.json"))
+  expect_false("u-1" %in% vapply(json$kartor, function(x) x$id, ""))
+})
+
+test_that("publicera stoppar för ett utkast", {
+  m <- publiceringsmiljo()
+  k <- las_katalog(m$katalog)
+  u <- testrad(id = "u-1", visas = NA); u$utkast <- TRUE
+  skriv_katalog(rbind(k[, c(KATALOG_KOLUMNER, "utkast")], u), m$katalog)
+  expect_error(pub(m, "u-1"), "är ett utkast")
+})

@@ -58,3 +58,9 @@ test_that("källfiler med NFD-namn på disken hittas", {
   file.copy(testraster(c(5, 10)), file.path(rot, stringi::stri_trans_nfd("NMK Trål"), stringi::stri_trans_nfd("Gädda_uppväxt.tif")))
   expect_identical(validera_rad(testrad(fil_klassad = "NMK Trål/Gädda_uppväxt.tif"), rot), character(0))
 })
+
+test_that("validera_rad rapporterar ett utkasts fel", {
+  rad <- testrad(visas = NA, citering = NA_character_)
+  rad$utkast <- TRUE
+  expect_match(validera_rad(rad, tempdir()), "citering saknas", all = FALSE)
+})

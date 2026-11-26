@@ -64,6 +64,8 @@ mal_lokal <- function(mapp) list(typ = "lokal", mapp = mapp)
   list(fil = paste(rel, kopia, sep = "/"), sha256 = vy$sha256, bytes = vy$bytes)
 }
 
+.ar_utkast <- function(rad) "utkast" %in% names(rad) && isTRUE(rad$utkast[[1]])
+
 .enhet <- function(rad) if (is.na(rad$enhet)) "sannolikhet" else rad$enhet
 
 .karta_post <- function(rad, kartmapp, versioner, aktuell, visas) {
@@ -125,6 +127,9 @@ mal_lokal <- function(mapp) list(typ = "lokal", mapp = mapp)
     list(kartor = kartor, status = status, version = version, andrad = andrad)
   }
   gammal <- if (!is.na(id) && id %in% names(kartor)) kartor[[id]] else NULL
+
+  # Ett utkast publiceras aldrig och rör inte det som redan är publicerat.
+  if (.ar_utkast(rad)) return(svar("utkast", NA_integer_))
 
   # En trasig cell (t.ex. tom visas) stoppar raden: kartan ska varken döljas eller visas av misstag.
   cellfel <- if ("cellfel" %in% names(rad)) rad$cellfel[[1]] else NA_character_
@@ -208,6 +213,10 @@ publicera <- function(id, katalog = "katalog/katalog.xlsx", filrot = ".", mal, i
   df <- las_katalog(katalog)
   exportera_csv(katalog)
   rad <- .hitta_rad(df, id, katalog)
+  if (.ar_utkast(rad)) {
+    stop(sprintf("%s är ett utkast. Ändra visas till ja eller nej i katalogen för att publicera.", id),
+         call. = FALSE)
+  }
   res <- .publicera_rad(rad, .las_kartor(mal), filrot, mal, idag)
   if (res$andrad || !file.exists(.json_sokvag(mal))) .skriv_katalog_json(res$kartor, mal)
   invisible(list(id = id, version = res$version, status = res$status))
