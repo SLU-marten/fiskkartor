@@ -69,32 +69,40 @@ hamta_main <- function(repo) {
   sprintf("Kunde inte hämta main:\n%s", text)
 }
 
+# Svenska texter för det som hindrar en skickning till main, i den ordning de kontrolleras. Tomt när
+# ingenting hindrar. Används av skicka_main() (som stoppar på den första) och vad_skickas().
+.hinder_lage <- function(lage) {
+  hinder <- character(0)
+  if (!identical(lage$gren, "main")) {
+    hinder <- c(hinder, sprintf("Repot står på grenen %s, inte på main. Byt till main och försök igen.",
+                                if (is.na(lage$gren)) "okänd" else lage$gren))
+  }
+  if (length(lage$andrade)) {
+    hinder <- c(hinder, sprintf("Andra filer är ändrade: %s. Verktyget skickar bara katalogen och silhuetterna. Spara eller släng de andra ändringarna först.",
+                                paste(lage$andrade, collapse = ", ")))
+  }
+  if (isTRUE(lage$efter > 0)) {
+    hinder <- c(hinder, "Någon annan har skickat till main. Starta om verktyget så hämtas ändringarna, och försök sedan igen.")
+  }
+  if (is.na(lage$efter) || !isTRUE(lage$kan_pusha)) {
+    if (identical(lage$kan_pusha, FALSE)) {
+      hinder <- c(hinder, "Du har inte skrivrättigheter till fiskkartor på GitHub. Be Mårten lägga till dig som medarbetare. Inget skickades.")
+    } else {
+      mer <- attr(lage$kan_pusha, "meddelande")
+      hinder <- c(hinder, paste(c("Kunde inte nå GitHub, så inget skickades. Kontrollera nätverket och försök igen.",
+                                  if (!is.null(mer) && nzchar(mer)) mer), collapse = "\n"))
+    }
+  }
+  hinder
+}
+
 #' Committar och pushar ändrade katalog- och silhuettfiler på main. Stoppar om repot står på en
 #' annan gren, om andra filer är ändrade eller om någon annan har skickat till main. Ger
 #' list(skickat, sha); `skickat = FALSE` när ingenting var ändrat.
 skicka_main <- function(repo, meddelande) {
   lage <- git_lage(repo)
-  if (!identical(lage$gren, "main")) {
-    stop(sprintf("Repot står på grenen %s, inte på main. Byt till main och försök igen.",
-                 if (is.na(lage$gren)) "okänd" else lage$gren), call. = FALSE)
-  }
-  if (length(lage$andrade)) {
-    stop(sprintf("Andra filer är ändrade: %s. Verktyget skickar bara katalogen och silhuetterna. Spara eller släng de andra ändringarna först.",
-                 paste(lage$andrade, collapse = ", ")), call. = FALSE)
-  }
-  if (isTRUE(lage$efter > 0)) {
-    stop("Någon annan har skickat till main. Starta om verktyget så hämtas ändringarna, och försök sedan igen.",
-         call. = FALSE)
-  }
-  if (is.na(lage$efter) || !isTRUE(lage$kan_pusha)) {
-    if (identical(lage$kan_pusha, FALSE)) {
-      stop("Du har inte skrivrättigheter till fiskkartor på GitHub. Be Mårten lägga till dig som medarbetare. Inget skickades.",
-           call. = FALSE)
-    }
-    mer <- attr(lage$kan_pusha, "meddelande")
-    stop(paste(c("Kunde inte nå GitHub, så inget skickades. Kontrollera nätverket och försök igen.",
-                 if (!is.null(mer) && nzchar(mer)) mer), collapse = "\n"), call. = FALSE)
-  }
+  hinder <- .hinder_lage(lage)
+  if (length(hinder)) stop(hinder[1], call. = FALSE)
   andrade <- intersect(.andrade_filer(repo), c(KATALOG_FILER, SILHUETT_FILER))
   if (!length(andrade) && !isTRUE(lage$fore > 0)) {
     return(list(skickat = FALSE, sha = .git(c("rev-parse", "HEAD"), repo)[1]))

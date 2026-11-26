@@ -1,0 +1,168 @@
+# Alla Git-tester använder lokala bara repon. .starta_pages anropar gh och mockas alltid.
+
+raknare_pages <- function(env = parent.frame()) {
+  n <- new.env()
+  n$antal <- 0L
+  testthat::local_mocked_bindings(.starta_pages = function(remote) {
+    n$antal <- n$antal + 1L
+    invisible(TRUE)
+  }, .env = env)
+  n
+}
+
+test_that("skicka_allt skickar data före main och startar inget eget bygge när main skickas", {
+  m <- skickamiljo()
+  pages <- raknare_pages()
+  lagg_karta(m$a, "ny-1")
+  steg <- character(0)
+  res <- skicka_allt(m$a, framsteg = function(andel, text) steg <<- c(steg, text))
+  expect_identical(pages$antal, 0L)
+  expect_true(length(steg) > 0)
+  expect_match(git("-C", m$bar, "show", "data:katalog/katalog.json"), "ny-1", fixed = TRUE, all = FALSE)
+  expect_true("kartor/p/ny-1/v1/visning.tif" %in% git("-C", m$bar, "ls-tree", "-r", "--name-only", "data"))
+  expect_true(res$main$skickat)
+  expect_identical(git("-C", m$bar, "rev-parse", "main"), res$main$sha)
+  expect_match(git("-C", m$bar, "show", "main:katalog/katalog.csv"), "ny-1", fixed = TRUE, all = FALSE)
+  expect_identical(git("-C", m$bar, "rev-parse", "data"), as.character(res$data))
+})
+
+test_that("skicka_allt startar ett bygge när main inte har något nytt", {
+  m <- skickamiljo()
+  pages <- raknare_pages()
+  lagg_karta(m$a, "ny-1", katalog = FALSE)
+  res <- skicka_allt(m$a)
+  expect_identical(pages$antal, 1L)
+  expect_false(res$main$skickat)
+  expect_match(git("-C", m$bar, "show", "data:katalog/katalog.json"), "ny-1", fixed = TRUE, all = FALSE)
+})
+
+test_that("skicka_allt skickar ingenting när någon annan har skickat", {
+  m <- skickamiljo()
+  pages <- raknare_pages()
+  lagg_karta(m$b, "fran-b")
+  skicka_allt(m$b)
+  data_efter_b <- git("-C", m$bar, "rev-parse", "data")
+  main_efter_b <- git("-C", m$bar, "rev-parse", "main")
+  lagg_karta(m$a, "fran-a")
+  expect_error(skicka_allt(m$a), "Någon annan har skickat till grenen data", fixed = TRUE)
+  expect_identical(git("-C", m$bar, "rev-parse", "data"), data_efter_b)
+  expect_identical(git("-C", m$bar, "rev-parse", "main"), main_efter_b)
+  expect_match(git("-C", m$bar, "show", "data:katalog/katalog.json"), "fran-b", fixed = TRUE, all = FALSE)
+  expect_false(any(grepl("fran-a", git("-C", m$bar, "show", "data:katalog/katalog.json"))))
+})
+
+test_that("ett misslyckat main går att försöka igen", {
+  m <- skickamiljo()
+  pages <- raknare_pages()
+  lagg_karta(m$a, "ny-1")
+  verklig <- skicka_main
+  anrop <- 0L
+  local_mocked_bindings(skicka_main = function(repo, meddelande) {
+    anrop <<- anrop + 1L
+    if (anrop == 1L) stop("Kunde inte skicka till main.", call. = FALSE)
+    verklig(repo, meddelande)
+  })
+  expect_error(skicka_allt(m$a), "Dataträdet är skickat men inte katalogen. Webbplatsen har inte ändrats. Försök igen.",
+               fixed = TRUE)
+  sha <- git("-C", m$bar, "rev-parse", "data")
+  expect_identical(pages$antal, 0L)
+  res <- skicka_allt(m$a)
+  expect_true(res$main$skickat)
+  expect_identical(git("-C", m$bar, "rev-parse", "data"), sha)
+  expect_identical(git("-C", m$bar, "rev-list", "--count", "data"), "1")
+})
+
+test_that("nya kartor skickas även när grunden är lika med grenen", {
+  m <- skickamiljo()
+  pages <- raknare_pages()
+  lagg_karta(m$a, "ny-1", katalog = FALSE)
+  expect_identical(.las_grund(m$a$data), git("-C", m$bar, "rev-parse", "data"))
+  expect_identical(vad_skickas(m$a)$kartor, list(list(id = "ny-1", titel = "Karta ny-1")))
+  skicka_allt(m$a)
+  expect_true("kartor/p/ny-1/v1/visning.tif" %in% git("-C", m$bar, "ls-tree", "-r", "--name-only", "data"))
+  expect_length(vad_skickas(m$a)$kartor, 0)
+})
+
+test_that("vad_skickas listar kartor, katalog och silhuetter utan att ändra något", {
+  m <- skickamiljo()
+  expect_identical(vad_skickas(m$a), list(kartor = list(), katalog = FALSE, silhuetter = character(0),
+                                          hinder = character(0)))
+  lagg_karta(m$a, "ny-1")
+  skriv_fil(m$a$repo, "webb/src/assets/arter/silhuetter.json", "{\"Torsk\":{\"w\":1},\"Gädda\":{\"w\":2}}")
+  fore_data <- .filer_i(m$a$data)
+  fore_status <- git("-C", m$a$repo, "status", "--porcelain")
+  v <- vad_skickas(m$a)
+  expect_identical(vapply(v$kartor, function(k) k$id, ""), "ny-1")
+  expect_identical(v$kartor[[1]]$titel, "Karta ny-1")
+  expect_true(v$katalog)
+  expect_identical(v$silhuetter, "Gädda")
+  expect_identical(v$hinder, character(0))
+  expect_identical(.filer_i(m$a$data), fore_data)
+  expect_identical(git("-C", m$a$repo, "status", "--porcelain"), fore_status)
+  expect_identical(git("-C", m$bar, "rev-list", "--count", "data"), "1")
+})
+
+test_that("vad_skickas ger hinder för en flyttad datagren, en annan gren och andra ändrade filer", {
+  m <- skickamiljo()
+  lagg_karta(m$b, "fran-b")
+  suppressMessages(skicka_data(m$b$data, m$bar, starta_pages = FALSE))
+  expect_match(vad_skickas(m$a)$hinder, "Någon annan har skickat till grenen data", fixed = TRUE, all = FALSE)
+  git("-C", m$a$repo, "checkout", "--quiet", "-b", "annan")
+  skriv_fil(m$a$repo, "README.md", "ändrad")
+  h <- vad_skickas(m$a)$hinder
+  expect_match(h, "grenen annan, inte på main", fixed = TRUE, all = FALSE)
+  expect_match(h, "Andra filer är ändrade: README.md", fixed = TRUE, all = FALSE)
+})
+
+test_that("skicka_allt stoppar på hinder i main innan data skickas", {
+  m <- skickamiljo()
+  pages <- raknare_pages()
+  lagg_karta(m$a, "ny-1")
+  skriv_fil(m$a$repo, "README.md", "ändrad")
+  expect_error(skicka_allt(m$a), "Andra filer är ändrade", fixed = TRUE)
+  expect_identical(git("-C", m$bar, "rev-list", "--count", "data"), "1")
+  expect_false(any(grepl("ny-1", git("-C", m$bar, "show", "data:katalog/katalog.json"))))
+})
+
+test_that("borja_om sparar de egna raderna och hämtar på nytt", {
+  m <- skickamiljo()
+  # B skickar först; A har en egen ny rad och en ändrad rad.
+  lagg_karta(m$b, "fran-b")
+  skicka_allt(m$b)
+  x <- file.path(m$a$repo, "katalog", "katalog.xlsx")
+  lagg_karta(m$a, "egen-1", "Mitt utkast", katalog = FALSE)
+  egen <- testrad(id = "egen-1", titel = "Mitt utkast", visas = NA)
+  egen$utkast <- TRUE
+  df <- rbind(las_katalog(x)[, c(KATALOG_KOLUMNER, "utkast")], egen)
+  df$titel[df$id == "a-1"] <- "Ändrad titel"
+  skriv_katalog(df[, c(KATALOG_KOLUMNER, "utkast")], x)
+  data_fore <- m$a$data
+  fil <- borja_om(m$a)
+  expect_true(file.exists(fil))
+  expect_match(basename(fil), "^mina-andringar-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{4}.*\\.xlsx$")
+  expect_identical(dirname(fil), file.path(dirname(m$a$data), "mina-andringar"))
+  sparat <- las_katalog(fil)
+  expect_setequal(sparat$id, c("a-1", "egen-1"))
+  expect_identical(sparat$titel[sparat$id == "a-1"], "Ändrad titel")
+  expect_true(sparat$utkast[sparat$id == "egen-1"])
+  expect_identical(readxl::read_excel(fil, col_types = "text")$visas[sparat$id == "egen-1"], "utkast")
+  # Katalogen är nu B:s version och repot är rent.
+  expect_identical(git("-C", m$a$repo, "status", "--porcelain"), character(0))
+  expect_identical(git("-C", m$a$repo, "rev-parse", "HEAD"), git("-C", m$bar, "rev-parse", "main"))
+  expect_setequal(las_katalog(x)$id, c("a-1", "fran-b"))
+  # Den gamla datamappen finns kvar under nytt namn; en ny är hämtad från grenen.
+  gamla <- Sys.glob(paste0(data_fore, "-gammal-*"))
+  expect_length(gamla, 1)
+  expect_true(file.exists(file.path(gamla, "kartor", "p", "egen-1", "v1", "visning.tif")))
+  expect_true(file.exists(file.path(m$a$data, "kartor", "p", "fran-b", "v1", "visning.tif")))
+  expect_false(file.exists(file.path(m$a$data, "kartor", "p", "egen-1", "v1", "visning.tif")))
+  expect_identical(.las_grund(m$a$data), git("-C", m$bar, "rev-parse", "data"))
+})
+
+test_that("borja_om stoppar på en annan gren utan att röra något", {
+  m <- skickamiljo()
+  git("-C", m$a$repo, "checkout", "--quiet", "-b", "annan")
+  expect_error(borja_om(m$a), "inte på main", fixed = TRUE)
+  expect_true(dir.exists(m$a$data))
+  expect_length(Sys.glob(paste0(m$a$data, "-gammal-*")), 0)
+})
