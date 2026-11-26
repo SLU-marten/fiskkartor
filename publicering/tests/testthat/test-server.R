@@ -319,14 +319,14 @@ test_that("en riktig server svarar", {
   withr::defer(httpuv::stopServer(server))
 
   kor_curl <- function(url, ..., kaka = TRUE) {
-    ut <- tempfile("ut"); klar <- tempfile("klar"); hdr <- tempfile("hdr")
-    args <- c("-s", "-D", hdr, "-o", ut, if (kaka) c("-H", paste0("Cookie: ", kaka_ok)), ...,
-              paste0("http://127.0.0.1:", port, url))
-    kommando <- paste(c("curl", shQuote(args), "; touch", shQuote(klar)), collapse = " ")
-    system2("sh", c("-c", shQuote(kommando)), wait = FALSE)
+    ut <- tempfile("ut"); status <- tempfile("status"); hdr <- tempfile("hdr")
+    args <- c("-s", "-D", hdr, "-o", ut, "-w", "%{http_code}",
+              if (kaka) c("-H", paste0("Cookie: ", kaka_ok)), ..., paste0("http://127.0.0.1:", port, url))
+    system2("curl", shQuote(args), stdout = status, stderr = FALSE, wait = FALSE)
     start <- Sys.time()
-    while (!file.exists(klar) && as.numeric(Sys.time() - start, units = "secs") < 5) httpuv::service(20)
-    expect_true(file.exists(klar))
+    klar <- function() file.exists(status) && file.size(status) > 0
+    while (!klar() && as.numeric(Sys.time() - start, units = "secs") < 5) httpuv::service(20)
+    expect_true(klar())
     list(huvud = readLines(hdr, warn = FALSE), kropp = readBin(ut, "raw", 1e6))
   }
 
@@ -342,4 +342,106 @@ test_that("en riktig server svarar", {
   r <- kor_curl("/assets/G%C3%A4dda%20%C3%B6.css")
   expect_match(r$huvud[1], " 200 ")
   expect_equal(rawToChar(r$kropp), "a{}\n")
+})
+
+test_that(".inom_filrot vägrar en tom eller saknad filrot", {
+  for (rot in list("", NA_character_, NULL, character(0), file.path(tempdir(), "finns_inte_alls"))) {
+    e <- tryCatch(.inom_filrot(rot, "etc/passwd"), fiskkartor_http = function(e) e)
+    expect_s3_class(e, "fiskkartor_http")
+    expect_equal(e$status, 400L)
+  }
+  # en fil är inte en mapp
+  f <- withr::local_tempfile()
+  writeLines("x", f)
+  expect_equal(tryCatch(.inom_filrot(f, "a"), fiskkartor_http = function(e) e$status), 400L)
+})
+
+test_that("gränssnittet serveras inte från en tom eller saknad webbmapp", {
+  t <- testlage()
+  for (w in c("", file.path(t$rot, "saknas"))) {
+    t$lage$webbmapp <- w
+    app <- skapa_app(t$lage)
+    for (p in c("/etc/hostname", "/", "/kartor")) {
+      s <- app$call(gor_req(p, kaka = kaka_ok))
+      expect_true(s$status >= 400L)
+      expect_false(grepl("localhost", rawToChar(s$body)))
+    }
+  }
+  e <- tryCatch(.kontrollera_webbmapp(""), error = function(e) e)
+  expect_s3_class(e, "error")
+  expect_match(conditionMessage(e), "redigera")
+  expect_equal(.kontrollera_webbmapp(t$webbmapp), t$webbmapp)
+})
+
+test_that("nyckeln hämtas från operativsystemets slump, aldrig från /dev/urandom på Windows", {
+  # Windows: bara PowerShell-grenen används, urandom-grenen får inte anropas
+  testthat::local_mocked_bindings(
+    .ar_windows = function() TRUE,
+    .slump_unix = function() stop("får inte anropas på Windows"),
+    .slump_windows = function() strrep("ab", 16))
+  expect_equal(.ny_nyckel(), strrep("ab", 16))
+  testthat::local_mocked_bindings(
+    .ar_windows = function() FALSE,
+    .slump_unix = function() strrep("cd", 16),
+    .slump_windows = function() stop("får inte anropas på unix"))
+  expect_equal(.ny_nyckel(), strrep("cd", 16))
+})
+
+test_that("nyckeln faller tillbaka på slumptalen, utan att röra fröet, när OS-slump saknas", {
+  testthat::local_mocked_bindings(
+    .ar_windows = function() TRUE,
+    .slump_windows = function() NULL)
+  set.seed(7)
+  fore <- .Random.seed
+  n <- .ny_nyckel()
+  expect_match(n, "^[0-9a-f]{32}$")
+  expect_identical(.Random.seed, fore)
+  testthat::local_mocked_bindings(.ar_windows = function() FALSE, .slump_unix = function() NULL)
+  expect_match(.ny_nyckel(), "^[0-9a-f]{32}$")
+})
+
+test_that("utdata från OS-slumpen valideras", {
+  expect_equal(.giltig_hex(strrep("AB", 16)), strrep("ab", 16))
+  expect_equal(.giltig_hex(c(" ", paste0(strrep("0f", 20), "\r"))), strrep("0f", 16))
+  expect_null(.giltig_hex(strrep("ab", 15)))
+  expect_null(.giltig_hex("Cannot find powershell"))
+  expect_null(.giltig_hex(character(0)))
+  expect_null(.giltig_hex(NULL))
+  expect_null(.giltig_hex(paste0(strrep("ab", 15), "zz")))
+})
+
+test_that("blandade Unicode-former mellan mapp och fil hittas, och stannar inom roten", {
+  nfc <- function(x) stringi::stri_trans_nfc(x)
+  nfd <- function(x) stringi::stri_trans_nfd(x)
+  for (par in list(list(nfd, nfc), list(nfc, nfd))) {
+    t <- testlage()
+    mapp <- par[[1]]("Sjö ö")
+    fil <- par[[2]]("Gädda å.css")
+    dir.create(file.path(t$webbmapp, mapp))
+    writeLines("a{}", file.path(t$webbmapp, mapp, fil))
+    app <- skapa_app(t$lage)
+    s <- app$call(gor_req(paste0("/", utils::URLencode(nfc("Sjö ö"), reserved = TRUE), "/",
+                                 utils::URLencode(nfc("Gädda å.css"), reserved = TRUE)), kaka = kaka_ok))
+    expect_equal(s$status, 200L)
+    expect_equal(header(s, "Content-Type"), "text/css; charset=utf-8")
+  }
+  # samma i cachen
+  t <- testlage()
+  hash <- "0123456789abcdef"
+  mapp <- file.path(t$cachemapp, "forhandsvisning", hash)
+  dir.create(mapp, recursive = TRUE)
+  writeBin(as.raw(1:5), file.path(mapp, "visning.tif"))
+  expect_equal(skapa_app(t$lage)$call(gor_req(paste0("/forhandsvisning/", hash, "/visning.tif"),
+                                              kaka = kaka_ok))$status, 200L)
+})
+
+test_that("en symlänk i webbmappen ut ur roten serveras inte", {
+  skip_on_os("windows")
+  t <- testlage()
+  ute <- file.path(t$rot, "ute")
+  dir.create(ute)
+  writeLines("hemligt", file.path(ute, "h.js"))
+  skip_if(!file.symlink(ute, file.path(t$webbmapp, "lank")), "symlänkar går inte att skapa")
+  s <- skapa_app(t$lage)$call(gor_req("/lank/h.js", kaka = kaka_ok))
+  expect_equal(s$status, 400L)
 })

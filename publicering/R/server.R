@@ -53,6 +53,10 @@
 .inom_filrot <- function(filrot, rel) {
   avvisa <- function() .http_fel(400, "Sökvägen ligger utanför filmappen (filrot).")
   if (!is.character(rel) || length(rel) != 1 || is.na(rel) || !nzchar(rel)) avvisa()
+  if (!is.character(filrot) || length(filrot) != 1 || is.na(filrot) || !nzchar(filrot) ||
+      !dir.exists(filrot)) {
+    .http_fel(400, "Filmappen (filrot) är tom eller finns inte.")
+  }
   rel <- enc2utf8(rel)
   if (grepl("^([/\\\\]|[A-Za-z]:)", rel)) avvisa()
   delar <- strsplit(gsub("\\\\", "/", rel), "/", fixed = TRUE)[[1]]
@@ -63,15 +67,24 @@
   full
 }
 
-#' Hittar filen även när namnet på disken har en annan Unicode-normalisering (NFD på delade
-#' Mac-diskar) än den avkodade sökvägen. NA om ingen variant finns.
-.hitta_normaliserad_fil <- function(sokvag) {
-  sokvag <- enc2utf8(sokvag)
-  kandidater <- c(sokvag, stringi::stri_trans_nfc(sokvag), stringi::stri_trans_nfd(sokvag),
-                  file.path(dirname(sokvag), stringi::stri_trans_nfc(basename(sokvag))),
-                  file.path(dirname(sokvag), stringi::stri_trans_nfd(basename(sokvag))))
-  for (k in unique(kandidater)) if (file.exists(k) && !dir.exists(k)) return(k)
-  NA_character_
+#' Sökvägen till `rel` under `filrot` när filen finns, även om namnen på disken har en annan
+#' Unicode-normalisering (NFD på delade Mac-diskar). Ger bara en sökväg inom `filrot` (annars 400),
+#' och NA om filen inte finns.
+.rotad_fil <- function(filrot, rel) {
+  full <- .inom_filrot(filrot, rel)
+  rot <- normalizePath(filrot, winslash = "/", mustWork = FALSE)
+  funnen <- .hitta_fil(rot, gsub("\\\\", "/", enc2utf8(rel)))
+  if (!file.exists(funnen) || dir.exists(funnen)) return(NA_character_)
+  funnen <- normalizePath(funnen, winslash = "/", mustWork = FALSE)
+  if (!.ar_inom(rot, funnen)) .http_fel(400, "Sökvägen ligger utanför filmappen (filrot).")
+  funnen
+}
+
+# Samma för en enskild fil utan rot: provar andra Unicode-former av filnamnet.
+.hitta_namn <- function(sokvag) {
+  if (file.exists(sokvag) && !dir.exists(sokvag)) return(sokvag)
+  f <- .hitta_fil(dirname(sokvag), basename(sokvag))
+  if (file.exists(f) && !dir.exists(f)) f else NA_character_
 }
 
 # ---- Filer med Range ----------------------------------------------------------------------------
@@ -97,7 +110,7 @@
 #' Serverar en fil. Utan `range` svarar den 200 med hela filen; med `range` 206 med exakt de
 #' byten (lästa med seek och readBin) eller 416 om området är trasigt eller utanför filen.
 serva_fil <- function(sokvag, range = NULL, typ = NULL) {
-  fil <- .hitta_normaliserad_fil(sokvag)
+  fil <- .hitta_namn(enc2utf8(sokvag))
   if (is.na(fil)) return(.fel_svar(404L, "Hittar inte filen."))
   total <- file.size(fil)
   if (is.null(typ)) typ <- .typ_for(fil)
@@ -120,13 +133,45 @@ serva_fil <- function(sokvag, range = NULL, typ = NULL) {
 
 # ---- Läge och nyckel ----------------------------------------------------------------------------
 
-#' 32 slumpmässiga hexadecimala tecken, utan att ändra användarens slumptalsfrö.
-.ny_nyckel <- function() {
-  if (file.exists("/dev/urandom")) {
+.ar_windows <- function() .Platform$OS.type == "windows"
+
+#' De 32 första hexadecimala tecknen i utdata, eller NULL om utdata inte duger.
+.giltig_hex <- function(ut) {
+  if (!is.character(ut)) return(NULL)
+  ut <- trimws(ut)
+  ut <- ut[nzchar(ut)]
+  if (length(ut) == 0) return(NULL)
+  if (!grepl("^[0-9a-fA-F]{32,}$", ut[1])) return(NULL)
+  tolower(substr(ut[1], 1, 32))
+}
+
+.slump_unix <- function() {
+  if (!file.exists("/dev/urandom")) return(NULL)
+  tryCatch({
     con <- file("/dev/urandom", "rb", raw = TRUE)
     on.exit(close(con))
-    return(paste(sprintf("%02x", as.integer(readBin(con, "raw", 16))), collapse = ""))
-  }
+    .giltig_hex(paste(sprintf("%02x", as.integer(readBin(con, "raw", 16))), collapse = ""))
+  }, error = function(e) NULL)
+}
+
+.slump_windows <- function() {
+  kommando <- paste0("$b = New-Object byte[] 16; ",
+                     "[System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); ",
+                     "($b | ForEach-Object { $_.ToString('x2') }) -join ''")
+  tryCatch(
+    .giltig_hex(suppressWarnings(system2("powershell",
+                                         c("-NoProfile", "-NonInteractive", "-Command",
+                                           shQuote(kommando, type = "cmd")),
+                                         stdout = TRUE, stderr = FALSE))),
+    error = function(e) NULL)
+}
+
+#' 32 slumpmässiga hexadecimala tecken från operativsystemets slump (/dev/urandom på unix,
+#' PowerShell på Windows), utan att ändra användarens slumptalsfrö. Först i sista hand används R:s
+#' egen slump.
+.ny_nyckel <- function() {
+  hex <- if (.ar_windows()) .slump_windows() else .slump_unix()
+  if (!is.null(hex)) return(hex)
   finns <- exists(".Random.seed", envir = globalenv(), inherits = FALSE)
   if (finns) fro <- get(".Random.seed", envir = globalenv())
   on.exit({
@@ -134,7 +179,7 @@ serva_fil <- function(sokvag, range = NULL, typ = NULL) {
     else if (exists(".Random.seed", envir = globalenv(), inherits = FALSE)) {
       rm(".Random.seed", envir = globalenv())
     }
-  }, add = TRUE)
+  })
   set.seed(NULL)
   paste(sample(c(0:9, letters[1:6]), 32, replace = TRUE), collapse = "")
 }
@@ -183,19 +228,22 @@ serva_fil <- function(sokvag, range = NULL, typ = NULL) {
 .ar_svar <- function(x) is.list(x) && all(c("status", "headers", "body") %in% names(x))
 
 .ui_fil <- function(lage, sokvag) {
-  rubriker <- list("Cache-Control" = "no-store")
-  rel <- sub("^/+", "", sokvag)
-  fil <- NA_character_
-  if (nzchar(rel)) {
-    kand <- .inom_filrot(lage$webbmapp, rel)
-    hittad <- .hitta_normaliserad_fil(kand)
-    if (!is.na(hittad)) fil <- hittad
+  web <- lage$webbmapp
+  if (!is.character(web) || length(web) != 1 || is.na(web) || !nzchar(web) || !dir.exists(web)) {
+    return(.fel_svar(500L, "Gränssnittets mapp saknas. Bygg om eller installera om paketet."))
   }
-  if (is.na(fil)) fil <- file.path(lage$webbmapp, "redigera.html")
+  rel <- sub("^/+", "", sokvag)
+  fil <- if (nzchar(rel)) .rotad_fil(web, rel) else NA_character_
+  if (is.na(fil)) fil <- .rotad_fil(web, "redigera.html")
+  if (is.na(fil)) return(.fel_svar(404L, "Gränssnittet saknas (redigera.html)."))
   svar <- serva_fil(fil)
-  if (svar$status == 404L) return(.fel_svar(404L, "Gränssnittet saknas (redigera.html)."))
-  svar$headers <- c(svar$headers, rubriker)
+  svar$headers <- c(svar$headers, list("Cache-Control" = "no-store"))
   svar
+}
+
+.serva_cachefil <- function(lage, rel, range) {
+  fil <- .rotad_fil(lage$cachemapp, rel)
+  if (is.na(fil)) .fel_svar(404L, "Hittar inte filen.") else serva_fil(fil, range)
 }
 
 # Förhandsvisningar och miniatyrer: bara 16 hexadecimala tecken och vitlistade filnamn.
@@ -203,11 +251,11 @@ serva_fil <- function(sokvag, range = NULL, typ = NULL) {
   vit <- "visning\\.tif|visning_3006\\.tif|radata\\.tif|radata_3006\\.tif"
   m <- regmatches(sokvag, regexec(paste0("^/forhandsvisning/([0-9a-f]{16})/(", vit, ")$"), sokvag))[[1]]
   if (length(m) == 3) {
-    return(serva_fil(file.path(lage$cachemapp, "forhandsvisning", m[2], m[3]), range))
+    return(.serva_cachefil(lage, file.path("forhandsvisning", m[2], m[3]), range))
   }
   m <- regmatches(sokvag, regexec("^/miniatyr/([0-9a-f]{16})\\.png$", sokvag))[[1]]
   if (length(m) == 2) {
-    return(serva_fil(file.path(lage$cachemapp, "miniatyrer", paste0(m[2], ".png")), range))
+    return(.serva_cachefil(lage, file.path("miniatyrer", paste0(m[2], ".png")), range))
   }
   .fel_svar(404L, "Hittar inte filen.")
 }
@@ -279,12 +327,22 @@ skapa_app <- function(lage) {
 
 #' Startar redigeringsverktyget: en lokal server på 127.0.0.1 och, om `oppna`, webbläsaren.
 #' Körs tills man trycker Esc eller Ctrl+C.
+.kontrollera_webbmapp <- function(webbmapp) {
+  if (!is.character(webbmapp) || length(webbmapp) != 1 || is.na(webbmapp) || !nzchar(webbmapp) ||
+      !dir.exists(webbmapp)) {
+    stop("Gränssnittets filer (inst/redigera) saknas i paketet. Installera om paketet efter att ",
+         "gränssnittet byggts, och starta sedan redigera() igen.", call. = FALSE)
+  }
+  webbmapp
+}
+
 redigera <- function(port = NULL, oppna = interactive(), installningsfil = .installningsfil(),
                      cachemapp = .cachemapp()) {
+  webbmapp <- .kontrollera_webbmapp(system.file("redigera", package = "fiskkartor"))
   if (is.null(port)) port <- httpuv::randomPort()
   lage <- .skapa_lage(port = port, nyckel = .ny_nyckel(), installningsfil = installningsfil,
                       cachemapp = cachemapp,
-                      webbmapp = system.file("redigera", package = "fiskkartor"))
+                      webbmapp = webbmapp)
   server <- httpuv::startServer("127.0.0.1", port, skapa_app(lage))
   on.exit(httpuv::stopServer(server), add = TRUE)
   adress <- sprintf("http://127.0.0.1:%d/?nyckel=%s", port, lage$nyckel)
