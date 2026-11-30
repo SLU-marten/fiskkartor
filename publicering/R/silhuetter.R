@@ -232,9 +232,12 @@ granska_silhuett <- function(fil) {
   ))
 }
 
-# Skriver en textfil som skriptet gör: UTF-8 byte för byte, via en temporär fil.
+# Skriver en textfil som skriptet gör: UTF-8 byte för byte med LF, via en temporär fil. writeLines() till
+# en fil ger CRLF på Windows, och då skilde sig filerna från repots (git rättar det vid commit, men
+# jämförelser byte för byte och testerna ser skillnaden).
 .skriv_text <- function(text, sokvag) {
-  .skriv_atomiskt(function(tmp) writeLines(text, tmp, useBytes = TRUE), sokvag)
+  bytes <- charToRaw(enc2utf8(paste0(paste(as.character(text), collapse = "\n"), "\n")))
+  .skriv_atomiskt(function(tmp) writeBin(bytes, tmp), sokvag)
 }
 
 # Nyckeln som en arts silhuett sparas under: den befintliga nyckel som .artnyckel() slår upp, annars
@@ -267,6 +270,6 @@ spara_silhuett <- function(fil, art, assets) {
   meny <- monster_meny(alla, MONSTERARTER)
   .skriv_text(sidhuvud, file.path(assets, "monster-sidhuvud.svg"))
   .skriv_text(meny, file.path(assets, "monster-meny.svg"))
-  .skriv_atomiskt(function(tmp) jsonlite::write_json(alla, tmp, auto_unbox = TRUE), json)
+  .skriv_text(jsonlite::toJSON(alla, auto_unbox = TRUE), json)
   s
 }

@@ -128,17 +128,23 @@ test_that("granska_silhuett varnar för flera delar och felar för en hel bild",
   expect_identical(hel$kontroll[[1]]$text, "Bakgrunden gick inte att skilja från fisken")
 })
 
+test_that(".skriv_text skriver UTF-8 med LF på alla plattformar", {
+  f <- withr::local_tempfile(fileext = ".svg")
+  .skriv_text(c("<svg>", "Gädda</svg>"), f)
+  expect_identical(readBin(f, "raw", 100), charToRaw(enc2utf8("<svg>\nGädda</svg>\n")))
+})
+
 test_that("skriptet och paketet ger samma mönster", {
   fil <- testthat::test_path("..", "..", "..", "webb", "src", "assets", "arter", "silhuetter.json")
   skip_if_not(file.exists(fil), "webbens tillgångar finns inte här")
   s <- jsonlite::read_json(fil)
   ut <- withr::local_tempfile(fileext = ".svg")
-  writeLines(monster_meny(s, MONSTERARTER), ut, useBytes = TRUE)
+  .skriv_text(monster_meny(s, MONSTERARTER), ut)
   expect_identical(digest::digest(file = ut, algo = "sha256"),
                    digest::digest(file = file.path(dirname(fil), "monster-meny.svg"), algo = "sha256"))
-  # Och att json skrivs tillbaka byte för byte med samma skrivare.
+  # Och att json skrivs tillbaka byte för byte med samma skrivare som spara_silhuett().
   tillbaka <- withr::local_tempfile(fileext = ".json")
-  jsonlite::write_json(s, tillbaka, auto_unbox = TRUE)
+  .skriv_text(jsonlite::toJSON(s, auto_unbox = TRUE), tillbaka)
   expect_identical(digest::digest(file = tillbaka, algo = "sha256"), digest::digest(file = fil, algo = "sha256"))
 })
 

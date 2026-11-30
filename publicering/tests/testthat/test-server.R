@@ -314,7 +314,7 @@ test_that("en riktig server svarar", {
   mapp <- file.path(t$cachemapp, "forhandsvisning", hash)
   dir.create(mapp, recursive = TRUE)
   writeBin(as.raw(sample(0:255, 5000, replace = TRUE)), file.path(mapp, "visning.tif"))
-  writeLines("a{}", file.path(t$webbmapp, "assets", "Gädda ö.css"))
+  writeBin(charToRaw("a{}\n"), file.path(t$webbmapp, "assets", "Gädda ö.css"))  # LF också på Windows
   server <- httpuv::startServer("127.0.0.1", port, skapa_app(t$lage))
   withr::defer(httpuv::stopServer(server))
 

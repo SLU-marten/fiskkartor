@@ -10,7 +10,8 @@ test_that("installningar sparas och läses", {
   i <- las_installningar(fil)
   expect_identical(i$repo, normalizePath(repo, winslash = "/"))
   expect_identical(i$filrot, normalizePath(rot, winslash = "/"))
-  expect_identical(i$data, file.path(d, "data"))
+  # Normaliserad som de andra (på Windows är tempmappen en kort sökväg, RUNNER~1, med bakstreck).
+  expect_identical(i$data, file.path(normalizePath(d, winslash = "/"), "data"))
   spara_installningar(repo, rot, fil = fil)
   expect_identical(las_installningar(fil)$data, "")
 })
