@@ -2,7 +2,9 @@
 // låtsassvar. publicering/inst/skript/testmiljo-redigera.R bygger en testmiljö i en tillfällig mapp (repo med
 // katalogen, filrot med testraster, dataträd och ett bart origin, se helper-redigera.R), installerar paketet i
 // mappen och startar redigera() med egna inställningar och egen cache. Testerna körs i ordning mot samma
-// server: en ny karta, Ändra fält i två kartor, en ny silhuett och till sist Skicka, som ska nå origin.
+// server: en ny karta, Ändra fält i två kartor, en ny silhuett, Skicka (som ska nå origin), en ny omgång med
+// en rad från Excel och till sist Börja om, när någon annan har hunnit skicka, med de nya kartorna inlästa
+// igen ur Excelfilen som Börja om sparade.
 // Dataträdet saknar grundfilerna (REDIGERA_UTAN_GRUND=1), som ett träd hämtat med en äldre version:
 // verktyget ger det en grund vid starten, så att den publicerade kartan står som Publicerad.
 //
@@ -10,7 +12,7 @@
 //   cd webb && REDIGERA_R=1 npx playwright test tests/redigera/hela.spec.ts
 import { expect, test, type Page } from '@playwright/test';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -291,4 +293,143 @@ test('skicka: origin får grenen data med kartan och main den nya raden i katalo
   for (const m of ['r-config', 'r-cache', 'r-data']) {
     expect(existsSync(join(mapp, m)) ? readdirSync(join(mapp, m)) : []).toEqual([]);
   }
+});
+
+// Ny omgång: två kopior av torskrastret i en mapp med å i namnet. Den ena raden får titel och livsmiljö ur en
+// Excelfil (gjord med R), och båda publiceras tillsammans.
+const OMGANG = 'Omgång 2025';
+const LEK = 'Torsk_lek_vastkusten_2025.tif';
+const VUXEN = 'Torsk_vuxen_vastkusten_2025.tif';
+const LEK_TITEL = 'Torsk lek västkusten (tabell)';
+
+/** Skriver en Excelfil med R (writexl) och ger sökvägen. */
+function excel(namn: string, rader: Record<string, string>[]): string {
+  const fil = join(mapp, namn);
+  const kolumner = Object.keys(rader[0]);
+  const df = kolumner.map((k) => `${k} = c(${rader.map((r) => JSON.stringify(r[k])).join(', ')})`).join(', ');
+  execFileSync('Rscript', ['-e', `writexl::write_xlsx(data.frame(${df}, check.names = FALSE), ${JSON.stringify(fil)})`], {
+    env: { ...process.env, LANG: 'C.UTF-8' },
+  });
+  return fil;
+}
+
+/** Väljer alla filer i en mapp i filbläddraren för flera filer. `fil` är en av filerna i mappen. */
+async function valjMapp(page: Page, namn: string, fil: string, antal: number) {
+  await page.getByRole('button', { name: 'Välj filer', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Välj de klassade filerna' });
+  await dialog.getByRole('button', { name: namn, exact: true }).click();
+  // Vänta på mappens lista: Markera alla gäller filerna som visas.
+  await expect(dialog.getByRole('checkbox', { name: new RegExp(`^${fil.replace(/\./g, '\\.')}`) })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Markera alla filer i mappen' }).click();
+  await dialog.getByRole('button', { name: `Välj ${antal} filer` }).click();
+  await expect(dialog).toHaveCount(0);
+}
+
+const fot = (page: Page) => page.getByRole('region', { name: 'Kontrollera och publicera' });
+
+async function fyllFranExcel(page: Page, fil: string) {
+  const val = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Fyll i från Excel' }).click();
+  await (await val).setFiles(fil);
+}
+
+test('ny omgång: två filer, en rad ur Excel, publiceras tillsammans', async ({ page }) => {
+  const filrot = join(mapp, 'filrot');
+  mkdirSync(join(filrot, OMGANG));
+  for (const f of [LEK, VUXEN]) copyFileSync(join(filrot, 'Torsk större än 20 cm_uppväxt.tif'), join(filrot, OMGANG, f));
+  const tabell = excel('omgang.xlsx', [{ fil_klassad: `${OMGANG}/${LEK}`, titel: LEK_TITEL, livsmiljo: 'Pelagisk' }]);
+
+  await oppna(page);
+  await page.getByRole('link', { name: 'Ny omgång', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Ny omgång' })).toBeVisible();
+  await valjMapp(page, OMGANG, LEK, 2);
+  await expect(page.getByRole('heading', { level: 1, name: 'Ny omgång: 2 filer' })).toBeVisible();
+  await page.getByLabel('Projekt', { exact: true }).selectOption(PROJEKT);
+  await page.getByLabel('Källa', { exact: true }).fill('Nationell marin kartering (Trål)');
+  await page.getByLabel('Citering').fill('Florin m fl 2025');
+  await page.getByRole('button', { name: 'Fortsätt' }).click();
+  await expect(page.locator('tbody tr')).toHaveCount(2);
+  // Förslagen ur filnamnen (art, livsstadium, år) och miniatyrerna från den riktiga servern.
+  await expect(page.getByLabel(`Art för ${LEK}`)).toHaveValue('Torsk');
+  await expect(page.getByLabel(`Livsstadium för ${VUXEN}`)).toHaveValue('Vuxen');
+  await expect(page.getByLabel(`År för ${LEK}`)).toHaveValue('2025');
+  await expect(page.locator('tbody tr').first().locator('img')).toBeVisible({ timeout: 60_000 });
+
+  await fyllFranExcel(page, tabell);
+  await expect(page.getByRole('status').filter({ hasText: 'Tabellen' })).toContainText('Tabellen fyllde i uppgifter för 1 karta.');
+  await expect(page.getByLabel(LEK, { exact: true })).toHaveValue(LEK_TITEL);
+
+  const publicera = fot(page).getByRole('button', { name: 'Publicera 2 kartor' });
+  await expect(publicera).toBeEnabled({ timeout: 60_000 });
+  expect(await granska(page)).toEqual([]);
+  await publicera.click();
+  const utfall = fot(page).getByRole('status').filter({ hasText: 'publicerade' });
+  await expect(utfall).toContainText('2 kartor är publicerade.', { timeout: 120_000 });
+
+  // Raderna står i katalogen (csv:n skrivs med Excelfilen) och kartorna i dataträdet.
+  const csv = readFileSync(join(mapp, 'repo', 'katalog', 'katalog.csv'), 'utf8');
+  const lek = csv.split('\n').find((l) => l.includes(LEK_TITEL));
+  expect(lek).toContain('Pelagisk');
+  expect(lek).toContain('Florin m fl 2025');
+  expect(lek).toContain(PROJEKT);
+  expect(csv.split('\n').filter((l) => l.includes(`${OMGANG}/`))).toHaveLength(2);
+  const data = JSON.parse(readFileSync(join(mapp, 'data', 'katalog', 'katalog.json'), 'utf8'));
+  expect(data.kartor.map((k: { titel: string }) => k.titel)).toContain(LEK_TITEL);
+  expect(data.kartor).toHaveLength(4);
+
+  await page.getByRole('navigation', { name: 'Redigering' }).getByRole('link', { name: 'Kartor' }).click();
+  await expect(raden(page, LEK_TITEL)).toContainText('Inte skickad');
+});
+
+test('börja om: de nya kartorna sparas i en Excelfil när någon annan har skickat, och läses in igen', async ({ page }) => {
+  // Någon annan skickar till main från en egen klon (med testmiljöns tomma git-inställningar).
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: join(mapp, 'gitconfig'), GIT_CONFIG_NOSYSTEM: '1' };
+  const annan = join(mapp, 'annan');
+  execFileSync('git', ['clone', '--quiet', join(mapp, 'origin.git'), annan], { env });
+  writeFileSync(join(annan, 'README.md'), 'fiskkartor\nändrad av någon annan\n');
+  execFileSync('git', ['-C', annan, '-c', 'user.name=Annan', '-c', 'user.email=annan@example.org', 'commit', '--quiet', '-am', 'annan'], { env });
+  execFileSync('git', ['-C', annan, 'push', '--quiet', 'origin', 'HEAD:main'], { env });
+
+  await oppna(page);
+  await page.getByRole('button', { name: 'Skicka till webbplatsen' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Skicka till webbplatsen' });
+  await expect(dialog).toContainText('Någon annan har skickat till main. Börja om från deras version.');
+  await expect(dialog.getByRole('button', { name: 'Skicka', exact: true })).toBeDisabled();
+  expect(await granska(page)).toEqual([]);
+
+  await dialog.getByRole('button', { name: 'Börja om från deras version' }).click();
+  const sparat = dialog.getByRole('status').filter({ hasText: 'Dina egna ändringar är sparade' });
+  await expect(sparat).toBeVisible({ timeout: 90_000 });
+  const kopior = join(mapp, 'mina-andringar');
+  const xlsx = readdirSync(kopior).filter((f) => f.endsWith('.xlsx'));
+  expect(xlsx).toHaveLength(1);
+  await expect(sparat).toContainText(xlsx[0]);
+  expect(await granska(page)).toEqual([]);
+
+  // Deras version: README från main, katalogen och dataträdet utan omgångens kartor, det gamla trädet kvar.
+  expect(readFileSync(join(mapp, 'repo', 'README.md'), 'utf8')).toContain('ändrad av någon annan');
+  expect(readFileSync(join(mapp, 'repo', 'katalog', 'katalog.csv'), 'utf8')).not.toContain(LEK_TITEL);
+  expect(readdirSync(mapp).some((f) => f.startsWith('data-gammal-'))).toBe(true);
+  const titlar = () => JSON.parse(readFileSync(join(mapp, 'data', 'katalog', 'katalog.json'), 'utf8')).kartor.map((k: { titel: string }) => k.titel);
+  expect(titlar()).not.toContain(LEK_TITEL);
+  await dialog.getByRole('button', { name: 'Stäng' }).click();
+
+  // De nya kartorna läses in igen ur Excelfilen i Ny omgång och publiceras.
+  await page.getByRole('link', { name: 'Ny omgång', exact: true }).click();
+  await valjMapp(page, OMGANG, LEK, 2);
+  // Projekt, källa och citering kommer ur Excelfilen; de gemensamma uppgifterna lämnas tomma.
+  await expect(page.getByRole('heading', { level: 1, name: 'Ny omgång: 2 filer' })).toBeVisible();
+  await page.getByRole('button', { name: 'Fortsätt' }).click();
+  await expect(page.locator('tbody tr')).toHaveCount(2);
+  await fyllFranExcel(page, join(kopior, xlsx[0]));
+  await expect(page.getByRole('status').filter({ hasText: 'Tabellen' })).toContainText('Tabellen fyllde i uppgifter för 2 kartor.');
+  await expect(page.getByLabel(LEK, { exact: true })).toHaveValue(LEK_TITEL);
+  const publicera = fot(page).getByRole('button', { name: 'Publicera 2 kartor' });
+  await expect(publicera).toBeEnabled({ timeout: 60_000 });
+  await publicera.click();
+  await expect(fot(page).getByRole('status').filter({ hasText: 'publicerade' })).toContainText('2 kartor är publicerade.', { timeout: 120_000 });
+  const lek = readFileSync(join(mapp, 'repo', 'katalog', 'katalog.csv'), 'utf8').split('\n').find((l) => l.includes(LEK_TITEL));
+  expect(lek).toContain('Pelagisk');
+  expect(lek).toContain(PROJEKT);
+  expect(titlar()).toContain(LEK_TITEL);
 });
