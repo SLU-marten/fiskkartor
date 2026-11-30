@@ -1,0 +1,380 @@
+// Hjälpfunktionerna för en ny omgång: raderna byggs av lager (gemensamt, förslag, Excel, egna),
+// kontrollen per rad, id som krockar, Excelraderna, namnen i tabellen, utfallet och kön som begränsar
+// hur många anrop som körs samtidigt.
+import { describe, expect, it } from 'vitest';
+import type { Filfakta, Forslag, Rad } from '../../src/redigera/api';
+import { tomRad } from '../../src/redigera/kartrad';
+import {
+  GEMENSAMMA,
+  Ko,
+  artensUppgifter,
+  bedom,
+  bortvalda,
+  ejPublicerade,
+  gemensammaVarden,
+  obenamnda,
+  filnyckel,
+  franForslag,
+  fyllFranExcel,
+  gemensammaForslag,
+  idFel,
+  nyRad,
+  rakna,
+  sammanfatta,
+  sammanstall,
+  visningsnamn,
+  type Bedomning,
+} from '../../src/redigera/omgang';
+
+const rad = (delar: Partial<Rad>): Rad => ({ ...tomRad(), ...delar });
+const NFD = 'NMK Trål/Gädda uppväxt.tif';
+
+const FORSLAG: Forslag = {
+  fil: 'NMK Trål/Torsk_vuxen_vastkusten_2025.tif',
+  titel: 'Torsk vuxen västkusten',
+  id: 'torsk-vuxen-vastkusten-2025',
+  art: 'Torsk',
+  artKand: true,
+  livsstadium: 'Vuxen',
+  omrade: 'västkusten',
+  ar: 2025,
+  kontinuerlig: ['rst/NMK Trål/Torsk_vuxen_vastkusten_2025.tif', 'rst2/NMK Trål/Torsk_vuxen_vastkusten_2025.tif'],
+};
+
+describe('sammanstall', () => {
+  it('det inskrivna gemensamma går före förslagen ur filnamnet, Excel före båda och det man skrivit på raden före allt', () => {
+    const r = { ...nyRad(FORSLAG.fil), ...franForslag(FORSLAG) };
+    const gem = { projekt: 'NMK', citering: 'Florin m fl 2025', ar: '2024', sprak: 'sv' };
+    const a = sammanstall(gem, r);
+    expect(a.rad).toMatchObject({
+      fil_klassad: FORSLAG.fil,
+      projekt: 'NMK',
+      citering: 'Florin m fl 2025',
+      ar: '2024',
+      titel: 'Torsk vuxen västkusten',
+      art: 'Torsk',
+      livsstadium: 'Vuxen',
+      omrade: 'västkusten',
+      fil_kontinuerlig: FORSLAG.kontinuerlig[0],
+      id: 'torsk-vuxen-vastkusten-2024',
+      visas: null,
+    });
+    expect(a.kalla).toMatchObject({ projekt: 'gemensam', ar: 'gemensam', titel: 'forslag', id: 'forslag' });
+    expect(r.kandidater).toEqual(FORSLAG.kontinuerlig);
+
+    // Utan inskrivet år gäller året ur filnamnet.
+    const utan = sammanstall({ ...gem, ar: null }, r);
+    expect(utan.rad).toMatchObject({ ar: '2025', id: 'torsk-vuxen-vastkusten-2025' });
+    expect(utan.kalla.ar).toBe('forslag');
+
+    const b = sammanstall(gem, { ...r, excel: { titel: 'Torsk (tabell)', citering: 'Tabell 2025', ar: '2023' }, egna: { art: 'Kolja', livsstadium: null } });
+    expect(b.rad).toMatchObject({ titel: 'Torsk (tabell)', citering: 'Tabell 2025', ar: '2023', art: 'Kolja', livsstadium: null, id: 'torsk-tabell-2023' });
+    expect(b.kalla).toMatchObject({ titel: 'excel', citering: 'excel', ar: 'excel', art: 'egen', livsstadium: 'egen', id: 'forslag' });
+    const c = sammanstall(gem, { ...r, excel: { ar: '2023' }, egna: { ar: '2022' } });
+    expect(c.rad.ar).toBe('2022');
+    expect(c.kalla.ar).toBe('egen');
+  });
+
+  it('ett gemensamt fält som fortfarande är ett förslag från andra kartor ger vika för förslaget ur filnamnet', () => {
+    const r = { ...nyRad(FORSLAG.fil), ...franForslag(FORSLAG) };
+    const a = sammanstall({ ar: '2019', projekt: 'NMK' }, r, undefined, ['ar', 'projekt']);
+    expect(a.rad).toMatchObject({ ar: '2025', projekt: 'NMK' });
+    expect(a.kalla).toMatchObject({ ar: 'forslag', projekt: 'gemensam' });
+  });
+
+  it('id:t följer titel och år tills det skrivs, och utan titel finns inget id', () => {
+    const r = nyRad('a.tif');
+    expect(sammanstall({ ar: '2025' }, r).rad.id).toBeNull();
+    expect(sammanstall({ ar: '2025' }, { ...r, egna: { titel: 'Gädda > 1 år' } }).rad.id).toBe('gadda-over-1-ar-2025');
+    expect(sammanstall({ ar: '2025' }, { ...r, egna: { titel: 'Gädda', id: 'egen' } }).rad.id).toBe('egen');
+    expect(sammanstall({}, { ...r, excel: { id: 'fran-tabellen' } }).kalla.id).toBe('excel');
+    // En sparad rad behåller sitt id när titeln ändras.
+    const sparad = { ...r, egna: { titel: 'Ny titel' }, grund: rad({ id: 'gadda-2025', titel: 'Gädda' }) };
+    expect(sammanstall({ ar: '2025' }, sparad).rad.id).toBe('gadda-2025');
+  });
+
+  it('bara gemensamma fält tas från det gemensamma, och klasserna följer med sina ofärgade värden', () => {
+    expect(GEMENSAMMA).toContain('klasser');
+    expect(GEMENSAMMA).not.toContain('titel');
+    const gem = { titel: 'inte gemensam', klasser: '0=Ej viktigt;5=Viktigt', ofargade_klasser: '0' };
+    const a = sammanstall(gem, nyRad('a.tif'));
+    expect(a.rad.titel).toBeNull();
+    expect(a.rad.ofargade_klasser).toBe('0');
+    // En tabell med egna klasser men utan ofärgade värden tar inte det gemensamma ofärgade värdet.
+    const b = sammanstall(gem, { ...nyRad('a.tif'), excel: { klasser: '5=Viktigt;10=Mycket viktigt' } });
+    expect(b.rad.klasser).toBe('5=Viktigt;10=Mycket viktigt');
+    expect(b.rad.ofargade_klasser).toBeNull();
+  });
+
+  it('artens uppgifter från andra kartor över samma art', () => {
+    const andra = [rad({ art: 'Torsk', vetenskapligt_namn: 'Gadus morhua', rodlista: 'VU' }), rad({ art: 'Kolja', vetenskapligt_namn: 'Melanogrammus aeglefinus' })];
+    const arter = artensUppgifter(andra);
+    const a = sammanstall({}, { ...nyRad('a.tif'), egna: { art: 'kolja' } }, arter);
+    expect(a.rad.vetenskapligt_namn).toBe('Melanogrammus aeglefinus');
+    expect(a.kalla.vetenskapligt_namn).toBe('forslag');
+    const b = sammanstall({}, { ...nyRad('a.tif'), egna: { art: 'Torsk', rodlista: 'NT' } }, arter);
+    expect(b.rad).toMatchObject({ vetenskapligt_namn: 'Gadus morhua', rodlista: 'NT' });
+  });
+});
+
+describe('gemensammaForslag', () => {
+  it('från kartor i samma mapp, med klasserna och deras ofärgade värden', () => {
+    const andra = [
+      rad({ fil_klassad: 'NMK Trål/A.tif', projekt: 'NMK', kalla: 'Trål', klasser: '0=Ej;5=Viktigt', ofargade_klasser: '0', sprak: 'sv', licens: 'CC BY 4.0', titel: 'A' }),
+      rad({ fil_klassad: 'NMK Trål/B.tif', projekt: 'NMK', kalla: 'Trål', klasser: '0=Ej;5=Viktigt', ofargade_klasser: '0', sprak: 'sv', licens: 'CC BY 4.0', titel: 'B' }),
+      rad({ fil_klassad: 'Annat/C.tif', projekt: 'X', klasser: '1=En', sprak: 'en' }),
+    ];
+    expect(gemensammaForslag(andra, ['NMK Trål/Ny.tif'])).toEqual({
+      projekt: 'NMK',
+      kalla: 'Trål',
+      sprak: 'sv',
+      licens: 'CC BY 4.0',
+      klasser: '0=Ej;5=Viktigt',
+      ofargade_klasser: '0',
+    });
+    expect(gemensammaForslag(andra, [])).toEqual({});
+  });
+});
+
+const FAKTA: Filfakta = {
+  epsg: 3006, crs: 'SWEREF99 TM', upplosning: 25, bredd: 10, hojd: 10, varden: [5, 10], min: 5, max: 10, nodata: 255,
+  bytes: 1, webbBytes: 1, kontroll: [{ typ: 'ok', text: 'Koordinatsystemet är SWEREF99 TM' }],
+};
+
+describe('bedom', () => {
+  const klar = rad({ id: 'torsk', art: 'Torsk', klasser: '5=Viktigt;10=Mycket viktigt' });
+  it('klar när servern och filen inte har något att anmärka', () => {
+    const b = bedom({ rad: klar, server: { id: 'torsk', fel: [] }, fakta: { fakta: FAKTA, fel: null }, silhuett: true, idfel: null });
+    expect(b).toEqual({ typ: 'klar', fel: [], varningar: [] });
+  });
+  it('väntar tills både kontrollen och filen är lästa', () => {
+    expect(bedom({ rad: klar, server: null, fakta: { fakta: FAKTA, fel: null }, silhuett: true, idfel: null }).typ).toBe('vantar');
+    expect(bedom({ rad: klar, server: { id: 'torsk', fel: [] }, fakta: null, silhuett: true, idfel: null }).typ).toBe('vantar');
+  });
+  it('en art utan silhuett och filens varningar är varningar, inte fel', () => {
+    const fakta = { ...FAKTA, kontroll: [{ typ: 'varning' as const, text: 'Upplösningen är grov' }] };
+    const b = bedom({ rad: { ...klar, art: 'Blåvitling' }, server: { id: 'torsk', fel: [] }, fakta: { fakta, fel: null }, silhuett: false, idfel: null });
+    expect(b.typ).toBe('varning');
+    expect(b.varningar).toEqual([{ text: 'Upplösningen är grov' }, { text: 'Arten saknar silhuett.', silhuett: true }]);
+  });
+  it('fel från servern, filens kontroll, värden som saknas bland klasserna och id som krockar', () => {
+    const fakta = { ...FAKTA, varden: [0, 3, 5], kontroll: [{ typ: 'fel' as const, text: 'Rastret saknar koordinatsystem' }] };
+    const b = bedom({ rad: klar, server: { id: 'torsk', fel: ['torsk: citering saknas'] }, fakta: { fakta, fel: null }, silhuett: true, idfel: 'Id:t torsk används av en annan karta i omgången' });
+    expect(b.typ).toBe('fel');
+    expect(b.fel).toEqual([
+      { falt: 'citering', text: 'Citering saknas' },
+      { falt: 'id', text: 'Id:t torsk används av en annan karta i omgången' },
+      { falt: 'fil_klassad', text: 'Rastret saknar koordinatsystem' },
+      { falt: 'klasser', text: 'Värdena 0 och 3 finns inte bland klasserna' },
+    ]);
+    const ett = bedom({ rad: klar, server: { id: 'torsk', fel: [] }, fakta: { fakta: { ...FAKTA, varden: [3, 5] }, fel: null }, silhuett: true, idfel: null });
+    expect(ett.fel).toEqual([{ falt: 'klasser', text: 'Värdet 3 finns inte bland klasserna' }]);
+  });
+  it('en fil som inte gick att läsa är ett fel', () => {
+    const b = bedom({ rad: klar, server: { id: 'torsk', fel: [] }, fakta: { fakta: null, fel: 'Hittar inte filen' }, silhuett: true, idfel: null });
+    expect(b.fel).toEqual([{ falt: 'fil_klassad', text: 'Filen gick inte att läsa: Hittar inte filen' }]);
+  });
+  it('räknar raderna', () => {
+    const b = (typ: Bedomning['typ']): Bedomning => ({ typ, fel: [], varningar: [] });
+    expect(rakna([b('klar'), b('klar'), b('varning'), b('fel'), b('vantar')])).toEqual({ klar: 2, varning: 1, fel: 1, vantar: 1 });
+  });
+});
+
+describe('idFel', () => {
+  it('id som finns två gånger i omgången, eller redan i katalogen för en ny rad', () => {
+    const katalog = new Set(['torsk-2024', 'sparad']);
+    expect(
+      idFel(
+        [
+          { id: 'kolja', grundId: null },
+          { id: 'kolja', grundId: null },
+          { id: 'torsk-2024', grundId: null },
+          { id: 'sparad', grundId: 'sparad' },
+          { id: null, grundId: null },
+        ],
+        katalog,
+      ),
+    ).toEqual([
+      'Id:t kolja används av en annan karta i omgången',
+      'Id:t kolja används av en annan karta i omgången',
+      'Det finns redan en karta med id:t torsk-2024',
+      null,
+      null,
+    ]);
+  });
+});
+
+describe('fyllFranExcel', () => {
+  it('raderna paras på fil_klassad i NFC, tabellens värden skriver över förslag och egna värden', () => {
+    const rader = [
+      { ...nyRad(NFD), forslag: { titel: 'Gädda uppväxt' }, egna: { titel: 'min titel', art: 'Gädda' } },
+      { ...nyRad('NMK Trål/Torsk.tif'), forslag: { titel: 'Torsk' } },
+    ];
+    const tabell = [
+      rad({ fil_klassad: NFD.normalize('NFC'), titel: 'Gädda (tabell)', citering: 'Tabell 2025', visas: 'ja' }),
+      rad({ fil_klassad: 'NMK Trål\\Torsk.tif ', livsstadium: 'Vuxen', titel: null }),
+      rad({ fil_klassad: 'NMK Trål/Finns inte.tif', titel: 'X' }),
+      rad({ fil_klassad: null, titel: 'Utan fil' }),
+    ];
+    const ut = fyllFranExcel(rader, tabell);
+    expect(ut.ifyllda).toBe(2);
+    expect(ut.okanda).toEqual(['NMK Trål/Finns inte.tif']);
+    expect(ut.rader[0].fil).toBe(NFD);
+    expect(ut.rader[0].excel).toEqual({ titel: 'Gädda (tabell)', citering: 'Tabell 2025' });
+    expect(ut.rader[0].egna).toEqual({ art: 'Gädda' });
+    expect(ut.rader[1].excel).toEqual({ livsstadium: 'Vuxen' });
+    expect(sammanstall({}, ut.rader[0]).rad.titel).toBe('Gädda (tabell)');
+    // Raderna i omgången är oförändrade.
+    expect(rader[0].egna).toEqual({ titel: 'min titel', art: 'Gädda' });
+  });
+  it('filnyckel jämför i NFC med snedstreck', () => {
+    expect(filnyckel(' a\\b.tif ')).toBe('a/b.tif');
+    expect(filnyckel(NFD)).toBe(filnyckel(NFD.normalize('NFC')));
+  });
+});
+
+describe('visningsnamn', () => {
+  it('filens namn i NFC, eller hela sökvägen när två filer har samma namn', () => {
+    expect(visningsnamn([NFD, 'A/x.tif', 'B/x.tif'])).toEqual(['Gädda uppväxt.tif', 'A/x.tif', 'B/x.tif']);
+  });
+});
+
+describe('sammanfatta', () => {
+  it('räknar utfallen i ord', () => {
+    const u = (typ: 'publicerad' | 'utkast' | 'sparad' | 'inte_publicerad' | 'inte_sparad') => ({ fil: 'a', namn: 'a', typ, text: '' });
+    expect(sammanfatta([u('publicerad'), u('publicerad'), u('utkast'), u('inte_sparad')])).toBe(
+      '2 kartor är publicerade. 1 karta är sparad som utkast. 1 karta gick inte att spara.',
+    );
+    expect(sammanfatta([u('publicerad'), u('sparad'), u('sparad'), u('inte_publicerad')])).toBe(
+      '1 karta är publicerad. 2 kartor är sparade. 1 karta är sparad men inte publicerad.',
+    );
+  });
+});
+
+describe('sammanfatta medan publiceringen pågår', () => {
+  it('kartor som publiceras räknas för sig', () => {
+    const u = (typ: 'publiceras' | 'inte_sparad') => ({ fil: 'a', namn: 'a', typ, text: '' });
+    expect(sammanfatta([u('publiceras'), u('publiceras'), u('inte_sparad')])).toBe('2 kartor publiceras. 1 karta gick inte att spara.');
+  });
+});
+
+describe('ejPublicerade', () => {
+  it('tar bort raderna som lämnades till publiceringen och behåller de andra med sitt utfall', () => {
+    const rader = [nyRad('a.tif'), { ...nyRad(NFD), egna: { titel: 'Gädda' } }, nyRad('c.tif')];
+    const utfall = [
+      { fil: 'a.tif', namn: 'A', typ: 'publiceras' as const, text: 'publiceras' },
+      { fil: NFD, namn: 'Gädda', typ: 'inte_sparad' as const, text: 'gick inte att spara: upptaget' },
+      { fil: 'c.tif', namn: 'C', typ: 'utkast' as const, text: 'sparad som utkast' },
+    ];
+    const ut = ejPublicerade(rader, utfall, new Set(['a.tif']));
+    expect(ut.rader.map((r) => r.fil)).toEqual([NFD, 'c.tif']);
+    expect(ut.rader[0].egna).toEqual({ titel: 'Gädda' });
+    expect(ut.utfall.map((x) => x.typ)).toEqual(['inte_sparad', 'utkast']);
+  });
+});
+
+describe('bortvalda', () => {
+  it('rader som försvinner ur omgången och har egna uppgifter, en tabell eller ett sparat utkast', () => {
+    const rader = [
+      { ...nyRad('a.tif'), egna: { titel: 'Egen' } },
+      { ...nyRad('b.tif'), forslag: { titel: 'Bara förslag' } },
+      { ...nyRad('c.tif'), grund: rad({ id: 'c' }) },
+      { ...nyRad('d.tif'), excel: { citering: 'X' } },
+      { ...nyRad(NFD), egna: { art: 'Gädda' } },
+    ];
+    expect(bortvalda(rader, [NFD.normalize('NFC')]).map((r) => r.fil)).toEqual(['a.tif', 'c.tif', 'd.tif']);
+    expect(bortvalda(rader, ['a.tif', 'c.tif', 'd.tif', NFD])).toEqual([]);
+  });
+});
+
+describe('gemensammaVarden och obenamnda', () => {
+  it('filernas värden för rader med de gemensamma klasserna, och de värden som saknar namn', () => {
+    expect(
+      gemensammaVarden([
+        { varden: [5, 10, 0], egnaKlasser: false },
+        { varden: [3], egnaKlasser: true },
+        { varden: null, egnaKlasser: false },
+        { varden: [1, 5], egnaKlasser: false },
+      ]),
+    ).toEqual([0, 1, 5, 10]);
+    const klasser = [
+      { varde: 0, namn: '', farg: true },
+      { varde: 1, namn: ' ', farg: true },
+      { varde: 5, namn: 'Viktigt', farg: true },
+      { varde: 7, namn: '', farg: true },
+    ];
+    expect(obenamnda(klasser, [0, 1, 5, 10])).toEqual([0, 1, 10]);
+    expect(obenamnda(null, [0])).toEqual([]);
+  });
+});
+
+describe('Ko', () => {
+  const vantan = () => {
+    let klar!: () => void;
+    const p = new Promise<void>((ok) => (klar = ok));
+    return { p, klar };
+  };
+  const tick = () => new Promise((ok) => setTimeout(ok, 0));
+
+  it('kör högst max samtidigt, i tur och ordning', async () => {
+    const ko = new Ko(2);
+    const startade: string[] = [];
+    const v = { a: vantan(), b: vantan(), c: vantan() };
+    for (const k of ['a', 'b', 'c'] as const) {
+      ko.lagg(k, () => {
+        startade.push(k);
+        return v[k].p;
+      });
+    }
+    await tick();
+    expect(startade).toEqual(['a', 'b']);
+    expect(ko.antal).toBe(3);
+    v.a.klar();
+    await tick();
+    expect(startade).toEqual(['a', 'b', 'c']);
+    v.b.klar();
+    v.c.klar();
+    await tick();
+    expect(ko.antal).toBe(0);
+  });
+
+  it('samma nyckel i kön byts ut, forst() flyttar fram och tom() rensar kön', async () => {
+    const ko = new Ko(1);
+    const startade: string[] = [];
+    const forsta = vantan();
+    ko.lagg('a', () => {
+      startade.push('a');
+      return forsta.p;
+    });
+    ko.lagg('b', async () => void startade.push('b1'));
+    ko.lagg('c', async () => void startade.push('c'));
+    ko.lagg('b', async () => void startade.push('b2'));
+    ko.forst('c');
+    await tick();
+    expect(startade).toEqual(['a']);
+    forsta.klar();
+    await tick();
+    await tick();
+    expect(startade).toEqual(['a', 'c', 'b2']);
+
+    const andra = vantan();
+    ko.lagg('d', () => andra.p);
+    ko.lagg('e', async () => void startade.push('e'));
+    ko.tom();
+    andra.klar();
+    await tick();
+    expect(startade).not.toContain('e');
+  });
+
+  it('ett fel i ett anrop stoppar inte kön', async () => {
+    const ko = new Ko(1);
+    const startade: string[] = [];
+    ko.lagg('a', async () => {
+      throw new Error('fel');
+    });
+    ko.lagg('b', async () => void startade.push('b'));
+    await tick();
+    await tick();
+    expect(startade).toEqual(['b']);
+  });
+});

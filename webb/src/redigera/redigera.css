@@ -1,0 +1,84 @@
+#app {
+  min-height: 100vh;
+  background: var(--sida);
+}
+/* Gemensam stil för redigeringsverktyget, på portalens variabler (../stil.css). Knappar och fält som
+   i skisserna (Red-Kartor): 40 px höga knappar, fält med kant i --kant. */
+.knapp {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 40px;
+  padding: 0 1rem;
+  border-radius: 4px;
+  border: 1px solid var(--tema);
+  background: var(--yta);
+  color: var(--tema);
+  font-size: 0.95rem;
+  cursor: pointer;
+}
+.knapp:hover:not(:disabled) {
+  background: var(--markering);
+  color: var(--tema-mork);
+}
+.knapp.primar {
+  background: var(--tema);
+  color: #ffffff;
+}
+.knapp.primar:hover:not(:disabled) {
+  background: var(--tema-mork);
+  border-color: var(--tema-mork);
+  color: #ffffff;
+}
+.knapp:disabled {
+  cursor: not-allowed;
+  border-color: var(--kant);
+  background: var(--mjuk);
+  color: var(--dampad);
+}
+.knapp svg {
+  width: 18px;
+  height: 18px;
+}
+.falt {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.falt label {
+  font-size: 0.95rem;
+}
+.falt .hjalp {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--dampad);
+}
+.falt input[type='text'] {
+  font: inherit;
+  font-size: 0.95rem;
+  min-height: 38px;
+  box-sizing: border-box;
+  padding: 6px 10px;
+  border: 1px solid var(--kant);
+  border-radius: 4px;
+  background: var(--yta);
+  color: var(--text);
+  width: 100%;
+}
+.felruta {
+  margin: 0;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--fel);
+  border-radius: 4px;
+  background: var(--fel-yta);
+  color: var(--text);
+}
+.notis {
+  margin: 0;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--notis-kant);
+  border-radius: 4px;
+  background: var(--notis);
+  color: var(--text);
+}

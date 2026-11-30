@@ -104,6 +104,7 @@ validera_raster <- function(sokvag, roll = c("klassad", "kontinuerlig"), klasser
 }
 
 # Gör kontrollerna och returnerar även min och max, så att skriv_cog() slipper läsa rastret en gång till.
+# `roll = NULL` hoppar över kontrollen av klasser och skala (faktarutan, som inte vet rollen).
 .kontrollera_raster <- function(sokvag, roll, klasser, skala_kalla) {
   med_namn <- function(fel, min = NA_real_, max = NA_real_) {
     list(fel = if (length(fel)) paste0(sokvag, ": ", fel) else character(0), min = min, max = max)
@@ -127,7 +128,7 @@ validera_raster <- function(sokvag, roll = c("klassad", "kontinuerlig"), klasser
     return(med_namn(c(fel, "rastret innehåller inga giltiga värden (bara nodata)")))
   }
 
-  if (roll == "klassad") {
+  if (identical(roll, "klassad")) {
     if (is.null(klasser)) klasser <- tolka_klasser(NA_character_)
     u <- terra::unique(r)[[1]]
     okanda <- setdiff(u, klasser$varde)
@@ -137,7 +138,7 @@ validera_raster <- function(sokvag, roll = c("klassad", "kontinuerlig"), klasser
                             paste(.tal(utils::head(okanda, 10)), collapse = ", "),
                             paste(klasser$varde, collapse = ", ")))
     }
-  } else {
+  } else if (identical(roll, "kontinuerlig")) {
     skala <- tryCatch(kalla_skala(mm$min, mm$max, skala_kalla), error = function(e) conditionMessage(e))
     if (is.character(skala)) fel <- c(fel, skala)
   }

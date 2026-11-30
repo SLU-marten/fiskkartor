@@ -4,9 +4,14 @@
 # Katalogens artnamn som har en annan bild. Webben har samma tabell (webb/src/lib/arter.ts).
 ART_ALIAS <- c("Hummer" = "Europeisk hummer", "Östersjöflundra" = "Skrubbskädda")
 
-#' Silhuetten i en bild: bakgrunden är det som hänger ihop med kanten och har kantens vanligaste
-#' färg (eller är genomskinligt, när kanten är det). Allt annat är arten. Ger bredd, höjd och en SVG-sökväg med y nedåt.
-silhuett <- function(fil, tolerans = 0.005) {
+# Arterna i mönstren. Alla finns i katalogen och har tydliga silhuetter.
+MONSTERARTER <- c("Torsk", "Abborre", "Gädda", "Sill", "Rödspätta", "Piggvar", "Marulk", "Havskatt",
+                  "Sjurygg", "Gös", "Lyrtorsk", "Berggylta", "Ål", "Storspigg", "Tånglake", "Krabbtaska",
+                  "Vitling", "Sutare", "Havsmus", "Knot", "Kolja", "Gärs", "Skrubbskädda", "Id")
+
+# Läser bilden och avgör vad som är bakgrund. Ger också bakgrundens slag: "genomskinlig" när kanten
+# är genomskinlig, annars färgen ("vit", "svart" eller "enfärgad" för övriga färger).
+.bildbakgrund <- function(fil) {
   r <- suppressWarnings(terra::rast(fil))
   nr <- terra::nrow(r)
   nc <- terra::ncol(r)
@@ -18,13 +23,26 @@ silhuett <- function(fil, tolerans = 0.005) {
   # alfakanal har täckande kant, och då avgör färgen.
   if (ncol(v) >= 4 && any(v[kant, 4] < 40)) {
     bakgrund <- v[, 4] < 40
+    typ <- "genomskinlig"
   } else {
     if (ncol(v) < 3) v <- cbind(v[, 1], v[, 1], v[, 1])
     nyckel <- paste(v[kant, 1], v[kant, 2], v[kant, 3])
     farg <- as.numeric(strsplit(names(which.max(table(nyckel))), " ")[[1]])
     bakgrund <- abs(v[, 1] - farg[1]) < 10 & abs(v[, 2] - farg[2]) < 10 & abs(v[, 3] - farg[3]) < 10
+    typ <- if (all(farg > 235)) "vit" else if (all(farg < 20)) "svart" else "enfärgad"
   }
   bakgrund[is.na(bakgrund)] <- TRUE
+  list(nr = nr, nc = nc, kant = kant, bakgrund = bakgrund, typ = typ)
+}
+
+#' Silhuetten i en bild: bakgrunden är det som hänger ihop med kanten och har kantens vanligaste
+#' färg (eller är genomskinligt, när kanten är det). Allt annat är arten. Ger bredd, höjd och en SVG-sökväg med y nedåt.
+silhuett <- function(fil, tolerans = 0.005) {
+  bild <- .bildbakgrund(fil)
+  nr <- bild$nr
+  nc <- bild$nc
+  kant <- bild$kant
+  bakgrund <- bild$bakgrund
 
   # Bara bakgrund som når kanten räknas: en ljus buk inne i fisken hör till fisken.
   p <- terra::values(terra::patches(.bildraster(nr, nc, ifelse(bakgrund, 1L, NA_integer_)), directions = 4))[, 1]
@@ -195,4 +213,63 @@ monster_meny <- function(s, arter, fro = 5L) {
     })
   })
   .svg(platser, s, bredd, hojd)
+}
+
+#' Granskar en bild inför sparandet: silhuetten och en lista med kontroller (`{typ, text}`).
+granska_silhuett <- function(fil) {
+  fel_med <- function(text) list(silhuett = NULL, kontroll = list(list(typ = "fel", text = text)))
+  bild <- tryCatch(.bildbakgrund(fil), error = function(e) NULL)
+  if (is.null(bild)) return(fel_med("Bilden gick inte att läsa"))
+  fel <- fel_med("Bakgrunden gick inte att skilja från fisken")
+  if (all(bild$bakgrund)) return(fel)
+  s <- tryCatch(silhuett(fil), error = function(e) NULL)
+  if (is.null(s) || (s$w >= 0.98 * bild$nc && s$h >= 0.98 * bild$nr)) return(fel)
+  delar <- lengths(regmatches(s$d, gregexpr("M", s$d, fixed = TRUE)))
+  list(silhuett = s, kontroll = list(
+    list(typ = "ok", text = paste0("Bakgrunden är ", bild$typ, " och skildes från fisken")),
+    if (delar == 1) list(typ = "ok", text = "En sammanhängande form")
+    else list(typ = "varning", text = paste(delar, "delar"))
+  ))
+}
+
+# Skriver en textfil som skriptet gör: UTF-8 byte för byte med LF, via en temporär fil. writeLines() till
+# en fil ger CRLF på Windows, och då skilde sig filerna från repots (git rättar det vid commit, men
+# jämförelser byte för byte och testerna ser skillnaden).
+.skriv_text <- function(text, sokvag) {
+  bytes <- charToRaw(enc2utf8(paste0(paste(as.character(text), collapse = "\n"), "\n")))
+  .skriv_atomiskt(function(tmp) writeBin(bytes, tmp), sokvag)
+}
+
+# Nyckeln som en arts silhuett sparas under: den befintliga nyckel som .artnyckel() slår upp, annars
+# artens namn efter samma regel (delen före "/", ART_ALIAS), så att arten hittar sin silhuett.
+.silhuettnyckel <- function(art, nycklar) {
+  finns <- .artnyckel(art, nycklar)
+  if (!is.na(finns)) return(finns)
+  a <- trimws(strsplit(trimws(art), "/", fixed = TRUE)[[1]][1])
+  traff <- which(stringi::stri_trans_tolower(names(ART_ALIAS)) == stringi::stri_trans_tolower(a))
+  if (length(traff)) ART_ALIAS[[traff[1]]] else a
+}
+
+#' Sparar silhuetten ur en bild för `art` i `<assets>/silhuetter.json` (nycklar i svensk ordning), under
+#' den nyckel som webben och arternas lista slår upp (.silhuettnyckel), och gör om båda mönstren. Bilden
+#' sparas aldrig, bara silhuetten. Ger silhuetten (w, h, d).
+spara_silhuett <- function(fil, art, assets) {
+  g <- granska_silhuett(fil)
+  fel <- Filter(function(k) identical(k$typ, "fel"), g$kontroll)
+  if (length(fel)) stop(fel[[1]]$text, call. = FALSE)
+  s <- g$silhuett
+  json <- file.path(assets, "silhuetter.json")
+  alla <- if (file.exists(json)) jsonlite::read_json(json, simplifyVector = FALSE) else list()
+  nyckel <- .silhuettnyckel(art, names(alla))
+  if (is.na(nyckel) || !nzchar(nyckel)) stop("Ange arten.", call. = FALSE)
+  alla[[nyckel]] <- list(w = s$w, h = s$h, d = s$d)
+  alla <- alla[stringi::stri_sort(names(alla), locale = "sv")]
+  # Mönstren räknas fram före all skrivning, så att bara skrivandet kan fela mellan filerna.
+  # Json skrivs sist: en katalog med ett mönster som är en art efter är bättre än tvärtom.
+  sidhuvud <- monster_sidhuvud(alla, MONSTERARTER)
+  meny <- monster_meny(alla, MONSTERARTER)
+  .skriv_text(sidhuvud, file.path(assets, "monster-sidhuvud.svg"))
+  .skriv_text(meny, file.path(assets, "monster-meny.svg"))
+  .skriv_text(jsonlite::toJSON(alla, auto_unbox = TRUE), json)
+  s
 }

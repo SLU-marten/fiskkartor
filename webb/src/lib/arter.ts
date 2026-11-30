@@ -3,12 +3,22 @@ import silhuetter from '../assets/arter/silhuetter.json';
 
 export type Silhuett = { w: number; h: number; d: string };
 
-const SILHUETTER = silhuetter as Record<string, Silhuett>;
+let SILHUETTER = silhuetter as Record<string, Silhuett>;
 
 // Katalogens artnamn som har en annan bild. Samma tabell finns i publicering/R/silhuetter.R.
 const ALIAS: Record<string, string> = { hummer: 'Europeisk hummer', östersjöflundra: 'Skrubbskädda' };
 
-const NYCKLAR = new Map(Object.keys(SILHUETTER).map((k) => [k.toLocaleLowerCase('sv'), k]));
+const nycklar = (s: Record<string, Silhuett>) => new Map(Object.keys(s).map((k) => [k.toLocaleLowerCase('sv'), k]));
+let NYCKLAR = nycklar(SILHUETTER);
+
+/**
+ * Byter de inbyggda silhuetterna mot andra (redigeringsverktyget läser dem ur datamappen via
+ * /api/silhuetter, så att en ny silhuett syns direkt). Portalen anropar den aldrig.
+ */
+export function anvandSilhuetter(s: Record<string, Silhuett>): void {
+  SILHUETTER = s;
+  NYCKLAR = nycklar(s);
+}
 
 /**
  * Bildens artnamn för katalogens fält `art`: trimmat, delen före första "/", översatt via ALIAS och

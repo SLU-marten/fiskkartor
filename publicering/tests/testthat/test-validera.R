@@ -58,3 +58,25 @@ test_that("källfiler med NFD-namn på disken hittas", {
   file.copy(testraster(c(5, 10)), file.path(rot, stringi::stri_trans_nfd("NMK Trål"), stringi::stri_trans_nfd("Gädda_uppväxt.tif")))
   expect_identical(validera_rad(testrad(fil_klassad = "NMK Trål/Gädda_uppväxt.tif"), rot), character(0))
 })
+
+test_that("validera_rad rapporterar ett utkasts fel", {
+  rad <- testrad(visas = NA, citering = NA_character_)
+  rad$utkast <- TRUE
+  expect_match(validera_rad(rad, tempdir()), "citering saknas", all = FALSE)
+})
+
+test_that("en sökväg utanför filrot underkänns utan att filen letas upp", {
+  rot <- testfilrot()
+  writeLines("x", file.path(dirname(rot), "utanfor.tif"))
+  for (p in c("../utanfor.tif", "a/../../utanfor.tif", "/etc/passwd", "C:/x.tif", "C:x.tif", "a\\..\\..\\x.tif",
+              "//server/delad/x.tif", "\\\\server\\delad\\x.tif")) {
+    fel <- validera_rad(testrad(fil_klassad = p), rot)
+    expect_true(any(grepl(sprintf("fil_klassad: sökvägen %s ligger utanför filmappen", p), fel, fixed = TRUE)),
+                info = p)
+    expect_false(any(grepl("hittar inte filen", fel, fixed = TRUE)), info = p)
+    fel <- validera_rad(testrad(fil_kontinuerlig = p), rot)
+    expect_true(any(grepl("fil_kontinuerlig: sökvägen", fel, fixed = TRUE)), info = p)
+  }
+  expect_identical(validera_rad(testrad(fil_klassad = "./Torsk större än 20 cm_uppväxt.tif"), rot), character(0))
+  expect_true(.sakert_relativ("NMK Trål/a..b.tif"))
+})

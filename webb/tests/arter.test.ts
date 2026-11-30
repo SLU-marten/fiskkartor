@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
-import { artnyckel, arVuxen, silhuettFor } from '../src/lib/arter';
+import { anvandSilhuetter, artnyckel, arVuxen, silhuettFor, type Silhuett } from '../src/lib/arter';
+import silhuetter from '../src/assets/arter/silhuetter.json';
 
 it('artnyckel hittar arten trots skiftläge, blanksteg och snedstreck', () => {
   expect(artnyckel('Torsk')).toBe('Torsk');
@@ -28,4 +29,16 @@ it('arVuxen gäller bara vuxen', () => {
   expect(arVuxen('Vuxen')).toBe(true);
   expect(arVuxen(' vuxen')).toBe(true);
   for (const s of ['Uppväxt', 'uppväxt', 'Lek', '', null, undefined]) expect(arVuxen(s)).toBe(false);
+});
+
+it('anvandSilhuetter byter de inbyggda silhuetterna', () => {
+  const inbyggd = silhuettFor('Torsk');
+  expect(inbyggd).not.toBeNull();
+  try {
+    anvandSilhuetter({ Nyfisk: { w: 1, h: 2, d: 'M0 0' } });
+    expect(silhuettFor('nyfisk')).toEqual({ w: 1, h: 2, d: 'M0 0' });
+    expect(silhuettFor('Torsk')).toBeNull();
+  } finally {
+    anvandSilhuetter(silhuetter as Record<string, Silhuett>);
+  }
 });

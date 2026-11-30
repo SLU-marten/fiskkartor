@@ -1,6 +1,6 @@
 # WCAG-granskning av Fiskkartor
 
-**Datum:** 25 november 2026, uppdaterad 26 november 2026 efter fas 4 (havslooken). **Nivå:** WCAG 2.1 AA, som krävs av lagen (2018:1937) om tillgänglighet till
+**Datum:** 25 november 2026, uppdaterad 26 november 2026 efter fas 4 (havslooken) och 30 november 2026 med redigeringsverktyget. **Nivå:** WCAG 2.1 AA, som krävs av lagen (2018:1937) om tillgänglighet till
 digital offentlig service. **Vem:** egen granskning, gjord av Claude med Playwright. Skärmläsartestet återstår, och
 Mårten gör det.
 
@@ -64,6 +64,33 @@ på Havsvik, 3,7:1) inte klarade kravet; antalet är nu helt vitt. Det här kont
 | 2.5.5 Målstorlek (AAA, frivilligt) | Kartlänkar, filterknappar och sökknappen på telefon | test `mobil: kartlänkar och filterknappar är minst 44 px höga` | Minst 44 px höga. |
 | 4.1.2 Namn, roll och värde | Sökknappen | tester | Sökknappen heter Sök också när den bara visar förstoringsglaset. |
 
+## Redigeringsverktyget
+
+Redigeringsverktyget (`webb/src/redigera/`, se README) används bara av kollegorna på SLU Aqua och körs på den egna
+datorn, men det byggs efter samma krav som portalen: WCAG 2.1 AA, riktiga `<button>`, `<a>`, `<label>` och
+`<input>`, portalens färger och typsnitt, och axe utan anmärkningar i varje vy.
+
+- **Automatiskt, mot ett låtsas-API:** axe (samma regler som för portalen) körs i `webb/tests/redigera/*.spec.ts`
+  i alla vyer: Inställningar (första gången och med fel), Kartor (med markerade och dolda kartor), Ny karta och
+  en karta (formuläret med fel, Fler uppgifter utfällt och filbläddraren öppen), Ny omgång (filvalet, raddialogen,
+  frågan innan rader försvinner, efter Fyll i från Excel och efter publiceringen), Ändra fält (värdena,
+  förhandsvisningen och fel) och Arter (med en uppladdad bild och efter sparandet). Dialogerna och förloppen
+  granskas också: Skicka-dialogen med och utan hinder och med förloppet, och sidans jobbrad. Resultatet är 0
+  överträdelser.
+- **Automatiskt, mot den riktiga servern:** `hela.spec.ts` kör axe i kartlistan, i Ny karta med förhandsvisningen
+  och ifyllt formulär, i förhandsvisningen i Ändra fält, i Arter med en silhuett som servern gjort och i
+  Skicka-dialogen före och efter skickningen. Också här 0 överträdelser.
+
+| Kriterium | Vad som kontrollerades | Hur | Resultat |
+|---|---|---|---|
+| 1.3.1 Information och relationer | Formulären, tabellerna och listorna | axe och tester | Varje fält har en `<label>`. Kartlistan och ändringarna i Ändra fält är tabeller med `caption` eller namn och kolumnrubriker. Fel och förslag är kopplade till fältet med `aria-describedby`. |
+| 2.1.1 Tangentbord | Filbläddraren, dialogerna och formulären | test `filbläddraren går att använda med tangentbordet` och dialogtesterna | Allt nås med tangentbordet. Escape stänger dialogerna. |
+| 2.4.3 Fokusordning | Dialogerna och bekräftelserna | tester med `toBeFocused` | Fokus går till dialogens rubrik (i frågan innan något försvinner till Nej). När Skicka-dialogen och filbläddraren stängs går fokus tillbaka till knappen som öppnade dem. Efter Spara, Publicera, Förhandsvisa och Spara silhuetten får bekräftelsen eller rubriken fokus. Länkarna i översiktens lista över det som ska rättas flyttar fokus till fältet. |
+| 3.3.1 Identifiering av fel, 3.3.3 Förslag vid fel | Fält som saknas eller är fel | tester i `karta.spec.ts` och `omgang.spec.ts` | Felet står vid fältet och i översikten, fältet har `aria-invalid`, och texten säger vad som ska göras (till exempel "Skriv vad värdet 0 betyder"). |
+| 4.1.2 Namn, roll och värde | Dialogerna och förloppen | axe och tester | Dialogerna är `<dialog>` med `showModal()` och rubriken som namn; frågan innan något försvinner har rollen `alertdialog`. Förloppen är `<progress>` med en etikett. |
+| 4.1.3 Statusmeddelanden | Förlopp, sparat, publicerat och fel | genomläsning och tester | Jobbets meddelande står i `role="status"`, fel i `role="alert"`, och antalet ändringar som inte är skickade i sidhuvudet är en levande region. |
+| Skärmläsare | VoiceOver eller NVDA i verktyget | – | Inte gjort ännu (Mårten). |
+
 ## Slutgranskning
 
 En fristående granskare läste hela grenen efter de sju uppgifterna. Utöver raderna ovan rättades att ett tryck
@@ -74,3 +101,4 @@ rättelse har ett test som först föll.
 ## Kvar att göra
 
 - Skärmläsartest på en riktig karta, på dator och mobil.
+- Skärmläsartest i redigeringsverktyget: en ny karta från filval till publicering, och Skicka.

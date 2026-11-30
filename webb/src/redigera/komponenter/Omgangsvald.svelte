@@ -1,0 +1,219 @@
+<script lang="ts">
+  // Den valda kartan i en ny omgång, större (Red-Omgang): rubriken, "Föregående fil" och "Nästa fil",
+  // förhandsvisningen (en full COG görs först nu, med POST /api/forhandsvisning som för en karta), alla
+  // uppgifter som kartan sparas med, kontrollen och fakta om filerna i en utfällbar ruta. Den
+  // kontinuerliga filens fakta läses först när rutan fälls ut. "Öppna alla uppgifter för den här kartan"
+  // öppnar dialogen där varje fält går att ändra för just den kartan.
+  import type { Jobb, KatalogKolumn } from '../api';
+  import { Fillage } from '../fillage.svelte';
+  import { crsText, ETIKETT, klasstext, tolkaKlasser } from '../kartrad';
+  import { filnyckel, type Radvy } from '../omgang';
+  import type { Faktapost } from '../omgang.svelte';
+  import Faktaruta from './Faktaruta.svelte';
+  import Forhandsvisning from './Forhandsvisning.svelte';
+
+  type Props = {
+    vy: Radvy | null;
+    /** Radens plats i tabellen (från 0) och antalet rader. */
+    plats: number;
+    antal: number;
+    fakta: Faktapost | null;
+    /** Jobbet filfakta för den klassade filen medan det pågår. */
+    faktajobb: Jobb | null;
+    upptagen: boolean;
+    onforeg: () => void;
+    onnast: () => void;
+    onoppna: () => void;
+    onforsok: () => void;
+  };
+  let { vy, plats, antal, fakta, faktajobb, upptagen, onforeg, onnast, onoppna, onforsok }: Props = $props();
+
+  const kont = new Fillage();
+  let oppen = $state(false);
+  $effect(() => {
+    const fil = oppen ? (vy?.rad.fil_kontinuerlig ?? null) : null;
+    if (oppen) void kont.las(fil);
+  });
+  $effect(() => () => kont.avsluta());
+
+  const titel = $derived(vy ? vy.rad.titel?.trim() || vy.namn : 'Vald karta');
+  const klasser = $derived(vy ? tolkaKlasser(vy.rad.klasser, vy.rad.ofargade_klasser) : null);
+  const KRAVDA = new Set<KatalogKolumn>(['id', 'projekt', 'kalla', 'citering', 'ar', 'licens', 'kontakt', 'sprak', 'farg']);
+  const OVRIGA: KatalogKolumn[] = ['doi', 'skala_kalla', 'enhet', 'havsomrade', 'omrade', 'rodlista', 'simblasa', 'livsmiljo', 'fiskbarometern', 'kvalitet', 'farg'];
+
+  const poster = $derived.by((): { etikett: string; varde: string | null; saknas?: boolean; lang?: string }[] => {
+    if (!vy) return [];
+    const r = vy.rad;
+    const p = (f: KatalogKolumn, varde: string | null = r[f], etikett: string = ETIKETT[f]) => ({ etikett, varde, saknas: !varde && KRAVDA.has(f) });
+    const art = r.art ? `${r.art}${r.vetenskapligt_namn ? ` (${r.vetenskapligt_namn})` : ''}${r.livsstadium ? `, ${r.livsstadium.toLocaleLowerCase('sv')}` : ''}` : null;
+    const ut = [
+      { etikett: 'Fil', varde: filnyckel(r.fil_klassad) },
+      p('id'),
+      { etikett: 'Art', varde: art },
+      p('projekt'),
+      p('kalla'),
+      p('citering'),
+      p('ar'),
+      p('licens'),
+      p('kontakt'),
+      p('sprak', r.sprak === 'sv' ? 'Svenska' : r.sprak === 'en' ? 'Engelska' : r.sprak, 'Språk'),
+      { etikett: 'Klasser', varde: klasser ? klasstext(klasser) : r.klasser },
+      { etikett: 'Kontinuerlig fil', varde: r.fil_kontinuerlig ? filnyckel(r.fil_kontinuerlig) : 'Ingen' },
+      { etikett: 'Koordinatsystem', varde: fakta?.fakta ? crsText(fakta.fakta.epsg, fakta.fakta.crs, false) : fakta?.fel ? 'Okänt' : 'Läser filen …' },
+      ...OVRIGA.filter((f) => r[f] || KRAVDA.has(f)).map((f) => p(f)),
+    ];
+    return ut.filter((x) => x.varde || ('saknas' in x && x.saknas));
+  });
+</script>
+
+<div class="vald">
+  <div class="huvud">
+    <h2 id="omgang-vald">{titel}</h2>
+    <button type="button" class="knapp pil" aria-label="Föregående fil" disabled={!vy || plats <= 0} onclick={onforeg}>‹</button>
+    <button type="button" class="knapp pil" aria-label="Nästa fil" disabled={!vy || plats >= antal - 1} onclick={onnast}>›</button>
+  </div>
+  <p class="sr" role="status">{vy ? `Karta ${plats + 1} av ${antal}: ${titel}` : ''}</p>
+
+  {#if !vy}
+    <p class="tom">Välj en karta i tabellen för att se den större med alla uppgifter. Kartan görs då för förhandsvisningen, så det kan ta en stund.</p>
+  {:else}
+    <Forhandsvisning
+      fil={vy.rad.fil_klassad}
+      roll="klassad"
+      klasser={vy.rad.klasser}
+      ofargadeKlasser={vy.rad.ofargade_klasser}
+      skalaKalla={vy.rad.skala_kalla}
+      klasstabell={klasser ?? []}
+      enhet={vy.rad.enhet}
+      upplosning={fakta?.fakta?.upplosning ?? null}
+    />
+    <dl>
+      {#each poster as post (post.etikett)}
+        <div>
+          <dt>{post.etikett}</dt>
+          {#if post.varde}
+            <dd>{post.varde}</dd>
+          {:else}
+            <dd class="saknas">Saknas</dd>
+          {/if}
+        </div>
+      {/each}
+      <div>
+        <dt>Kontroll</dt>
+        <dd>
+          {#if vy.bedomning.typ === 'vantar'}
+            Kontrolleras …
+          {:else if vy.bedomning.typ === 'klar'}
+            Klar att publicera
+          {:else}
+            <ul class="kontroll">
+              {#each vy.bedomning.fel as f, i (i)}<li class="fel"><span class="sr">{'Att rätta: '}</span>{f.text}</li>{/each}
+              {#each vy.bedomning.varningar as w, i (i)}<li><span class="sr">{'Varning: '}</span>{w.text}</li>{/each}
+            </ul>
+          {/if}
+        </dd>
+      </div>
+    </dl>
+    <details bind:open={oppen}>
+      <summary>Om filen</summary>
+      <Faktaruta fakta={fakta?.fakta ?? null} jobb={faktajobb} fel={fakta?.fel ?? null} namn={vy.rad.fil_kontinuerlig ? 'den klassade filen' : 'filen'} {onforsok} />
+      {#if vy.rad.fil_kontinuerlig}
+        <Faktaruta fakta={kont.fakta} jobb={kont.korning.jobb} fel={kont.fel} namn="den kontinuerliga filen" onforsok={() => void kont.forsok()} />
+      {/if}
+    </details>
+    <div>
+      <button type="button" class="lank" id="omgang-alla" disabled={upptagen} onclick={onoppna}>Öppna alla uppgifter för den här kartan</button>
+    </div>
+  {/if}
+</div>
+
+<style>
+  .vald {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .huvud {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  h2 {
+    flex: 1;
+    margin: 0;
+    font-size: 1.125rem;
+    font-weight: 500;
+    overflow-wrap: anywhere;
+  }
+  .pil {
+    padding: 0 10px;
+    font-size: 1.25rem;
+  }
+  .tom {
+    margin: 0;
+    color: var(--dampad);
+  }
+  dl {
+    margin: 0;
+  }
+  dl > div {
+    display: grid;
+    grid-template-columns: 8.25rem 1fr;
+    gap: 10px;
+    padding: 7px 0;
+    border-bottom: 1px solid var(--sida);
+  }
+  dt {
+    font-size: 0.875rem;
+    color: var(--dampad);
+  }
+  dd {
+    margin: 0;
+    font-size: 0.95rem;
+    overflow-wrap: anywhere;
+  }
+  .saknas,
+  .fel {
+    color: var(--fel);
+  }
+  .kontroll {
+    margin: 0;
+    padding-left: 1.1rem;
+  }
+  details {
+    padding-top: 10px;
+    border-top: 1px solid var(--kortkant);
+  }
+  summary {
+    cursor: pointer;
+    color: var(--tema);
+    font-weight: 500;
+  }
+  details[open] summary {
+    margin-bottom: 10px;
+  }
+  .lank {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--tema);
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+  .lank:hover:not(:disabled) {
+    color: var(--tema-mork);
+  }
+  .lank:disabled {
+    color: var(--dampad);
+    cursor: not-allowed;
+  }
+  .sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+</style>

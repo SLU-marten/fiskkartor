@@ -25,6 +25,31 @@ jobs:
           working-directory: publicering
           extra-packages: any::testthat, any::withr
       - run: Rscript -e 'testthat::test_local("publicering", stop_on_failure = TRUE)'
+      # Startfilen för dubbelklick: R-sökningen (bara på Windows) ska välja R-4.10.0 före R-4.9.0.
+      # --kontroll skriver bara den hittade sökvägen, utan att starta servern.
+      - name: Startfilen väljer senaste R-versionen
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+          $rot = Join-Path $env:RUNNER_TEMP 'R-rot med åäö'
+          foreach ($v in 'R-4.9.0', 'R-4.10.0') {
+            New-Item -ItemType Directory -Force -Path (Join-Path $rot "$v\bin") | Out-Null
+            New-Item -ItemType File -Force -Path (Join-Path $rot "$v\bin\Rscript.exe") | Out-Null
+          }
+          $env:FISKKARTOR_R_ROT = $rot
+          $ut = (& '.\Redigera fiskkartor.bat' --kontroll | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0) { throw "Startfilen avslutades med $LASTEXITCODE" }
+          $forvantat = Join-Path $rot 'R-4.10.0\bin\Rscript.exe'
+          if ($ut -ne $forvantat) { throw "Väntade $forvantat men fick: $ut" }
+          # Ingen R hittas: felkod 1 och svenskt meddelande (ingen pause, eftersom --kontroll används).
+          $env:FISKKARTOR_R_ROT = Join-Path $env:RUNNER_TEMP 'tom rot'
+          New-Item -ItemType Directory -Force -Path $env:FISKKARTOR_R_ROT | Out-Null
+          $ut = (& '.\Redigera fiskkartor.bat' --kontroll | Out-String).Trim()
+          if ($LASTEXITCODE -ne 1) { throw "Väntade felkod 1 utan R, fick $LASTEXITCODE" }
+          if ($ut -notmatch 'Hittar inte R') { throw "Väntade meddelandet Hittar inte R men fick: $ut" }
+          # pwsh-steget avslutar annars med det sista externa kommandots felkod (1).
+          exit 0
   schema:
     runs-on: ubuntu-latest
     steps:
@@ -46,6 +71,41 @@ jobs:
       - run: npm run check
       - run: npx vitest run
       - run: npm run build
+      - run: npm run build:redigera
+      # Bygget i R-paketet checkas in. Efter ett nytt bygge får git inte se någon skillnad: varken ändrade,
+      # borttagna eller nya filer (git status tar med nya filer, vilket git diff inte gör).
+      - name: Kontrollera att bygget i publicering/inst/redigera är uppdaterat
+        run: |
+          skillnad=$(git status --porcelain -- ../publicering/inst/redigera)
+          if [ -n "$skillnad" ]; then
+            echo "$skillnad"
+            echo "::error::bygget i publicering/inst/redigera är inte uppdaterat: kör npm run build:redigera"
+            exit 1
+          fi
       - run: npx playwright install --with-deps chromium
-      # Bara testfilerna i webb/tests/fixtures. 25 m-testerna hoppas över utan PERF_KLASSAD.
+      # Bara testfilerna i webb/tests/fixtures. 25 m-testerna hoppas över utan PERF_KLASSAD, och
+      # redigera/hela.spec.ts (som behöver R) utan REDIGERA_R.
       - run: npx playwright test
+  redigera:
+    # Redigeringsverktyget från början till slut: den riktiga R-servern med en testmiljö i en tillfällig mapp
+    # (publicering/inst/skript/testmiljo-redigera.R, med ett lokalt origin) och det incheckade bygget av
+    # gränssnittet. Att bygget är aktuellt kontrollerar jobbet webb.
+    runs-on: ubuntu-latest
+    env:
+      LANG: C.UTF-8
+      REDIGERA_R: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: r-lib/actions/setup-r@v2
+        with: { use-public-rspm: true }
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          working-directory: publicering
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: webb/package-lock.json }
+      - run: npm ci
+        working-directory: webb
+      - run: npx playwright install --with-deps chromium
+        working-directory: webb
+      - run: npx playwright test tests/redigera/hela.spec.ts
+        working-directory: webb
