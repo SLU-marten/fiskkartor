@@ -355,6 +355,8 @@ redigera <- function(port = NULL, oppna = interactive(), installningsfil = .inst
   lage <- .skapa_lage(port = port, nyckel = .ny_nyckel(), installningsfil = installningsfil,
                       cachemapp = cachemapp,
                       webbmapp = webbmapp)
+  # Städningen får aldrig hindra starten.
+  tryCatch(stada_cache(cachemapp), error = function(e) NULL)
   message("Hämtar main och kontrollerar GitHub ...")
   .vid_start(lage)
   server <- httpuv::startServer("127.0.0.1", port, skapa_app(lage))
