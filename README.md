@@ -15,18 +15,20 @@ behöver driftas. Användare kan visa kartor i full upplösning, läsa metadata 
 Du behöver R (med paketen i `publicering/DESCRIPTION`), Git och gärna `gh` (GitHub CLI, inloggad).
 
 1. **Första gången på en dator:** hämta det publicerade dataträdet, så att tidigare versioner följer med.
+   Dataträdet ska ligga utanför repot, till exempel bredvid det, och kan vara samma mapp som
+   redigeringsverktyget använder. Exemplen nedan körs med repot som arbetsmapp.
    ```r
    pkgload::load_all("publicering")
    repo <- "https://github.com/SLU-marten/fiskkartor"
-   hamta_data(repo, "_data")
+   hamta_data(repo, "../fiskkartor-data")
    ```
 2. **Fyll i katalogen.** Lägg till eller ändra raden i `katalog/katalog.xlsx` (en rad per karta).
    `id` blir kartans permanenta adress. Filvägarna är relativa till mappen med källfilerna.
-3. **Publicera.** En karta: `publicera("<id>", filrot = "C:/Github Projects/Vindkraft lst", mal = mal_lokal("_data"))`.
-   Alla: `publicera_alla(filrot = "C:/Github Projects/Vindkraft lst", mal = mal_lokal("_data"))`.
+3. **Publicera.** En karta: `publicera("<id>", filrot = "C:/Github Projects/Vindkraft lst", mal = mal_lokal("../fiskkartor-data"))`.
+   Alla: `publicera_alla(filrot = "C:/Github Projects/Vindkraft lst", mal = mal_lokal("../fiskkartor-data"))`.
    Rader med fel får status `fel` och ett meddelande som säger vad som ska rättas.
    En ändrad rasterfil ger en ny version (`v2`, `v3` …); gamla filer skrivs aldrig över.
-4. **Skicka.** `skicka_data("_data", repo)`. Den vägrar om filer är för stora (100 MB per fil,
+4. **Skicka.** `skicka_data("../fiskkartor-data", repo)`. Den vägrar om filer är för stora (100 MB per fil,
    950 MB totalt) eller om publicerade kartfiler saknas lokalt – kör då `hamta_data()` först.
 5. **Kontrollera** efter någon minut på <https://slu-marten.github.io/fiskkartor/>.
    Startar inte publiceringen själv, tryck på "Run workflow" under Actions → pages.
@@ -121,7 +123,8 @@ Att skicka, börja om och hämta dataträdet går inte att avbryta, eftersom Git
 | Installationen av redigeringsverktyget misslyckades. | Läs meddelandena ovanför i fönstret. Saknas ett paket, starta igen och svara `j`. |
 | Redigeringsverktyget stannade: … | Läs förklaringen efter kolonet, rätta och starta igen. |
 | Den gemensamma disken (…) går inte att nå. | Anslut disken (eller VPN). Verktyget fungerar ändå, men kartornas källfiler står som Kontrolleras. |
-| Git är inte inloggat mot GitHub på den här datorn. | Öppna repot i en terminal och kör `git fetch` en gång för att logga in. |
+| Git är inte inloggat mot GitHub på den här datorn, så du kan inte skicka. | Öppna repomappen i en terminal (Git Bash på Windows) och kör `git push --dry-run origin main`. Logga in i fönstret som öppnas; sedan minns Git inloggningen. På macOS utan inloggningsfönster: installera `gh` och kör `gh auth login` och `gh auth setup-git`. |
+| GitHub svarade inte inom 30 sekunder. | Nätet når inte GitHub (svagt wifi, VPN). Du kan arbeta som vanligt och skicka när nätet fungerar. |
 | Du kan ändra och publicera här, men inte skicka till webbplatsen. | Be Mårten lägga till dig som medarbetare på GitHub-repot. |
 | Repot står på grenen …, inte på main. / Andra filer är ändrade: … | Verktyget skickar bara katalogen och silhuetterna från `main`. Byt till `main`, och spara eller släng andra ändringar. |
 | Dataträdet får inte ligga i repot. | Välj en mapp utanför repot under **Inställningar**, till exempel bredvid det. Verktyget hämtar dataträdet dit. |

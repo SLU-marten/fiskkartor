@@ -108,7 +108,7 @@
 # Filer i `filer` som skiljer sig från (eller saknas på) origin/main.
 .skilda_filer_mot_main <- function(repo, filer, ref = "origin/main") {
   filer <- filer[file.exists(file.path(repo, filer))]
-  pa_main <- .git_utfall(c("ls-tree", "--name-only", ref, "--", filer), repo)$utskrift
+  pa_main <- .git_utfall(c("-c", "core.quotepath=off", "ls-tree", "--name-only", ref, "--", filer), repo)$utskrift
   nya <- setdiff(filer, pa_main)
   gamla <- intersect(filer, pa_main)
   andrade <- if (length(gamla)) {
@@ -286,7 +286,7 @@ borja_om <- function(inst) {
   # (d) Släng de egna ändringarna i verktygets filer och ställ repot på origin/main, (e) hämta main och
   # (f) grenen data. Från och med (d) står de egna raderna bara i kopiorna, så ett fel säger var de finns.
   tryCatch({
-    i_head <- .git(c("ls-tree", "-r", "--name-only", "HEAD", "--", verktygsfiler), repo)
+    i_head <- .git(c("-c", "core.quotepath=off", "ls-tree", "-r", "--name-only", "HEAD", "--", verktygsfiler), repo)
     if (length(i_head)) .git(c("checkout", "HEAD", "--", i_head), repo)
     unlink(file.path(repo, setdiff(verktygsfiler, i_head)))
     .git(c("reset", "--keep", "--quiet", "origin/main"), repo)

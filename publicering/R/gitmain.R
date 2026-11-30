@@ -20,7 +20,11 @@ SILHUETT_FILER <- file.path("webb/src/assets/arter",
   structure(NA, meddelande = text)
 }
 
-.MEDDELANDE_INTE_INLOGGAD <- "Git är inte inloggat mot GitHub på den här datorn. Öppna repot i en terminal och kör git fetch en gång för att logga in."
+# Repot är publikt, så git fetch fungerar utan inloggning och loggar aldrig in. En push (också --dry-run)
+# kräver inloggning, och då öppnar Git Credential Manager ett inloggningsfönster.
+.MEDDELANDE_INTE_INLOGGAD <- paste("Git är inte inloggat mot GitHub på den här datorn, så du kan inte skicka.",
+                                   "Öppna repomappen i en terminal (Git Bash på Windows), kör",
+                                   "git push --dry-run origin main och logga in i fönstret som öppnas.")
 
 # Ändrade, köade och ospårade filer som relativa sökvägar.
 .andrade_filer <- function(repo) {
