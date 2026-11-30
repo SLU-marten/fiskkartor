@@ -3,6 +3,8 @@
 // katalogen, filrot med testraster, dataträd och ett bart origin, se helper-redigera.R), installerar paketet i
 // mappen och startar redigera() med egna inställningar och egen cache. Testerna körs i ordning mot samma
 // server: en ny karta, Ändra fält i två kartor, en ny silhuett och till sist Skicka, som ska nå origin.
+// Dataträdet saknar grundfilerna (REDIGERA_UTAN_GRUND=1), som ett träd hämtat med en äldre version:
+// verktyget ger det en grund vid starten, så att den publicerade kartan står som Publicerad.
 //
 // Kräver R med paketets beroenden och git, och hoppas därför över utan REDIGERA_R=1:
 //   cd webb && REDIGERA_R=1 npx playwright test tests/redigera/hela.spec.ts
@@ -51,7 +53,11 @@ async function startaServer(): Promise<string> {
   mapp = await mkdtemp(join(tmpdir(), 'redigera-hela-'));
   const port = await ledigPort();
   const lang = /utf-?8/i.test(process.env.LANG ?? '') ? process.env.LANG : 'C.UTF-8';
-  r = spawn('Rscript', [SKRIPT, mapp, String(port)], { cwd: REPO, env: { ...process.env, LANG: lang }, stdio: ['ignore', 'pipe', 'pipe'] });
+  r = spawn('Rscript', [SKRIPT, mapp, String(port)], {
+    cwd: REPO,
+    env: { ...process.env, LANG: lang, REDIGERA_UTAN_GRUND: '1' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
   r.stdout!.on('data', (d) => (utskrift += d));
   r.stderr!.on('data', (d) => (utskrift += d));
   let slut: number | null = null;
@@ -131,8 +137,10 @@ test('ny karta: en fil med svenska tecken förhandsvisas med Range, sparas som u
 
   await oppna(page);
   await expect(page.getByRole('heading', { level: 1, name: 'Kartor' })).toBeVisible();
-  // Källfilerna hashas först (Kontrolleras), sedan läses listan om.
+  // Källfilerna hashas först (Kontrolleras), sedan läses listan om. Grunden skrevs vid starten.
   await expect(raden(page, TORSK)).toContainText('Publicerad', { timeout: 30_000 });
+  expect(existsSync(join(mapp, 'data', '.fiskkartor-grund'))).toBe(true);
+  await expect(page.getByRole('status').filter({ hasText: 'Inga ändringar väntar på att skickas' })).toBeVisible();
   await expect(raden(page, GADDA)).toContainText('Utkast');
   expect(await granska(page)).toEqual([]);
 

@@ -106,7 +106,8 @@ senare, till exempel en på nätet, avgörs det då.
    - att göra en COG för förhandsvisning, att publicera och att skicka;
    - jobbet skriver sitt förlopp till en liten JSON-fil som servern läser, och gränssnittet visar
      förloppet;
-   - ett jobb går att avbryta;
+   - ett jobb går att avbryta, utom de som skickar eller hämtar med Git (skicka, börja om och hämta
+     dataträdet): att stoppa R stoppar inte git, som kan gå klart ändå;
    - ett jobb i taget som ändrar katalogen eller dataträdet; förhandsvisningar kan köas.
 3. **Gränssnittet:** en egen ingång i `webb/` (`redigera.html`), byggd till `publicering/inst/redigera/`
    och incheckad där. Portalens bygge för GitHub Pages tar inte med den. Bygget har fasta filnamn och

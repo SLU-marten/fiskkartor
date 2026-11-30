@@ -82,6 +82,11 @@ hjalp <- new.env(parent = asNamespace("fiskkartor"))
 sys.source(hjalpfil, envir = hjalp, keep.source = FALSE)
 message("Bygger testmiljön i ", mapp, " ...")
 m <- hjalp$redigeringsmiljo(rot = mapp, port = port)
+# Med REDIGERA_UTAN_GRUND=1 saknar dataträdet grundfilerna, som ett träd hämtat med en äldre version av
+# hamta_data(). Verktyget ska då ge det en grund när det startar (trädet är likadant som grenen data).
+if (identical(Sys.getenv("REDIGERA_UTAN_GRUND"), "1")) {
+  unlink(file.path(m$data, c(".fiskkartor-grund", ".fiskkartor-grund.json")))
+}
 remote <- fiskkartor:::.remote_av(m$repo)
 if (!is.null(fiskkartor:::.github_repo(remote))) stoppa("Testmiljöns origin pekar på GitHub (", remote, "). Avbryter.")
 

@@ -46,6 +46,15 @@
 # i stället för att hämta hela grenen. Skickas aldrig och räknas inte som en datafil.
 .GRUNDJSON <- ".fiskkartor-grund.json"
 
+# Sha:n för en commit som skicka_data() har gjort och håller på att pusha, och katalog.json som den
+# skickas. Dör processen under pushen (som kan gå klart ändå) känns grenens nya läge igen som den egna
+# pushen (.avgor_vantande). Skickas aldrig och räknas inte som datafiler.
+.GRUNDVANTAR <- ".fiskkartor-grund-vantar"
+.GRUNDVANTARJSON <- ".fiskkartor-grund-vantar.json"
+
+# Alla verktygets filer i dataträdets rot, som aldrig skickas och aldrig räknas som datafiler.
+.GRUNDFILER <- c(.GRUNDFIL, .GRUNDJSON, .GRUNDVANTAR, .GRUNDVANTARJSON)
+
 # Lägger en kopia av trädets katalog/katalog.json som grundkopia (eller tar bort kopian när den saknas).
 .skriv_grundjson <- function(mapp) {
   kalla <- file.path(mapp, "katalog", "katalog.json")
@@ -62,11 +71,30 @@
   if (length(rader)) rader[1] else ""
 }
 
-# Alla filer i mappen som relativa sökvägar med "/", utan .git och grundfilen.
+# Avgör en väntande push (.GRUNDVANTAR) mot grenens sha `nu`: står grenen på den väntande commiten gick
+# den egna pushen fram, och grunden (med katalog.json som den skickades) flyttas dit. En väntande commit
+# som grenen inte står på lämnas kvar: pushen kan fortfarande pågå i ett jobb, och nästa skickning
+# skriver över filen. `nu` NULL (GitHub nås inte) eller "" ändrar inget.
+.avgor_vantande <- function(mapp, nu) {
+  f <- file.path(mapp, .GRUNDVANTAR)
+  if (is.null(nu) || !nzchar(nu) || !file.exists(f)) return(invisible(FALSE))
+  vantar <- trimws(readLines(f, warn = FALSE))
+  if (!length(vantar) || !identical(vantar[1], nu)) return(invisible(FALSE))
+  writeLines(nu, file.path(mapp, .GRUNDFIL))
+  json <- file.path(mapp, .GRUNDVANTARJSON)
+  if (file.exists(json)) file.copy(json, file.path(mapp, .GRUNDJSON), overwrite = TRUE) else unlink(file.path(mapp, .GRUNDJSON))
+  unlink(file.path(mapp, c(.GRUNDVANTAR, .GRUNDVANTARJSON)))
+  invisible(TRUE)
+}
+
+# Alla filer i mappen som relativa sökvägar med "/", utan .git och grundfilerna.
 .filer_i <- function(mapp) {
   f <- list.files(mapp, recursive = TRUE, all.files = TRUE, no.. = TRUE)
-  f[!grepl("(^|/)\\.git(/|$)", f) & !f %in% c(.GRUNDFIL, .GRUNDJSON)]
+  f[!grepl("(^|/)\\.git(/|$)", f) & !f %in% .GRUNDFILER]
 }
+
+# Pathspecs som håller grundfilerna utanför `git add`.
+.utan_grundfiler <- function() paste0(":(top,exclude)", .GRUNDFILER)
 
 #' Kontrollerar GitHubs gränser: ingen fil över `max_fil_mb` och hela trädet under `max_total_mb`.
 #' Ger svenska meddelanden, eller `character(0)`.
@@ -166,9 +194,10 @@ hamta_data <- function(remote, mapp, gren = "data") {
 #' Stoppar om en fil är för stor, om en publicerad kartfil på grenen saknas i `mapp` eller har
 #' annat innehåll där (då har mappen inte hämtats med hamta_data()), eller om någon annan har
 #' publicerat sedan kontrollen. Om mappen hämtats med hamta_data() stoppar den också när grenen har
-#' flyttats sedan dess, så att en kollegas ändringar inte skrivs över. Är trädet identiskt med
-#' grenens skickas ingenting. Returnerar commitens sha osynligt, med attributet `skickat`.
-#' `starta_pages = FALSE` hoppar över start av Pages-flödet.
+#' flyttats sedan dess, så att en kollegas ändringar inte skrivs över; en mapp utan grund (hämtad med en
+#' äldre version) skickas som förut, med en varning. Är trädet identiskt med grenens skickas ingenting.
+#' Returnerar commitens sha osynligt, med attributet `skickat`. `starta_pages = FALSE` hoppar över start
+#' av Pages-flödet.
 skicka_data <- function(mapp, remote, gren = "data",
                         meddelande = paste("data:", format(Sys.time(), "%Y-%m-%d %H:%M")),
                         tillat_borttag = FALSE, starta_pages = TRUE) {
@@ -179,15 +208,21 @@ skicka_data <- function(mapp, remote, gren = "data",
   on.exit(unlink(arbets, recursive = TRUE, force = TRUE), add = TRUE)
   .git(c("init", "--quiet", arbets))
   trad <- normalizePath(mapp, winslash = "/")
-  .git(c("--work-tree", trad, "-c", "core.autocrlf=false", "add", "--all", "--",
-           paste0(":(top,exclude)", .GRUNDFIL), paste0(":(top,exclude)", .GRUNDJSON)), arbets)
+  .git(c("--work-tree", trad, "-c", "core.autocrlf=false", "add", "--all", "--", .utan_grundfiler()), arbets)
 
   # Förväntat läge på grenen när vi pushar: tomt om grenen inte finns.
   forvantad <- ""
   if (.gren_finns(remote, gren)) {
     .git(c("fetch", "--quiet", "--depth", "1", remote, gren), arbets)
     forvantad <- .git(c("rev-parse", "FETCH_HEAD"), arbets)
+    .avgor_vantande(mapp, forvantad)
     grund <- .las_grund(mapp)
+    if (is.null(grund)) {
+      warning(structure(class = c("fiskkartor_utan_grund", "warning", "condition"), list(
+        message = paste("Dataträdet saknar skydd mot att skriva över andras ändringar (det hämtades med en äldre",
+                        "version). Hämta det på nytt med hamta_data()."),
+        call = NULL)))
+    }
     if (!is.null(grund) && !identical(grund, forvantad)) {
       stop(sprintf("Någon annan har skickat till grenen %s sedan dataträdet hämtades. Inget skickades. Hämta dataträdet på nytt med hamta_data() och gör ändringarna igen.", gren),
            call. = FALSE)
@@ -223,18 +258,25 @@ skicka_data <- function(mapp, remote, gren = "data",
   identitet <- c(if (!length(namn)) c("-c", "user.name=fiskkartor"),
                  if (!length(epost)) c("-c", "user.email=SLU-Aqua-fiskkartor@slu.se"))
   .git(c(identitet, "--work-tree", trad, "commit", "--quiet", "-m", meddelande), arbets)
+  sha <- .git(c("rev-parse", "HEAD"), arbets)
+  # Commiten står som väntande medan den pushas (se .GRUNDVANTAR).
+  vantande <- file.path(mapp, c(.GRUNDVANTAR, .GRUNDVANTARJSON))
+  writeLines(sha, vantande[1])
+  kalla <- file.path(mapp, "katalog", "katalog.json")
+  if (file.exists(kalla)) file.copy(kalla, vantande[2], overwrite = TRUE) else unlink(vantande[2])
   # --force-with-lease: pushen misslyckas om grenen har ändrats sedan kontrollen ovan.
   lease <- sprintf("--force-with-lease=refs/heads/%s:%s", gren, forvantad)
   pushad <- tryCatch(.git(c("push", "--quiet", lease, remote, paste0("HEAD:refs/heads/", gren)), arbets),
                      error = function(e) e)
   if (inherits(pushad, "error")) {
+    unlink(vantande)
     stop(paste(c(sprintf(paste("Grenen %s har ändrats sedan kontrollen, troligen för att någon annan publicerade",
                                "samtidigt. Inget skickades. Kör hamta_data() i en ny mapp och publicera igen."), gren),
                  conditionMessage(pushad)), collapse = "\n"), call. = FALSE)
   }
-  sha <- .git(c("rev-parse", "HEAD"), arbets)
   writeLines(sha, file.path(mapp, .GRUNDFIL))
-  .skriv_grundjson(mapp)
+  if (file.exists(vantande[2])) file.copy(vantande[2], file.path(mapp, .GRUNDJSON), overwrite = TRUE) else .skriv_grundjson(mapp)
+  unlink(vantande)
   antal <- length(.filer_i(mapp))
   message(sprintf("Skickade %d %s till %s (%s).", antal, if (antal == 1) "fil" else "filer", gren, substr(sha, 1, 7)))
   if (starta_pages) .starta_pages(remote)

@@ -1,8 +1,9 @@
 <script lang="ts">
   // Förloppet för ett bakgrundsjobb: en <progress> med etikett, jobbets meddelande i en liveregion
-  // (så att skärmläsare får höra förloppet) och "Avbryt" så länge jobbet pågår.
+  // (så att skärmläsare får höra förloppet) och "Avbryt" så länge jobbet pågår, utom för jobb som skickar
+  // eller hämtar med Git (kanAvbrytas).
   import type { Jobb } from '../api';
-  import { JOBBTEXT, TILLSTANDSTEXT } from '../text';
+  import { JOBBTEXT, TILLSTANDSTEXT, kanAvbrytas } from '../text';
 
   type Props = { jobb: Jobb; etikett?: string; onavbryt?: () => void };
   let { jobb, etikett, onavbryt }: Props = $props();
@@ -17,7 +18,7 @@
   <label for="{id}-forlopp">{etikett ?? JOBBTEXT[jobb.typ] ?? 'Förlopp'}</label>
   <div class="rad">
     <progress id="{id}-forlopp" value={varde} max="1">{Math.round((varde ?? 0) * 100)} %</progress>
-    {#if jobb.tillstand === 'pagar' && onavbryt}
+    {#if jobb.tillstand === 'pagar' && onavbryt && kanAvbrytas(jobb.typ)}
       <button type="button" class="knapp" onclick={onavbryt}>Avbryt</button>
     {/if}
   </div>

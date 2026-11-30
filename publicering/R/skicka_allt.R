@@ -38,14 +38,58 @@
   }, error = function(e) NULL)
 }
 
+.gammalt_trad_text <- function(gren) {
+  sprintf("Dataträdet hämtades med en äldre version av verktyget och skiljer sig från grenen %s. Börja om från deras version.",
+          gren)
+}
+
+.NAS_INTE <- "Kunde inte nå GitHub, så inget skickades. Kontrollera nätverket och försök igen."
+
+# Sant när filerna i `mapp` (utom grundfilerna) är exakt grenens filer: samma sökvägar och samma
+# blob-sha:or. Hämtar grenen i ett tillfälligt git-bibliotek, som skicka_data().
+.lika_grenen <- function(mapp, remote, gren = "data") {
+  arbets <- tempfile("jamfor")
+  on.exit(unlink(arbets, recursive = TRUE, force = TRUE), add = TRUE)
+  .git(c("init", "--quiet", arbets))
+  .git(c("fetch", "--quiet", "--depth", "1", remote, gren), arbets, natverk = TRUE)
+  trad <- normalizePath(mapp, winslash = "/")
+  .git(c("--work-tree", trad, "-c", "core.autocrlf=false", "add", "--all", "--", .utan_grundfiler()), arbets)
+  pa_grenen <- .blobbar_trad(arbets, "FETCH_HEAD")
+  lokalt <- .blobbar_index(arbets, trad)
+  setequal(names(pa_grenen), names(lokalt)) && all(pa_grenen[names(lokalt)] == lokalt)
+}
+
+# Ordnar grunden innan dataträdet jämförs med grenen (`nu` är grenens sha, se .data_nu): en egen push
+# som aldrig hann skriva grunden avgörs (.avgor_vantande), och ett dataträd utan grund (hämtat med en
+# äldre version av hamta_data()) får en, en gång, om det är exakt likadant som grenen (eller grenen inte
+# finns). Skiljer det sig går det inte att veta vad som är ens eget: då blir det ett hinder, och grunden
+# skrivs inte. Ger hindret, eller character(0).
+.ordna_grund <- function(mapp, remote, nu, gren = "data") {
+  if (is.null(nu)) return(.NAS_INTE)
+  .avgor_vantande(mapp, nu)
+  if (!is.null(.las_grund(mapp))) return(character(0))
+  if (nzchar(nu)) {
+    lika <- tryCatch(.lika_grenen(mapp, remote, gren), error = function(e) NULL)
+    if (is.null(lika)) return(.NAS_INTE)
+    if (!lika) return(.gammalt_trad_text(gren))
+    writeLines(nu, file.path(mapp, .GRUNDFIL))
+    .skriv_grundjson(mapp)
+  } else {
+    writeLines(character(0), file.path(mapp, .GRUNDFIL))
+    unlink(file.path(mapp, .GRUNDJSON))
+  }
+  character(0)
+}
+
 # Hinder för att skicka dataträdet. Tomt när inget hindrar. `nu` är grenens sha (se .data_nu).
-.hinder_data <- function(inst, nu, gren = "data") {
+# Ordnar grunden först (.ordna_grund).
+.hinder_data <- function(inst, nu, remote, gren = "data") {
   if (is.null(inst$data) || !nzchar(inst$data) || !dir.exists(inst$data)) {
     return("Dataträdet finns inte. Ange en datamapp i inställningarna.")
   }
-  if (is.null(nu)) return("Kunde inte nå GitHub, så inget skickades. Kontrollera nätverket och försök igen.")
-  grund <- .las_grund(inst$data)
-  if (!is.null(grund) && !identical(grund, nu)) return(.data_flyttad_text(gren))
+  hinder <- .ordna_grund(inst$data, remote, nu, gren)
+  if (length(hinder)) return(hinder)
+  if (!identical(.las_grund(inst$data), nu)) return(.data_flyttad_text(gren))
   character(0)
 }
 
@@ -84,14 +128,14 @@
   namn[!vapply(namn, function(n) n %in% names(fore) && identical(nu[[n]], fore[[n]]), TRUE)]
 }
 
-#' Vad som skickas nu och vad som hindrar det. Ändrar ingenting i repot eller i dataträdet.
-#' `kartor`: kartor vars post i dataträdets katalog.json skiljer sig från (eller saknas i) grenen data;
-#' `katalog`: katalogfilerna skiljer sig från origin/main; `silhuetter`: artnamn med ny eller ändrad
-#' silhuett; `hinder`: svenska texter från förkontrollerna.
+#' Vad som skickas nu och vad som hindrar det. Ändrar ingenting i repot eller i dataträdet, utom
+#' grundfilerna (.ordna_grund). `kartor`: kartor vars post i dataträdets katalog.json skiljer sig från
+#' (eller saknas i) grenen data; `katalog`: katalogfilerna skiljer sig från origin/main; `silhuetter`:
+#' artnamn med ny eller ändrad silhuett; `hinder`: svenska texter från förkontrollerna.
 vad_skickas <- function(inst) {
   remote <- .remote_av(inst$repo)
   nu <- .data_nu(remote)
-  hinder <- c(.hinder_data(inst, nu), .hinder_lage(git_lage(inst$repo)))
+  hinder <- c(.hinder_data(inst, nu, remote), .hinder_lage(git_lage(inst$repo)))
   lokala <- if (!is.null(inst$data) && nzchar(inst$data) &&
                 file.exists(file.path(inst$data, "katalog", "katalog.json"))) {
     .poster_ur_json(readLines(file.path(inst$data, "katalog", "katalog.json"), warn = FALSE, encoding = "UTF-8"))
@@ -114,7 +158,7 @@ vad_skickas <- function(inst) {
 skicka_allt <- function(inst, framsteg = function(andel, text) NULL) {
   remote <- .remote_av(inst$repo)
   framsteg(0.05, "Kontrollerar att inget hindrar")
-  hinder <- c(.hinder_data(inst, .data_nu(remote)), .hinder_lage(git_lage(inst$repo)))
+  hinder <- c(.hinder_data(inst, .data_nu(remote), remote), .hinder_lage(git_lage(inst$repo)))
   if (length(hinder)) stop(hinder[1], call. = FALSE)
 
   tid <- format(Sys.time(), "%Y-%m-%d %H:%M")

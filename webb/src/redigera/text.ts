@@ -46,5 +46,15 @@ export const TILLSTANDSTEXT = {
   avbrutet: 'Avbrutet',
 } as const;
 
-/** Hindret "Någon annan har skickat till <gren>…" är det enda som "Börja om" löser. */
-export const arAndrasSkick = (hinder: string) => hinder.startsWith('Någon annan har skickat');
+/**
+ * Hindren som "Börja om från deras version" löser: "Någon annan har skickat till <gren>…" och ett dataträd
+ * som hämtades med en äldre version och skiljer sig från grenen data.
+ */
+export const arAndrasSkick = (hinder: string) =>
+  hinder.startsWith('Någon annan har skickat') || hinder.startsWith('Dataträdet hämtades med en äldre version');
+
+/**
+ * Jobb som skickar eller hämtar med Git går inte att avbryta: att stoppa R stoppar inte git, som kan gå klart
+ * ändå (servern svarar 409). Avbryt visas bara för andra jobb.
+ */
+export const kanAvbrytas = (typ: string) => !['skicka', 'borja_om', 'hamta_data'].includes(typ);

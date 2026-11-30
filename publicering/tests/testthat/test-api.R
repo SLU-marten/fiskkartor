@@ -900,3 +900,43 @@ test_that("GET /api/jobb visar miniatyrerna som är klara medan jobbet pågår",
   expect_null(sett[[3]]$resultat[["saknas.tif"]])
   expect_equal(names(j$resultat), c(MILJO_TORSK, "saknas.tif", nfd))
 })
+
+test_that("skicka, borja_om och hamta_data går inte att avbryta: 409 och jobbet fortsätter", {
+  m <- api_miljo(jobb = "aldrig")
+  for (typ in c("skicka", "borja_om", "hamta_data")) {
+    id <- starta_jobb(typ, list(), mapp = file.path(m$cachemapp, "jobb"), andrar = FALSE)
+    s <- anropa(m, "POST", paste0("/api/jobb/", id, "/avbryt"))
+    expect_equal(s$status, 409L)
+    expect_equal(s$json$fel, "Det här jobbet går inte att avbryta eftersom det skickar eller hämtar med Git.")
+    expect_false(file.exists(file.path(m$cachemapp, "jobb", id, "avbryt")))
+    expect_equal(anropa(m, "GET", paste0("/api/jobb/", id))$json$tillstand, "pagar")
+  }
+})
+
+test_that("vid start får ett dataträd utan grund en grund när det är likadant som grenen", {
+  m <- api_miljo()
+  testthat::local_mocked_bindings(git_lage = function(repo) list(kan_pusha = TRUE), hamta_main = function(repo) "")
+  anropa(m, "GET", "/api/kartor")
+  unlink(file.path(m$data, c(".fiskkartor-grund", ".fiskkartor-grund.json")))
+  .vid_start(m$lage)
+  expect_identical(.las_grund(m$data), git("-C", m$bar, "rev-parse", "data"))
+  l <- anropa(m, "GET", "/api/lage")$json
+  expect_length(l$meddelanden, 0)
+  expect_equal(l$ejSkickade, 0L)
+  expect_equal(per_id(anropa(m, "GET", "/api/kartor")$json$kartor)[[TORSK]]$status, "publicerad")
+})
+
+test_that("vid start säger verktyget till när ett dataträd utan grund skiljer sig från grenen", {
+  m <- api_miljo()
+  testthat::local_mocked_bindings(hamta_main = function(repo) "", git_lage = function(repo) {
+    list(gren = "main", ren = TRUE, andrade = character(0), fore = 0L, efter = 0L, kan_pusha = TRUE)
+  })
+  unlink(file.path(m$data, c(".fiskkartor-grund", ".fiskkartor-grund.json")))
+  writeLines("egen", file.path(m$data, "anteckning.txt"))
+  .vid_start(m$lage)
+  text <- paste("Dataträdet hämtades med en äldre version av verktyget och skiljer sig från grenen data.",
+                "Börja om från deras version.")
+  expect_true(text %in% unlist(anropa(m, "GET", "/api/lage")$json$meddelanden))
+  expect_null(.las_grund(m$data))
+  expect_true(text %in% unlist(anropa(m, "GET", "/api/skicka")$json$hinder))
+})

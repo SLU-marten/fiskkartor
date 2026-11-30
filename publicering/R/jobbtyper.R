@@ -24,10 +24,10 @@
   mapp
 }
 
-# Dataträdet räknas som tomt när mappen saknas eller bara har grundfilerna (.fiskkartor-grund och
-# .fiskkartor-grund.json, som hamta_data() lämnar när grenen data inte fanns).
+# Dataträdet räknas som tomt när mappen saknas eller bara har grundfilerna (.GRUNDFILER, till exempel
+# .fiskkartor-grund som hamta_data() lämnar när grenen data inte fanns).
 .datamapp_tom <- function(mapp) {
-  !dir.exists(mapp) || all(list.files(mapp, all.files = TRUE, no.. = TRUE) %in% c(.GRUNDFIL, .GRUNDJSON))
+  !dir.exists(mapp) || all(list.files(mapp, all.files = TRUE, no.. = TRUE) %in% .GRUNDFILER)
 }
 
 # Förhandsvisning: en COG gjord med skriv_cog() i cachen, nycklad på källans sha256, roll, klasser,
@@ -168,7 +168,7 @@ JOBBTYPER <- list(
   hamta_data = function(arg, framsteg) {
     mapp <- .text_ur(arg$mapp)
     framsteg(0.1, "Hämtar dataträdet från GitHub")
-    if (dir.exists(mapp) && .datamapp_tom(mapp)) unlink(file.path(mapp, c(.GRUNDFIL, .GRUNDJSON)))
+    if (dir.exists(mapp) && .datamapp_tom(mapp)) unlink(file.path(mapp, .GRUNDFILER))
     hamta_data(.text_ur(arg$remote), mapp)
     list(mapp = mapp)
   }

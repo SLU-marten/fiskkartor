@@ -107,10 +107,8 @@ test('Skicka visar vad som skickas och förloppet', async ({ page }) => {
   await dialog.getByRole('button', { name: 'Skicka', exact: true }).click();
   const forlopp = dialog.getByRole('progressbar');
   await expect(forlopp).toBeVisible();
-  await expect(dialog.getByRole('button', { name: 'Avbryt' })).toBeVisible();
   await expect(dialog.getByRole('status')).toContainText('Skickar kartorna');
   await expect(dialog.getByRole('status')).toContainText('Klart: ändringarna ligger på webbplatsen.');
-  await expect(dialog.getByRole('button', { name: 'Avbryt' })).toHaveCount(0);
   expect(r.fragor('POST', '/api/skicka')).toHaveLength(1);
   // Lägesraden läses om när jobbet är klart.
   await expect.poll(() => r!.fragor('GET', '/api/lage').length).toBeGreaterThanOrEqual(2);
@@ -152,17 +150,60 @@ test('kartlistan läses om när Skicka är klart i dialogen', async ({ page }) =
 
 test('Avbryt i förloppet anropar POST /api/jobb/:id/avbryt', async ({ page }) => {
   r = await startaRedigering(page, {
+    'GET /api/lage': lage({ jobb: 'p1' }),
+    ...jobbForlopp('p1', [{ tillstand: 'pagar', andel: 0.4, typ: 'publicera', meddelande: 'Publicerar torsk (1 av 2)' }]),
+  });
+  await page.goto(r.adress);
+  await expect(page.getByRole('progressbar', { name: 'Publicerar' })).toBeVisible();
+  await page.getByRole('button', { name: 'Avbryt' }).click();
+  await expect(page.getByText('Avbrutet')).toBeVisible();
+  expect(r.fragor('POST', '/api/jobb/p1/avbryt')).toHaveLength(1);
+});
+
+// Att döda R-processen stoppar inte git: skicka, börja om och hämta dataträdet har ingen Avbryt.
+test('Skicka går inte att avbryta, varken i dialogen eller i sidans jobbrad', async ({ page }) => {
+  r = await startaRedigering(page, {
     'GET /api/lage': lage({ ejSkickade: 2 }),
     'GET /api/skicka': SKICKAS,
     'POST /api/skicka': { jobb: 'j1' },
-    ...jobbForlopp('j1', [{ tillstand: 'pagar', andel: 0.4, meddelande: 'Skickar kartorna' }]),
+    ...jobbForlopp('j1', [{ tillstand: 'pagar', andel: 0.15, typ: 'skicka', meddelande: 'Skickar dataträdet till grenen data' }]),
   });
   await page.goto(r.adress);
   await page.getByRole('button', { name: 'Skicka till webbplatsen' }).click();
-  await page.getByRole('button', { name: 'Skicka', exact: true }).click();
-  await page.getByRole('button', { name: 'Avbryt' }).click();
-  await expect(page.getByText('Avbrutet')).toBeVisible();
-  expect(r.fragor('POST', '/api/jobb/j1/avbryt')).toHaveLength(1);
+  const dialog = page.getByRole('dialog', { name: 'Skicka till webbplatsen' });
+  await dialog.getByRole('button', { name: 'Skicka', exact: true }).click();
+  await expect(dialog.getByRole('status')).toContainText('Skickar dataträdet');
+  await expect(dialog.getByRole('button', { name: 'Avbryt' })).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Stäng' }).click();
+  await expect(page.getByRole('region', { name: 'Pågående arbete' }).getByRole('progressbar')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Avbryt' })).toHaveCount(0);
+  expect(r.fragor('POST', '/api/jobb/j1/avbryt')).toHaveLength(0);
+});
+
+for (const [typ, text] of [
+  ['hamta_data', 'Hämtar dataträdet från GitHub'],
+  ['borja_om', 'Sparar dina ändringar och hämtar kollegans version'],
+] as const) {
+  test(`${typ} i sidans jobbrad går inte att avbryta`, async ({ page }) => {
+    r = await startaRedigering(page, {
+      'GET /api/lage': lage({ jobb: 'h1' }),
+      ...jobbForlopp('h1', [{ tillstand: 'pagar', andel: 0.1, typ, meddelande: text }]),
+    });
+    await page.goto(r.adress);
+    await expect(page.getByRole('region', { name: 'Pågående arbete' }).getByRole('status')).toHaveText(text);
+    await expect(page.getByRole('button', { name: 'Avbryt' })).toHaveCount(0);
+  });
+}
+
+test('ett dataträd från en äldre version erbjuder Börja om', async ({ page }) => {
+  const hinder = 'Dataträdet hämtades med en äldre version av verktyget och skiljer sig från grenen data. Börja om från deras version.';
+  r = await startaRedigering(page, { 'GET /api/skicka': { ...SKICKAS, hinder: [hinder] } });
+  await page.goto(r.adress);
+  await page.getByRole('button', { name: 'Skicka till webbplatsen' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText(hinder)).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Skicka', exact: true })).toBeDisabled();
+  await expect(dialog.getByRole('button', { name: 'Börja om från deras version' })).toBeVisible();
 });
 
 test('Skicka med ett hinder: knappen Skicka är avstängd och "Börja om från deras version" sparar de egna ändringarna', async ({ page }) => {

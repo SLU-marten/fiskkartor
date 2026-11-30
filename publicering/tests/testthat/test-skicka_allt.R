@@ -267,3 +267,64 @@ test_that("grundkopian skickas inte men uppdateras efter en skickning", {
   local_mocked_bindings(.poster_pa_grenen = function(...) stop("hämtade grenen"))
   expect_length(vad_skickas(m$a)$kartor, 0)
 })
+
+# Dataträd som hämtades med en äldre version av hamta_data() saknar grundfilerna.
+utan_grund <- function(inst) unlink(file.path(inst$data, c(".fiskkartor-grund", ".fiskkartor-grund.json")))
+
+GAMMALT_TRAD <- paste("Dataträdet hämtades med en äldre version av verktyget och skiljer sig från grenen data.",
+                      "Börja om från deras version.")
+
+test_that("ett dataträd utan grund som är likadant som grenen får en grund och inget hinder", {
+  m <- skickamiljo()
+  pages <- raknare_pages()
+  utan_grund(m$a)
+  v <- vad_skickas(m$a)
+  expect_identical(v$hinder, character(0))
+  expect_length(v$kartor, 0)
+  expect_identical(.las_grund(m$a$data), git("-C", m$bar, "rev-parse", "data"))
+  expect_identical(readLines(file.path(m$a$data, ".fiskkartor-grund.json")),
+                   git("-C", m$bar, "show", "data:katalog/katalog.json"))
+  lagg_karta(m$a, "ny-1")
+  expect_no_warning(skicka_allt(m$a))
+  expect_match(git("-C", m$bar, "show", "data:katalog/katalog.json"), "ny-1", fixed = TRUE, all = FALSE)
+})
+
+test_that("ett dataträd utan grund som skiljer sig från grenen ger ett hinder och skickar inget", {
+  m <- skickamiljo()
+  pages <- raknare_pages()
+  lagg_karta(m$b, "fran-b")
+  skicka_allt(m$b)
+  data_efter_b <- git("-C", m$bar, "rev-parse", "data")
+  main_efter_b <- git("-C", m$bar, "rev-parse", "main")
+  utan_grund(m$a)
+  lagg_karta(m$a, "fran-a")
+  expect_true(GAMMALT_TRAD %in% vad_skickas(m$a)$hinder)
+  expect_null(.las_grund(m$a$data))
+  expect_error(skicka_allt(m$a), GAMMALT_TRAD, fixed = TRUE)
+  expect_identical(git("-C", m$bar, "rev-parse", "data"), data_efter_b)
+  expect_identical(git("-C", m$bar, "rev-parse", "main"), main_efter_b)
+  expect_false(any(grepl("fran-a", git("-C", m$bar, "show", "data:katalog/katalog.json"))))
+})
+
+test_that("en egen push som dog innan grunden skrevs ger inget hinder, och det som publicerats efter syns", {
+  m <- skickamiljo()
+  pages <- raknare_pages()
+  lagg_karta(m$a, "ny-1", katalog = FALSE)
+  verklig <- .git
+  with_mocked_bindings(
+    tryCatch(skicka_allt(m$a), doden = function(e) NULL),
+    .git = function(args, mapp = NULL, natverk = FALSE) {
+      ut <- verklig(args, mapp, natverk)
+      if (identical(args[1], "push")) stop(structure(class = c("doden", "condition"), list(message = "dog", call = NULL)))
+      ut
+    })
+  expect_match(git("-C", m$bar, "show", "data:katalog/katalog.json"), "ny-1", fixed = TRUE, all = FALSE)
+  expect_false(identical(.las_grund(m$a$data), git("-C", m$bar, "rev-parse", "data")))
+  lagg_karta(m$a, "efter-1", katalog = FALSE)
+  v <- vad_skickas(m$a)
+  expect_identical(v$hinder, character(0))
+  expect_identical(vapply(v$kartor, function(k) k$id, ""), "efter-1")
+  expect_identical(.las_grund(m$a$data), git("-C", m$bar, "rev-parse", "data"))
+  expect_no_error(skicka_allt(m$a))
+  expect_match(git("-C", m$bar, "show", "data:katalog/katalog.json"), "efter-1", fixed = TRUE, all = FALSE)
+})

@@ -165,9 +165,10 @@
                     "som medarbetare på GitHub-repot SLU-marten/fiskkartor.")
 
 #' Stegen vid start (i redigera() och efter PUT /api/installningar): hämtar main, startar jobbet
-#' hamta_data när dataträdet saknas eller är tomt och tar reda på om användaren får skicka. Fel blir
-#' meddelanden i Lage. `kanSkicka` är FALSE bara när GitHub säger nej; okänt (inget nätverk) räknas
-#' som ja, så att Skicka-dialogen kan förklara hindret när det är dags.
+#' hamta_data när dataträdet saknas eller är tomt (annars ordnas grunden, .ordna_grund, så att status och
+#' ejSkickade stämmer utan nätverk) och tar reda på om användaren får skicka. Fel blir meddelanden i
+#' Lage. `kanSkicka` är FALSE bara när GitHub säger nej; okänt (inget nätverk) räknas som ja, så att
+#' Skicka-dialogen kan förklara hindret när det är dags.
 .vid_start <- function(lage) {
   lage$startmeddelanden <- character(0)
   lage$kan_skicka <- TRUE
@@ -182,6 +183,13 @@
     r <- tryCatch(.starta_andrande(lage, "hamta_data", list(remote = .remote_av(inst$repo), mapp = inst$data)),
                   error = function(e) e)
     if (inherits(r, "error")) medd <- c(medd, paste("Dataträdet kunde inte hämtas:", conditionMessage(r)))
+  } else if (is.null(.aktivt_jobb(lage))) {
+    # Utan nätverk säger Skicka-dialogen till; här räcker det att grunden ordnas när det går.
+    hinder <- tryCatch({
+      remote <- .remote_av(inst$repo)
+      .ordna_grund(inst$data, remote, .data_nu(remote))
+    }, error = function(e) character(0))
+    medd <- c(medd, setdiff(hinder, .NAS_INTE))
   }
   kan <- tryCatch(git_lage(inst$repo)$kan_pusha, error = function(e) NA)
   lage$kan_skicka <- !isFALSE(kan)
@@ -568,7 +576,18 @@
   tryCatch(jobb_lage(id, .jobbmapp_i(lage)), error = function(e) .http_fel(404, "Jobbet finns inte."))
 }
 
-.api_avbryt <- function(req, lage, delar) avbryt_jobb(.jobb_id(lage, delar[[1]]), .jobbmapp_i(lage))
+# Jobb som skickar eller hämtar med Git går inte att avbryta: att döda R-processen stoppar inte git,
+# som kan gå klart ändå.
+.EJ_AVBRYTBARA <- c("skicka", "borja_om", "hamta_data")
+
+.api_avbryt <- function(req, lage, delar) {
+  id <- .jobb_id(lage, delar[[1]])
+  s <- tryCatch(jobb_lage(id, .jobbmapp_i(lage)), error = function(e) .http_fel(404, "Jobbet finns inte."))
+  if (isTRUE(s$typ %in% .EJ_AVBRYTBARA)) {
+    .http_fel(409, "Det här jobbet går inte att avbryta eftersom det skickar eller hämtar med Git.")
+  }
+  avbryt_jobb(id, .jobbmapp_i(lage))
+}
 
 .api_arter <- function(req, lage, delar) {
   inst <- .inst(lage)
