@@ -14,8 +14,37 @@ las_installningar <- function(fil = .installningsfil()) {
        data = if (is.null(j$data)) "" else as.character(j$data))
 }
 
-#' Sparar inställningarna efter att ha kontrollerat att `repo` har katalog/katalog.xlsx och att
-#' `filrot` finns. `data` får saknas. Sökvägarna sparas normaliserade med "/".
+.DATA_I_REPOT <- paste("Dataträdet får inte ligga i repot. Välj en mapp utanför repot, till exempel bredvid det.",
+                       "Verktyget hämtar dataträdet dit.")
+
+# En sökväg normaliserad med "/", också när den inte finns: den närmaste mappen som finns normaliseras
+# (symlänkar, som /tmp på macOS) och resten läggs till.
+.normaliserad <- function(sokvag) {
+  sokvag <- sub("(.)[/\\\\]+$", "\\1", sokvag)
+  rest <- character(0)
+  finns <- sokvag
+  while (!file.exists(finns) && !identical(dirname(finns), finns)) {
+    rest <- c(basename(finns), rest)
+    finns <- dirname(finns)
+  }
+  do.call(file.path, as.list(c(normalizePath(finns, winslash = "/", mustWork = FALSE), rest)))
+}
+
+# Sant när dataträdet `data` är repot eller ligger i det. Efter "Börja om" hamnar dataträdets gamla kopia
+# och mappen mina-andringar bredvid dataträdet, och i repot skulle de låsa Skicka (andra ändrade filer).
+.data_i_repot <- function(repo, data) {
+  if (is.null(data) || is.na(data) || !nzchar(data) || is.null(repo) || is.na(repo) || !nzchar(repo)) return(FALSE)
+  r <- .normaliserad(repo)
+  d <- .normaliserad(data)
+  if (.Platform$OS.type == "windows") {
+    r <- tolower(r)
+    d <- tolower(d)
+  }
+  identical(r, d) || .ar_inom(r, d)
+}
+
+#' Sparar inställningarna efter att ha kontrollerat att `repo` har katalog/katalog.xlsx, att `filrot`
+#' finns och att `data` (som får saknas) inte ligger i repot. Sökvägarna sparas normaliserade med "/".
 spara_installningar <- function(repo, filrot, data = "", fil = .installningsfil()) {
   if (!dir.exists(repo) || !file.exists(file.path(repo, "katalog", "katalog.xlsx"))) {
     stop(sprintf("Repomappen %s har ingen katalog/katalog.xlsx. Välj mappen där du klonat fiskkartor.", repo),
@@ -26,7 +55,8 @@ spara_installningar <- function(repo, filrot, data = "", fil = .installningsfil(
          call. = FALSE)
   }
   if (is.null(data) || is.na(data)) data <- ""
-  if (nzchar(data)) data <- normalizePath(data, winslash = "/", mustWork = FALSE)
+  if (.data_i_repot(repo, data)) stop(.DATA_I_REPOT, call. = FALSE)
+  if (nzchar(data)) data <- .normaliserad(data)
   dir.create(dirname(fil), recursive = TRUE, showWarnings = FALSE)
   jsonlite::write_json(list(repo = normalizePath(repo, winslash = "/"),
                             filrot = normalizePath(filrot, winslash = "/"), data = data),

@@ -358,6 +358,28 @@ test_that("PUT /api/installningar sparar och ger Lage", {
   s <- anropa(m, "PUT", "/api/installningar", list(repo = m$rot, filrot = m$filrot, data = m$data))
   expect_equal(s$status, 400L)
   expect_match(s$json$fel, "katalog/katalog.xlsx", fixed = TRUE)
+  # Dataträdet är obligatoriskt och får inte ligga i repot.
+  s <- anropa(m, "PUT", "/api/installningar", list(repo = m$repo, filrot = m$filrot, data = ""))
+  expect_equal(s$status, 400L)
+  expect_equal(s$json$fel, "Ange en mapp för dataträdet.")
+  s <- anropa(m, "PUT", "/api/installningar", list(repo = m$repo, filrot = m$filrot, data = file.path(m$repo, "_data")))
+  expect_equal(s$status, 400L)
+  expect_equal(s$json$fel, paste("Dataträdet får inte ligga i repot. Välj en mapp utanför repot, till exempel bredvid",
+                                 "det. Verktyget hämtar dataträdet dit."))
+  expect_equal(las_installningar(m$installningsfil)$data, m$data)
+})
+
+test_that("vid start säger verktyget till när dataträdet i inställningarna ligger i repot, och hämtar inget dit", {
+  m <- api_miljo(jobb = "aldrig")
+  testthat::local_mocked_bindings(git_lage = function(repo) list(kan_pusha = TRUE), hamta_main = function(repo) "")
+  i_repot <- file.path(m$repo, "_data")
+  jsonlite::write_json(list(repo = m$repo, filrot = m$filrot, data = i_repot), m$installningsfil, auto_unbox = TRUE)
+  .vid_start(m$lage)
+  l <- anropa(m, "GET", "/api/lage")$json
+  expect_true(paste("Dataträdet får inte ligga i repot. Välj en mapp utanför repot, till exempel bredvid det.",
+                    "Verktyget hämtar dataträdet dit.") %in% unlist(l$meddelanden))
+  expect_null(l$jobb)
+  expect_false(dir.exists(i_repot))
 })
 
 test_that("filfakta för en bra fil, en fil utan värden och en fil med fel koordinatsystem", {
@@ -702,6 +724,16 @@ test_that("POST /api/borja-om sparar de egna raderna i ett jobb", {
   expect_true(file.exists(j$resultat$fil))
   expect_equal(las_katalog(j$resultat$fil)$titel, "Min ändring")
   expect_equal(las_katalog(m$katalog)$titel[2], "Gädda uppväxt")
+  expect_equal(j$resultat$mapp, file.path(m$rot, "mina-andringar"))
+  expect_equal(j$resultat$kopior, list(j$resultat$fil))
+})
+
+test_that("POST /api/borja-om utan egna ändringar ger null och en tom lista", {
+  m <- api_miljo()
+  j <- jobbet(m, anropa(m, "POST", "/api/borja-om"))
+  expect_equal(j$tillstand, "klar")
+  s <- anropa(m, "GET", paste0("/api/jobb/", j$id))
+  expect_match(s$text, '"resultat":{"fil":null,"mapp":null,"kopior":[]}', fixed = TRUE)
 })
 
 test_that("GET /api/arter och POST /api/silhuett?art=... med en testbild", {

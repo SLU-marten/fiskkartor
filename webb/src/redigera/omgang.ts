@@ -1,7 +1,7 @@
 // Hjälpfunktioner för en ny omgång (Red-Omgang). Varje rad i omgången byggs av lager, i den här
-// ordningen: de gemensamma uppgifterna, förslagen för raden (ur filnamnet och från andra kartor över
-// samma art), värdena ur en uppladdad Exceltabell och sist det man har skrivit på raden. Ett senare lager
-// vinner. Här finns också kontrollen per rad, id som krockar, parningen av Excelrader, namnen i
+// ordningen: de gemensamma förslagen från andra kartor, förslagen för raden (ur filnamnet och från andra
+// kartor över samma art), det man har skrivit under Gemensamt, värdena ur en uppladdad Exceltabell och
+// sist det man har skrivit på raden. Ett senare lager vinner, så ett förslag ersätter aldrig något inskrivet. Här finns också kontrollen per rad, id som krockar, parningen av Excelrader, namnen i
 // tabellen, utfallet efter Publicera och en kö som begränsar hur många anrop som körs samtidigt.
 import type { Klass } from '../lib/katalog';
 import type { Filfakta, Forslag, KatalogKolumn, Rad, Status } from './api';
@@ -68,15 +68,18 @@ export function artensUppgifter(andra: Rad[]): (art: string | null) => Lager {
 }
 
 /**
- * Raden som den sparas: lagren i tur och ordning (gemensamt, förslag, Excel, egna), med den klassade
- * filen exakt som den valdes. Klasserna och deras ofärgade värden följer med varandra från samma lager.
- * Id:t följer titel och år så länge det inte är skrivet (i tabellen eller på raden); en sparad rad
- * behåller sitt id. `kalla` säger varifrån varje ifyllt värde kommer.
+ * Raden som den sparas: lagren i tur och ordning (gemensamma förslag, radens förslag, det inskrivna
+ * gemensamma, Excel, egna), med den klassade filen exakt som den valdes. `gemForslag` är de gemensamma
+ * fält som fortfarande är förslag från andra kartor; resten av det gemensamma är inskrivet och går före
+ * förslagen ur filnamnet (till exempel året). Klasserna och deras ofärgade värden följer med varandra från
+ * samma lager. Id:t följer titel och år så länge det inte är skrivet (i tabellen eller på raden); en sparad
+ * rad behåller sitt id. `kalla` säger varifrån varje ifyllt värde kommer.
  */
 export function sammanstall(
   gemensamt: Lager,
   r: Omgangsrad,
   arter: (art: string | null) => Lager = () => ({}),
+  gemForslag: readonly KatalogKolumn[] = [],
 ): { rad: Rad; kalla: Partial<Record<KatalogKolumn, Kalla>> } {
   const rad = tomRad();
   const kalla: Partial<Record<KatalogKolumn, Kalla>> = {};
@@ -93,8 +96,9 @@ export function sammanstall(
       }
     }
   };
-  lagg(gemensamt, 'gemensam', GEMENSAMMA);
+  lagg(gemensamt, 'gemensam', GEMENSAMMA.filter((f) => gemForslag.includes(f)));
   lagg(r.forslag, 'forslag');
+  lagg(gemensamt, 'gemensam', GEMENSAMMA.filter((f) => !gemForslag.includes(f)));
   lagg(r.excel, 'excel');
   lagg(r.egna, 'egen');
   // Ofärgade värden utan egna klasser i samma lager (till exempel bara i tabellen).

@@ -1,6 +1,6 @@
 <script lang="ts">
   // Tabellen i en ny omgång: en rad per karta med miniatyren (en knapp som visar kartan större), filens
-  // namn och titeln, arten med ikonen, livsstadiet och kontrollen. Fälten heter efter filen ("Art för
+  // namn och titeln, arten med ikonen, livsstadiet, året och kontrollen. Fälten heter efter filen ("Art för
   // Torsk_vuxen.tif"), så att varje rads fält går att skilja åt. Ett förslag ur filnamnet beskrivs för
   // skärmläsare; ett värde ur Exceltabellen märks "Från Excel". Kontrollen är text med ikon, och för
   // skärmläsare börjar den med "Varning:" eller "Att rätta:". Under titeln står om en kontinuerlig fil
@@ -47,6 +47,7 @@
       <th scope="col">Fil och titel</th>
       <th scope="col">Art</th>
       <th scope="col">Livsstadium</th>
+      <th scope="col">År</th>
       <th scope="col">Kontroll</th>
     </tr>
   </thead>
@@ -106,6 +107,17 @@
             {#each LIVSSTADIER as l (l)}<option value={l}>{l}</option>{/each}
           </select>
           {@render marke(v, i, 'livsstadium')}
+        </td>
+        <td class="ar">
+          <input
+            type="text"
+            inputmode="numeric"
+            aria-label="År för {v.namn}"
+            value={v.rad.ar ?? ''}
+            aria-describedby={markning(v, i, 'ar')}
+            oninput={(e) => satt(v, 'ar', e.currentTarget.value)}
+          />
+          {@render marke(v, i, 'ar')}
         </td>
         <td class="kontroll {b.typ}">
           {#if b.typ === 'vantar'}
@@ -239,6 +251,9 @@
   }
   .stadium {
     width: 130px;
+  }
+  .ar {
+    width: 84px;
   }
   .excel {
     display: inline-flex;

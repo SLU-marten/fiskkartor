@@ -204,13 +204,16 @@ skicka_allt <- function(inst, framsteg = function(andel, text) NULL) {
 #' började från, och ändrade silhuettfiler), dataträdet döps om till `<data>-gammal-<tid>`, sedan
 #' återställs katalog- och silhuettfilerna och repot ställs på origin/main (bara verktygets egna
 #' ej skickade commits försvinner, deras innehåll finns i kopiorna), main och grenen data hämtas.
-#' Ger sökvägen till Excelfilen, eller "" när det inte fanns några egna rader.
+#' Ger list(fil, mapp, kopior): Excelfilen med de egna raderna (NULL när inga rader behövde sparas),
+#' mappen mina-andringar (NULL när inget kopierades) och alla kopierade filer. Ett fel efter
+#' återställningen säger var kopiorna finns, eftersom de egna raderna då inte längre står i katalogen.
 borja_om <- function(inst) {
   repo <- inst$repo
   remote <- .remote_av(repo)
   verktygsfiler <- c(KATALOG_FILER, SILHUETT_FILER)
 
   # (a) Förkontroller. Inget ändras förrän alla är godkända.
+  if (.data_i_repot(repo, inst$data)) stop(.DATA_I_REPOT, call. = FALSE)
   gren <- tryCatch(.git(c("rev-parse", "--abbrev-ref", "HEAD"), repo)[1], error = function(e) NA_character_)
   if (!identical(gren, "main")) {
     stop(sprintf("Repot står på grenen %s, inte på main. Byt till main för att börja om.",
@@ -240,7 +243,8 @@ borja_om <- function(inst) {
   silhuetter <- .skilda_filer_mot_main(repo, SILHUETT_FILER, ref = bas)
   mapp <- file.path(dirname(inst$data), "mina-andringar")
   kopiera <- length(egna) > 0 || length(silhuetter) > 0
-  fil <- ""
+  fil <- NULL
+  kopior <- character(0)
   if (kopiera) {
     dir.create(mapp, recursive = TRUE, showWarnings = FALSE)
     tid0 <- format(Sys.time(), "%Y-%m-%d-%H%M")
@@ -259,9 +263,14 @@ borja_om <- function(inst) {
       tab <- .katalogtabell(rader, list(visas = ratext$visas[egna], ar = ratext$ar[egna]))
       fil <- file.path(mapp, namn(tid)[1])
       .skriv_atomiskt(function(tmp) writexl::write_xlsx(list(katalog = tab), tmp), fil)
+      kopior <- fil
     }
     for (i in seq_along(silhuetter)) {
-      file.copy(file.path(repo, silhuetter[i]), file.path(mapp, namn(tid)[1 + i]))
+      till <- file.path(mapp, namn(tid)[1 + i])
+      if (!file.copy(file.path(repo, silhuetter[i]), till)) {
+        stop(sprintf("Kunde inte spara en kopia av %s, så inget ändrades.", silhuetter[i]), call. = FALSE)
+      }
+      kopior <- c(kopior, till)
     }
   }
 
@@ -273,15 +282,19 @@ borja_om <- function(inst) {
     }
   }
 
-  # (d) Släng de egna ändringarna i verktygets filer och ställ repot på origin/main.
-  i_head <- .git(c("ls-tree", "-r", "--name-only", "HEAD", "--", verktygsfiler), repo)
-  if (length(i_head)) .git(c("checkout", "HEAD", "--", i_head), repo)
-  unlink(file.path(repo, setdiff(verktygsfiler, i_head)))
-  .git(c("reset", "--keep", "--quiet", "origin/main"), repo)
-
-  # (e) Main och (f) grenen data.
-  fel <- hamta_main(repo)
-  if (nzchar(fel)) stop(fel, call. = FALSE)
-  hamta_data(remote, inst$data)
-  fil
+  # (d) Släng de egna ändringarna i verktygets filer och ställ repot på origin/main, (e) hämta main och
+  # (f) grenen data. Från och med (d) står de egna raderna bara i kopiorna, så ett fel säger var de finns.
+  tryCatch({
+    i_head <- .git(c("ls-tree", "-r", "--name-only", "HEAD", "--", verktygsfiler), repo)
+    if (length(i_head)) .git(c("checkout", "HEAD", "--", i_head), repo)
+    unlink(file.path(repo, setdiff(verktygsfiler, i_head)))
+    .git(c("reset", "--keep", "--quiet", "origin/main"), repo)
+    fel <- hamta_main(repo)
+    if (nzchar(fel)) stop(fel, call. = FALSE)
+    hamta_data(remote, inst$data)
+  }, error = function(e) {
+    stop(paste(c(conditionMessage(e), if (kopiera) sprintf("Dina ändringar är sparade i %s.", mapp)), collapse = "\n"),
+         call. = FALSE)
+  })
+  list(fil = fil, mapp = if (kopiera) mapp else NULL, kopior = kopior)
 }

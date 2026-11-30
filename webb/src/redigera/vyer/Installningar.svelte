@@ -53,11 +53,9 @@
     </p>
   </div>
   <div class="falt">
-    <label for="inst-data">Dataträd (valfritt)</label>
-    <input id="inst-data" type="text" autocomplete="off" spellcheck="false" bind:value={data} aria-describedby="inst-data-hjalp" />
-    <p class="hjalp" id="inst-data-hjalp">
-      Mappen med datagrenens träd, där de publicerade kartfilerna ligger. Kan lämnas tom.
-    </p>
+    <label for="inst-data">Dataträd</label>
+    <input id="inst-data" type="text" required autocomplete="off" spellcheck="false" bind:value={data} aria-describedby="inst-data-hjalp" />
+    <p class="hjalp" id="inst-data-hjalp">En mapp utanför repot. Finns den inte hämtar verktyget dataträdet dit.</p>
   </div>
 
   {#if fel}

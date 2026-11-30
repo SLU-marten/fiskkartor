@@ -2,13 +2,14 @@
   // "Skicka till webbplatsen": en modal <dialog> som visar vad som skickas (GET /api/skicka), hindren
   // och förloppet. Fokus går till rubriken när dialogen öppnas, och Escape eller "Stäng" lämnar den.
   // Har någon annan skickat först erbjuds "Börja om från deras version" (POST /api/borja-om), som
-  // sparar de egna ändringarna i en Excelfil och hämtar deras version.
+  // sparar kopior av de egna ändringarna (SparadeAndringar visar var) och hämtar deras version.
   import { onDestroy, onMount } from 'svelte';
   import { ApiFel, andra, hamta, type BorjaOmResultat, type JobbSvar, type Skickas } from '../api';
   import { Jobbkorning } from '../jobb.svelte';
   import { laddaLage, lagestate } from '../lage.svelte';
   import { arAndrasSkick } from '../text';
   import Jobbrad from './Jobbrad.svelte';
+  import SparadeAndringar from './SparadeAndringar.svelte';
 
   // overlamna: jobbet som fortfarande pågår när dialogen stängs. Sidans jobbrad tar över det.
   type Props = { onstang: () => void; overlamna: (jobb: string) => void };
@@ -21,7 +22,7 @@
   let skickas = $state<Skickas | null>(null);
   let fel = $state<string | null>(null);
   let aktion = $state<'skicka' | 'borja_om' | null>(null);
-  let sparadFil = $state<{ fil: string | null } | null>(null);
+  let sparat = $state<BorjaOmResultat | null>(null);
   let upptagen = $state(false);
   const korning = new Jobbkorning();
 
@@ -62,7 +63,7 @@
       // kartlistan bakom dialogen läses om. Stängdes dialogen under jobbet gör sidans jobbrad det i stället.
       if (slut && slut.tillstand !== 'pagar') lagestate.klara++;
       if (slut?.tillstand === 'klar') {
-        if (typ === 'borja_om') sparadFil = (slut.resultat as BorjaOmResultat | null) ?? { fil: null };
+        if (typ === 'borja_om') sparat = (slut.resultat as BorjaOmResultat | null) ?? { fil: null, mapp: null, kopior: [] };
         await laddaLage();
       }
     } catch (e) {
@@ -146,14 +147,8 @@
   {#if korning.fel}
     <p class="felruta" role="alert">{korning.fel}</p>
   {/if}
-  {#if sparadFil}
-    <p class="notis">
-      {#if sparadFil.fil}
-        Dina egna ändringar är sparade i filen <code>{sparadFil.fil}</code>. Öppna den och gör ändringarna igen i verktyget.
-      {:else}
-        Inga egna ändringar behövde sparas.
-      {/if}
-    </p>
+  {#if sparat}
+    <SparadeAndringar resultat={sparat} />
   {/if}
 
   <div class="knappar">
@@ -222,8 +217,5 @@
     flex-wrap: wrap;
     justify-content: flex-end;
     gap: 0.75rem;
-  }
-  code {
-    overflow-wrap: anywhere;
   }
 </style>

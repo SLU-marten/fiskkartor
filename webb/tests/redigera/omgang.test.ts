@@ -42,7 +42,7 @@ const FORSLAG: Forslag = {
 };
 
 describe('sammanstall', () => {
-  it('gemensamt först, sedan förslagen ur filnamnet, sedan Excel och sist det man skrivit på raden', () => {
+  it('det inskrivna gemensamma går före förslagen ur filnamnet, Excel före båda och det man skrivit på raden före allt', () => {
     const r = { ...nyRad(FORSLAG.fil), ...franForslag(FORSLAG) };
     const gem = { projekt: 'NMK', citering: 'Florin m fl 2025', ar: '2024', sprak: 'sv' };
     const a = sammanstall(gem, r);
@@ -50,21 +50,36 @@ describe('sammanstall', () => {
       fil_klassad: FORSLAG.fil,
       projekt: 'NMK',
       citering: 'Florin m fl 2025',
-      ar: '2025',
+      ar: '2024',
       titel: 'Torsk vuxen västkusten',
       art: 'Torsk',
       livsstadium: 'Vuxen',
       omrade: 'västkusten',
       fil_kontinuerlig: FORSLAG.kontinuerlig[0],
-      id: 'torsk-vuxen-vastkusten-2025',
+      id: 'torsk-vuxen-vastkusten-2024',
       visas: null,
     });
-    expect(a.kalla).toMatchObject({ projekt: 'gemensam', ar: 'forslag', titel: 'forslag', id: 'forslag' });
+    expect(a.kalla).toMatchObject({ projekt: 'gemensam', ar: 'gemensam', titel: 'forslag', id: 'forslag' });
     expect(r.kandidater).toEqual(FORSLAG.kontinuerlig);
 
-    const b = sammanstall(gem, { ...r, excel: { titel: 'Torsk (tabell)', citering: 'Tabell 2025' }, egna: { art: 'Kolja', livsstadium: null } });
-    expect(b.rad).toMatchObject({ titel: 'Torsk (tabell)', citering: 'Tabell 2025', art: 'Kolja', livsstadium: null, id: 'torsk-tabell-2025' });
-    expect(b.kalla).toMatchObject({ titel: 'excel', citering: 'excel', art: 'egen', livsstadium: 'egen', id: 'forslag' });
+    // Utan inskrivet år gäller året ur filnamnet.
+    const utan = sammanstall({ ...gem, ar: null }, r);
+    expect(utan.rad).toMatchObject({ ar: '2025', id: 'torsk-vuxen-vastkusten-2025' });
+    expect(utan.kalla.ar).toBe('forslag');
+
+    const b = sammanstall(gem, { ...r, excel: { titel: 'Torsk (tabell)', citering: 'Tabell 2025', ar: '2023' }, egna: { art: 'Kolja', livsstadium: null } });
+    expect(b.rad).toMatchObject({ titel: 'Torsk (tabell)', citering: 'Tabell 2025', ar: '2023', art: 'Kolja', livsstadium: null, id: 'torsk-tabell-2023' });
+    expect(b.kalla).toMatchObject({ titel: 'excel', citering: 'excel', ar: 'excel', art: 'egen', livsstadium: 'egen', id: 'forslag' });
+    const c = sammanstall(gem, { ...r, excel: { ar: '2023' }, egna: { ar: '2022' } });
+    expect(c.rad.ar).toBe('2022');
+    expect(c.kalla.ar).toBe('egen');
+  });
+
+  it('ett gemensamt fält som fortfarande är ett förslag från andra kartor ger vika för förslaget ur filnamnet', () => {
+    const r = { ...nyRad(FORSLAG.fil), ...franForslag(FORSLAG) };
+    const a = sammanstall({ ar: '2019', projekt: 'NMK' }, r, undefined, ['ar', 'projekt']);
+    expect(a.rad).toMatchObject({ ar: '2025', projekt: 'NMK' });
+    expect(a.kalla).toMatchObject({ ar: 'forslag', projekt: 'gemensam' });
   });
 
   it('id:t följer titel och år tills det skrivs, och utan titel finns inget id', () => {

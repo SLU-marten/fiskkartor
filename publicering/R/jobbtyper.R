@@ -139,11 +139,12 @@ JOBBTYPER <- list(
          bygge = isTRUE(res$bygge))
   },
 
-  # Resultatet är { fil }: Excelfilen med de egna ändringarna, eller null när det inte fanns några.
+  # Resultatet är { fil, mapp, kopior }: Excelfilen med de egna raderna (null när inga rader behövde
+  # sparas), mappen mina-andringar (null när inget kopierades) och alla kopierade filer.
   borja_om = function(arg, framsteg) {
     framsteg(0.1, "Sparar dina ändringar och hämtar kollegans version")
-    fil <- borja_om(.inst_ur(arg$inst))
-    list(fil = if (nzchar(fil)) fil else NULL)
+    res <- borja_om(.inst_ur(arg$inst))
+    list(fil = res$fil, mapp = res$mapp, kopior = I(as.character(res$kopior)))
   },
 
   # Fil för fil, så att varje hash sparas i cachen direkt och en oläsbar fil inte stoppar resten.

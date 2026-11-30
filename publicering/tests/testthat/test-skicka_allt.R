@@ -137,7 +137,10 @@ test_that("borja_om sparar de egna raderna och hämtar på nytt", {
   df$titel[df$id == "a-1"] <- "Ändrad titel"
   skriv_katalog(df[, c(KATALOG_KOLUMNER, "utkast")], x)
   data_fore <- m$a$data
-  fil <- borja_om(m$a)
+  res <- borja_om(m$a)
+  fil <- res$fil
+  expect_identical(res$mapp, file.path(dirname(m$a$data), "mina-andringar"))
+  expect_identical(res$kopior, fil)
   expect_true(file.exists(fil))
   expect_match(basename(fil), "^mina-andringar-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{4}.*\\.xlsx$")
   expect_identical(dirname(fil), file.path(dirname(m$a$data), "mina-andringar"))
@@ -182,7 +185,7 @@ test_that("borja_om sparar inte kollegans ändringar som egna", {
   ror_rad(m$b, "a-1", "B:s titel")
   skicka_allt(m$b)
   lagg_karta(m$a, "egen-1", katalog = TRUE)
-  fil <- borja_om(m$a)
+  fil <- borja_om(m$a)$fil
   sparat <- las_katalog(fil)
   expect_identical(sparat$id, "egen-1")
   expect_setequal(las_katalog(file.path(m$a$repo, "katalog", "katalog.xlsx"))$id, c("a-1", "fran-b", "egen-1")[1:2])
@@ -193,9 +196,13 @@ test_that("borja_om sparar ändrade silhuettfiler och skriver ingen tom Excelfil
   m <- skickamiljo()
   skriv_fil(m$a$repo, "webb/src/assets/arter/silhuetter.json", "{\"Gädda\":{\"w\":2}}")
   skriv_fil(m$a$repo, "webb/src/assets/arter/monster-meny.svg", "<svg/>")
-  fil <- borja_om(m$a)
-  expect_identical(fil, "")
+  res <- borja_om(m$a)
+  expect_null(res$fil)
   mapp <- file.path(dirname(m$a$data), "mina-andringar")
+  expect_identical(res$mapp, mapp)
+  expect_length(res$kopior, 2)
+  expect_true(all(file.exists(res$kopior)))
+  expect_identical(dirname(res$kopior), rep(mapp, 2))
   expect_length(Sys.glob(file.path(mapp, "*.xlsx")), 0)
   j <- Sys.glob(file.path(mapp, "silhuetter-*.json"))
   expect_length(j, 1)
@@ -212,7 +219,7 @@ test_that("borja_om klarar en lokal commit som aldrig skickats", {
   git("-C", m$a$repo, "commit", "--quiet", "-m", "egen")
   lagg_karta(m$b, "fran-b")
   skicka_allt(m$b)
-  fil <- borja_om(m$a)
+  fil <- borja_om(m$a)$fil
   expect_identical(git("-C", m$a$repo, "rev-parse", "HEAD"), git("-C", m$bar, "rev-parse", "main"))
   expect_identical(git("-C", m$a$repo, "status", "--porcelain"), character(0))
   expect_identical(las_katalog(fil)$id, "egen-1")
@@ -327,4 +334,34 @@ test_that("en egen push som dog innan grunden skrevs ger inget hinder, och det s
   expect_identical(.las_grund(m$a$data), git("-C", m$bar, "rev-parse", "data"))
   expect_no_error(skicka_allt(m$a))
   expect_match(git("-C", m$bar, "show", "data:katalog/katalog.json"), "efter-1", fixed = TRUE, all = FALSE)
+})
+
+test_that("borja_om utan egna ändringar kopierar inget", {
+  m <- skickamiljo()
+  res <- borja_om(m$a)
+  expect_null(res$fil)
+  expect_null(res$mapp)
+  expect_identical(res$kopior, character(0))
+  expect_false(dir.exists(file.path(dirname(m$a$data), "mina-andringar")))
+})
+
+test_that("ett fel efter återställningen nämner mappen med de egna ändringarna", {
+  m <- skickamiljo()
+  lagg_karta(m$a, "egen-1")
+  local_mocked_bindings(hamta_data = function(remote, mapp, gren = "data") stop("Nätverket försvann.", call. = FALSE))
+  mapp <- file.path(dirname(m$a$data), "mina-andringar")
+  fel <- tryCatch(borja_om(m$a), error = conditionMessage)
+  expect_match(fel, "Nätverket försvann.", fixed = TRUE)
+  expect_match(fel, sprintf("Dina ändringar är sparade i %s.", mapp), fixed = TRUE)
+  expect_identical(las_katalog(Sys.glob(file.path(mapp, "*.xlsx")))$id, "egen-1")
+})
+
+test_that("borja_om vägrar ett dataträd i repot", {
+  m <- skickamiljo()
+  inst <- m$a
+  inst$data <- file.path(inst$repo, "_data")
+  head <- git("-C", inst$repo, "rev-parse", "HEAD")
+  expect_error(borja_om(inst), "Dataträdet får inte ligga i repot.", fixed = TRUE)
+  expect_identical(git("-C", inst$repo, "rev-parse", "HEAD"), head)
+  expect_false(dir.exists(file.path(inst$repo, "mina-andringar")))
 })

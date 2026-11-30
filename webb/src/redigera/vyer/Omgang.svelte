@@ -252,7 +252,7 @@
   const vyer = $derived.by((): Radvy[] => {
     void silhuetter;
     const namn = visningsnamn(omgang.rader.map((r) => r.fil));
-    const delar = omgang.rader.map((r, i) => ({ r, nyckel: filnyckel(r.fil), namn: namn[i], ...sammanstall(omgang.gemensamt, r, arter) }));
+    const delar = omgang.rader.map((r, i) => ({ r, nyckel: filnyckel(r.fil), namn: namn[i], ...sammanstall(omgang.gemensamt, r, arter, omgang.gemForslag) }));
     const idf = idFel(
       delar.map((d) => ({ id: d.rad.id, grundId: d.r.grund?.id ?? null })),
       katalogIds,
@@ -608,8 +608,8 @@
   <section class="ruta gemform" aria-labelledby="h-steg2">
     <h2 id="h-steg2" tabindex="-1">Gemensamt för alla {kartor(n)}</h2>
     <p class="under">
-      Det du fyller i här gäller alla kartor i omgången. Titel, art och livsstadium fyller du i för varje karta i nästa steg, där förslag ur filnamnen och
-      en Exceltabell går före det gemensamma.
+      Det du fyller i här gäller alla kartor i omgången och går före förslagen ur filnamnen, till exempel året. Titel, art och livsstadium fyller du i för
+      varje karta i nästa steg, där en Exceltabell och det du skriver för en karta går före det gemensamma.
     </p>
     <Formular
       rad={gemRad}

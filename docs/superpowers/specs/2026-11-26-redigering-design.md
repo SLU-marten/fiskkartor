@@ -131,7 +131,10 @@ Första gången frågar verktyget efter tre mappar och sparar dem för användar
 
 - **repot:** den lokala kopian av `SLU-marten/fiskkartor` (där `katalog/katalog.xlsx` ligger);
 - **källfilerna (`filrot`):** mappen som katalogens filvägar är relativa till;
-- **dataträdet:** mappen som `hamta_data()` fyller. Finns den inte hämtar verktyget den.
+- **dataträdet:** mappen som `hamta_data()` fyller, utanför repot (till exempel bredvid det). Finns den
+  inte hämtar verktyget den. Den är obligatorisk och får inte ligga i repot: efter "Börja om" hamnar
+  det gamla dataträdet och kopiorna av de egna ändringarna bredvid den, och i repot skulle de stoppa
+  Skicka.
 
 ### Var uppgifterna finns
 

@@ -74,7 +74,9 @@ export type SparaSvar = KartRad & { meddelanden?: string[] };
 export type FlerasvarMedMeddelanden = { andringar: Andring[]; meddelanden?: string[] };
 export type DoljSvar = { kartor: KartRad[]; meddelanden?: string[] };
 export type JobbSvar = { jobb: string };
-export type BorjaOmResultat = { fil: string | null };
+// fil: Excelfilen med de egna raderna (null när inga rader behövde sparas); mapp: mappen mina-andringar
+// (null när inget kopierades); kopior: alla kopierade filer (api-tillagg.md).
+export type BorjaOmResultat = { fil: string | null; mapp: string | null; kopior: string[] };
 export type FilerSvar = { mappar: string[]; filer: { namn: string; bytes: number }[] };
 export type ForhandsvisningResultat = { url: string; fil: string; epsg: number; hash: string };
 export type MiniatyrResultat = Record<string, string | null>;

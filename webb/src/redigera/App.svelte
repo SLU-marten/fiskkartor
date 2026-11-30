@@ -11,6 +11,7 @@
   import Jobbrad from './komponenter/Jobbrad.svelte';
   import Huvud from './komponenter/Huvud.svelte';
   import Skicka from './komponenter/Skicka.svelte';
+  import SparadeAndringar from './komponenter/SparadeAndringar.svelte';
   import { laddaLage, lagestate } from './lage.svelte';
   import { lank, tolkaRutt, type Vy } from './rutt';
   import { PUBLICERINGSTEXT } from './text';
@@ -42,7 +43,7 @@
     skalPublicering = null;
     const slut = await skal.starta(id);
     if (!slut) return;
-    if (slut.tillstand === 'klar' && slut.typ === 'borja_om') skalResultat = (slut.resultat as BorjaOmResultat | null) ?? { fil: null };
+    if (slut.tillstand === 'klar' && slut.typ === 'borja_om') skalResultat = (slut.resultat as BorjaOmResultat | null) ?? { fil: null, mapp: null, kopior: [] };
     if (slut.tillstand === 'klar' && slut.typ === 'publicera') skalPublicering = (slut.resultat as PubliceraResultat | null) ?? [];
     if (slut.tillstand !== 'pagar') lagestate.klara++;
     await laddaLage();
@@ -87,13 +88,7 @@
       <section class="jobbskal" aria-label="Pågående arbete">
         <Jobbrad jobb={skal.jobb} onavbryt={() => skal.avbryt()} />
         {#if skalResultat}
-          <p class="notis">
-            {#if skalResultat.fil}
-              Dina egna ändringar är sparade i filen <code>{skalResultat.fil}</code>. Öppna den och gör ändringarna igen i verktyget.
-            {:else}
-              Inga egna ändringar behövde sparas.
-            {/if}
-          </p>
+          <SparadeAndringar resultat={skalResultat} />
         {/if}
         {#if skalPublicering}
           <ul class="utfall">
@@ -173,9 +168,6 @@
     border: 1px solid var(--kortkant);
     border-radius: 4px;
     background: var(--yta);
-  }
-  code {
-    overflow-wrap: anywhere;
   }
   .utfall {
     margin: 0;

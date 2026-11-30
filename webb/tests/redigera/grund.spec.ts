@@ -9,6 +9,13 @@ test.afterEach(async () => {
   r = undefined;
 });
 
+// Hindren och Börja om-resultaten som servern ger dem (gitmain.R, skicka_allt.R, jobbtyper.R).
+const ANDRAS_MAIN = 'Någon annan har skickat till main. Börja om från deras version.';
+const ANDRAS_DATA = 'Någon annan har skickat till grenen data sedan dataträdet hämtades. Börja om från deras version.';
+const EGEN_MAPP = 'C:/Users/m/mina-andringar';
+const EGEN_XLSX = `${EGEN_MAPP}/mina-andringar-2026-11-30-1412.xlsx`;
+const INGET_SPARAT = { fil: null, mapp: null, kopior: [] as string[] };
+
 const SKICKAS = {
   kartor: [
     { id: 'torsk-test', titel: 'Torsk, vuxen, NMK 2020' },
@@ -32,8 +39,14 @@ test('inställningarna visas första gången och sparas med PUT /api/installning
 
   await page.getByLabel('Repo', { exact: false }).fill('C:/fiskkartor');
   await page.getByLabel('Källfiler', { exact: false }).fill('N:/kartor');
-  await page.getByLabel('Dataträd', { exact: false }).fill('C:/fiskkartor-data');
   await expect(page.getByText('mappen där du klonat fiskkartor', { exact: false })).toBeVisible();
+  // Dataträdet är obligatoriskt och ska ligga utanför repot.
+  const data = page.getByLabel('Dataträd', { exact: true });
+  await expect(data).toHaveAccessibleDescription('En mapp utanför repot. Finns den inte hämtar verktyget dataträdet dit.');
+  await page.getByRole('button', { name: 'Spara inställningarna' }).click();
+  await expect(data).toBeFocused();
+  expect(r.fragor('PUT', '/api/installningar')).toHaveLength(0);
+  await data.fill('C:/fiskkartor-data');
   await page.getByRole('button', { name: 'Spara inställningarna' }).click();
 
   await expect(page.getByRole('heading', { level: 1, name: 'Kartor' })).toBeVisible();
@@ -50,6 +63,7 @@ test('ett fel från servern visas vid inställningarna', async ({ page }) => {
   await page.goto(r.adress);
   await page.getByLabel('Repo', { exact: false }).fill('C:/fiskkartor');
   await page.getByLabel('Källfiler', { exact: false }).fill('N:/kartor');
+  await page.getByLabel('Dataträd', { exact: true }).fill('C:/fiskkartor-data');
   await page.getByRole('button', { name: 'Spara inställningarna' }).click();
   await expect(page.getByRole('alert')).toContainText('Filmappen N:/kartor finns inte');
   await expect(page.getByRole('heading', { level: 1, name: 'Inställningar' })).toBeVisible();
@@ -211,12 +225,12 @@ test('Skicka med ett hinder: knappen Skicka är avstängd och "Börja om från d
     'GET /api/lage': lage({ ejSkickade: 2 }),
     'GET /api/skicka': {
       ...SKICKAS,
-      hinder: ['Någon annan har skickat till main. Starta om verktyget så hämtas ändringarna, och försök sedan igen.'],
+      hinder: ['Någon annan har skickat till main. Börja om från deras version.'],
     },
     'POST /api/borja-om': { jobb: 'b1' },
     ...jobbForlopp('b1', [
-      { tillstand: 'pagar', andel: null, meddelande: 'Hämtar main' },
-      { tillstand: 'klar', andel: 1, meddelande: 'Klart', resultat: { fil: 'C:/Users/m/egna-andringar.xlsx' } },
+      { tillstand: 'pagar', andel: null, typ: 'borja_om', meddelande: 'Sparar dina ändringar och hämtar kollegans version' },
+      { tillstand: 'klar', andel: 1, typ: 'borja_om', meddelande: 'Klart', resultat: { fil: EGEN_XLSX, mapp: EGEN_MAPP, kopior: [EGEN_XLSX] } },
     ]),
   });
   await page.goto(r.adress);
@@ -225,15 +239,34 @@ test('Skicka med ett hinder: knappen Skicka är avstängd och "Börja om från d
   await expect(dialog.getByText('Någon annan har skickat till main.')).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Skicka', exact: true })).toBeDisabled();
   await dialog.getByRole('button', { name: 'Börja om från deras version' }).click();
-  await expect(dialog.getByText('C:/Users/m/egna-andringar.xlsx')).toBeVisible();
+  const sparat = dialog.getByRole('status').filter({ hasText: 'Dina egna ändringar är sparade' });
+  await expect(sparat).toContainText(`Dina egna ändringar är sparade i mappen ${EGEN_MAPP}:`);
+  await expect(sparat.getByRole('listitem')).toHaveText(['mina-andringar-2026-11-30-1412.xlsx']);
+  await expect(dialog.getByText('Inga egna ändringar behövde sparas.')).toHaveCount(0);
   expect(r.fragor('POST', '/api/borja-om')).toHaveLength(1);
+});
+
+test('Börja om som bara sparade silhuetter visar mappen och filerna', async ({ page }) => {
+  const kopior = [`${EGEN_MAPP}/silhuetter-2026-11-30-1412.json`, `${EGEN_MAPP}/monster-meny-2026-11-30-1412.svg`];
+  r = await startaRedigering(page, {
+    'GET /api/skicka': { ...SKICKAS, hinder: [ANDRAS_DATA] },
+    'POST /api/borja-om': { jobb: 'b1' },
+    ...jobbForlopp('b1', [{ tillstand: 'klar', andel: 1, typ: 'borja_om', meddelande: 'Klart', resultat: { fil: null, mapp: EGEN_MAPP, kopior } }]),
+  });
+  await page.goto(r.adress);
+  await page.getByRole('button', { name: 'Skicka till webbplatsen' }).click();
+  await page.getByRole('button', { name: 'Börja om från deras version' }).click();
+  const sparat = page.getByRole('status').filter({ hasText: 'Dina egna ändringar är sparade' });
+  await expect(sparat).toContainText(`Dina egna ändringar är sparade i mappen ${EGEN_MAPP}:`);
+  await expect(sparat.getByRole('listitem')).toHaveText(['silhuetter-2026-11-30-1412.json', 'monster-meny-2026-11-30-1412.svg']);
+  await expect(page.getByText('Inga egna ändringar behövde sparas.')).toHaveCount(0);
 });
 
 test('Börja om utan egna ändringar säger det', async ({ page }) => {
   r = await startaRedigering(page, {
-    'GET /api/skicka': { ...SKICKAS, hinder: ['Någon annan har skickat till data. Starta om.'] },
+    'GET /api/skicka': { ...SKICKAS, hinder: [ANDRAS_DATA] },
     'POST /api/borja-om': { jobb: 'b1' },
-    ...jobbForlopp('b1', [{ tillstand: 'klar', andel: 1, meddelande: 'Klart', resultat: { fil: null } }]),
+    ...jobbForlopp('b1', [{ tillstand: 'klar', andel: 1, typ: 'borja_om', meddelande: 'Klart', resultat: INGET_SPARAT }]),
   });
   await page.goto(r.adress);
   await page.getByRole('button', { name: 'Skicka till webbplatsen' }).click();
@@ -262,6 +295,7 @@ test('ändrande anrop har X-Fiskkartor', async ({ page }) => {
   await page.goto(r.adress);
   await page.getByLabel('Repo', { exact: false }).fill('C:/fiskkartor');
   await page.getByLabel('Källfiler', { exact: false }).fill('N:/kartor');
+  await page.getByLabel('Dataträd', { exact: true }).fill('C:/fiskkartor-data');
   await page.getByRole('button', { name: 'Spara inställningarna' }).click();
   await page.getByRole('button', { name: 'Skicka till webbplatsen' }).click();
   await page.getByRole('button', { name: 'Skicka', exact: true }).click();
@@ -285,13 +319,14 @@ test('axe utan anmärkningar', async ({ page }) => {
   // Med felet visat.
   await page.getByLabel('Repo', { exact: false }).fill('x');
   await page.getByLabel('Källfiler', { exact: false }).fill('y');
+  await page.getByLabel('Dataträd', { exact: true }).fill('z');
   await page.getByRole('button', { name: 'Spara inställningarna' }).click();
   await expect(page.getByRole('alert')).toBeVisible();
   expect(await granska(page)).toEqual([]);
 
   // Kartvyn med sidhuvudet och ett meddelande, och med Skicka-dialogen öppen, med och utan hinder.
   r.satt('GET /api/lage', lage({ ejSkickade: 3, meddelanden: ['Den gemensamma disken går inte att nå.'] }));
-  r.satt('GET /api/skicka', { ...SKICKAS, hinder: ['Någon annan har skickat till main. Starta om.'] });
+  r.satt('GET /api/skicka', { ...SKICKAS, hinder: [ANDRAS_MAIN] });
   await page.reload();
   await expect(page.getByText('3 ändringar är inte skickade')).toBeVisible();
   expect(await granska(page)).toEqual([]);
@@ -370,6 +405,7 @@ test('jobbraden visas efter första sparade inställningarna när servern starta
   await page.goto(r.adress);
   await page.getByLabel('Repo', { exact: false }).fill('C:/fiskkartor');
   await page.getByLabel('Källfiler', { exact: false }).fill('N:/kartor');
+  await page.getByLabel('Dataträd', { exact: true }).fill('C:/fiskkartor-data');
   await page.getByRole('button', { name: 'Spara inställningarna' }).click();
   await expect(page.getByRole('progressbar')).toBeVisible();
   await expect(page.getByText('Hämtar dataträdet', { exact: true }).first()).toBeVisible();
@@ -378,7 +414,7 @@ test('jobbraden visas efter första sparade inställningarna när servern starta
 
 const BORJA_OM = {
   'GET /api/lage': lage({ ejSkickade: 2 }),
-  'GET /api/skicka': { ...SKICKAS, hinder: ['Någon annan har skickat till main. Starta om.'] },
+  'GET /api/skicka': { ...SKICKAS, hinder: [ANDRAS_MAIN] },
 };
 
 test('stängs dialogen under Börja om visar sidans jobbrad resultatet', async ({ page }) => {
@@ -388,7 +424,7 @@ test('stängs dialogen under Börja om visar sidans jobbrad resultatet', async (
     ...jobbForlopp('b1', [
       { tillstand: 'pagar', andel: null, typ: 'borja_om', meddelande: 'Hämtar main' },
       { tillstand: 'pagar', andel: null, typ: 'borja_om', meddelande: 'Hämtar main' },
-      { tillstand: 'klar', andel: 1, typ: 'borja_om', meddelande: 'Klart', resultat: { fil: 'C:/Users/m/egna.xlsx' } },
+      { tillstand: 'klar', andel: 1, typ: 'borja_om', meddelande: 'Klart', resultat: { fil: EGEN_XLSX, mapp: EGEN_MAPP, kopior: [EGEN_XLSX] } },
     ]),
   });
   await page.goto(r.adress);
@@ -397,7 +433,9 @@ test('stängs dialogen under Börja om visar sidans jobbrad resultatet', async (
   await expect(page.getByRole('progressbar')).toBeVisible();
   await page.getByRole('button', { name: 'Stäng' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(page.getByText('C:/Users/m/egna.xlsx')).toBeVisible();
+  const sparat = page.getByRole('region', { name: 'Pågående arbete' }).getByRole('status').filter({ hasText: 'Dina egna ändringar är sparade' });
+  await expect(sparat).toContainText(`Dina egna ändringar är sparade i mappen ${EGEN_MAPP}:`);
+  await expect(sparat.getByRole('listitem')).toHaveText(['mina-andringar-2026-11-30-1412.xlsx']);
 });
 
 test('stängs dialogen medan POST /api/borja-om väntar tar sidan över jobbet, en gång', async ({ page }) => {
@@ -407,7 +445,7 @@ test('stängs dialogen medan POST /api/borja-om väntar tar sidan över jobbet, 
       await new Promise((k) => setTimeout(k, 400));
       return { jobb: 'b1' };
     },
-    ...jobbForlopp('b1', [{ tillstand: 'klar', andel: 1, typ: 'borja_om', meddelande: 'Klart', resultat: { fil: null } }]),
+    ...jobbForlopp('b1', [{ tillstand: 'klar', andel: 1, typ: 'borja_om', meddelande: 'Klart', resultat: INGET_SPARAT }]),
   });
   await page.goto(r.adress);
   await page.getByRole('button', { name: 'Skicka till webbplatsen' }).click();

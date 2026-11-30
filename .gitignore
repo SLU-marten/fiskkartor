@@ -8,3 +8,8 @@ webb/playwright-report/
 webb/perf/
 .superpowers/
 _data/
+# Excels låsfil när en fil är öppen, och systemfiler från macOS och Windows: de får inte stoppa Skicka.
+~$*
+.DS_Store
+Thumbs.db
+desktop.ini

@@ -142,3 +142,33 @@ test_that(".git_utfall kör git med LC_ALL och LANGUAGE satta till C och återst
   expect_identical(Sys.getenv("LC_ALL"), "C.UTF-8")
   expect_identical(Sys.getenv("LANGUAGE"), "sv")
 })
+
+test_that("Excels låsfil och systemfiler från macOS och Windows räknas inte som andra ändrade filer", {
+  ignorera <- test_path("..", "..", "..", ".gitignore")
+  skip_if_not(file.exists(ignorera), "repots .gitignore finns inte här")
+  m <- main_repo()
+  file.copy(ignorera, file.path(m$klon, ".gitignore"))
+  git("-C", m$klon, "add", ".gitignore")
+  git("-C", m$klon, "commit", "--quiet", "-m", "gitignore")
+  git("-C", m$klon, "push", "--quiet", "origin", "main")
+  skriv_fil(m$klon, "katalog/~$katalog.xlsx", "lås")
+  skriv_fil(m$klon, "katalog/.DS_Store", "x")
+  skriv_fil(m$klon, "webb/Thumbs.db", "x")
+  skriv_fil(m$klon, "katalog/desktop.ini", "x")
+  l <- git_lage(m$klon)
+  expect_identical(l$andrade, character(0))
+  expect_true(l$ren)
+})
+
+test_that("main-hindret och startens krock pekar på Börja om från deras version", {
+  expect_identical(.hinder_lage(list(gren = "main", andrade = character(0), efter = 1L, kan_pusha = TRUE)),
+                   "Någon annan har skickat till main. Börja om från deras version.")
+  m <- main_repo()
+  k2 <- klona_till(m$bar, "annan")
+  skriv_fil(k2, "katalog/katalog.xlsx", "deras")
+  git("-C", k2, "commit", "--quiet", "-am", "deras")
+  git("-C", k2, "push", "--quiet", "origin", "main")
+  skriv_fil(m$klon, "katalog/katalog.xlsx", "min")
+  expect_identical(hamta_main(m$klon),
+                   "Dina egna ändringar krockar med det som hämtades från main. Börja om från deras version under Skicka till webbplatsen.")
+})

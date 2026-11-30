@@ -57,8 +57,9 @@ dem senare under **Inställningar** längst ner på sidan.
 
 - **Repo:** mappen där du klonat fiskkartor från GitHub (den med `katalog/katalog.xlsx`).
 - **Källfiler:** mappen på den gemensamma disken där kartornas rasterfiler (`.tif`) ligger.
-- **Dataträd (valfritt):** mappen där de publicerade kartfilerna ligger. Är mappen tom hämtar verktyget
-  dataträdet från GitHub, vilket syns som "Hämtar dataträdet" överst på sidan.
+- **Dataträd:** en mapp utanför repot, till exempel bredvid det, där de publicerade kartfilerna ligger.
+  Finns den inte (eller är den tom) hämtar verktyget dataträdet dit från GitHub, vilket syns som "Hämtar
+  dataträdet" överst på sidan. Dataträdet får inte ligga i repot.
 
 Vid varje start hämtar verktyget det senaste från `main`, så att du ser andras ändringar.
 
@@ -95,12 +96,17 @@ på <https://slu-marten.github.io/fiskkartor/>.
 Har någon annan skickat sedan du började säger dialogen det, och Skicka går inte att trycka på:
 
 - "Någon annan har skickat till grenen data sedan dataträdet hämtades. Börja om från deras version."
-  **Börja om från deras version** sparar dina egna ändrade rader i en Excelfil i mappen `mina-andringar`
-  bredvid dataträdet, byter namn på ditt gamla dataträd (`…-gammal-<tid>`) och hämtar deras version.
-  Öppna Excelfilen och gör ändringarna igen i verktyget.
-- "Någon annan har skickat till main." Starta om verktyget, så hämtas ändringarna, och skicka igen.
-  Säger verktyget vid starten att dina ändringar krockar med det som hämtades, använder du **Börja om
-  från deras version** i stället.
+- "Någon annan har skickat till main. Börja om från deras version."
+- "Dataträdet hämtades med en äldre version av verktyget och skiljer sig från grenen data. Börja om från
+  deras version." (ett dataträd som hämtades innan verktyget började hålla reda på grenen)
+
+**Börja om från deras version** sparar kopior av dina egna ändringar (de ändrade raderna i en Excelfil och
+ändrade silhuetter) i mappen `mina-andringar` bredvid dataträdet, byter namn på ditt gamla dataträd
+(`…-gammal-<tid>`) och hämtar deras version. Verktyget visar mappen och filerna. Öppna Excelfilen och gör
+ändringarna igen i verktyget. Säger verktyget vid starten "Dina egna ändringar krockar med det som hämtades
+från main. Börja om från deras version under Skicka till webbplatsen." gör du likadant.
+
+Att skicka, börja om och hämta dataträdet går inte att avbryta, eftersom Git kan gå klart ändå.
 
 ### Om något går fel
 
@@ -117,6 +123,7 @@ Har någon annan skickat sedan du började säger dialogen det, och Skicka går 
 | Git är inte inloggat mot GitHub på den här datorn. | Öppna repot i en terminal och kör `git fetch` en gång för att logga in. |
 | Du kan ändra och publicera här, men inte skicka till webbplatsen. | Be Mårten lägga till dig som medarbetare på GitHub-repot. |
 | Repot står på grenen …, inte på main. / Andra filer är ändrade: … | Verktyget skickar bara katalogen och silhuetterna från `main`. Byt till `main`, och spara eller släng andra ändringar. |
+| Dataträdet får inte ligga i repot. | Välj en mapp utanför repot under **Inställningar**, till exempel bredvid det. Verktyget hämtar dataträdet dit. |
 | Raden … har ändrats i Excel sedan du öppnade den. | Någon har ändrat just den raden i `katalog.xlsx`. Tryck **Läs in raden igen** och gör ändringen på nytt. |
 | Ett jobb pågår redan. | Vänta tills förloppet överst på sidan är klart. |
 | Saknar giltig kaka. / Fel nyckel. | Öppna adressen som står i verktygets fönster; varje start ger en ny adress. |

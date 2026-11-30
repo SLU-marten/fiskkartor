@@ -26,3 +26,22 @@ test_that("spara_installningar felar för repo utan katalog eller filrot som sak
   expect_error(spara_installningar(repo, file.path(d, "finns-inte"), fil = fil), "filrot|Filmappen")
   expect_false(file.exists(fil))
 })
+
+test_that("dataträdet får inte ligga i repot", {
+  d <- withr::local_tempdir()
+  repo <- file.path(d, "repo")
+  skriv_fil(repo, "katalog/katalog.xlsx")
+  rot <- file.path(d, "filrot")
+  dir.create(rot)
+  fil <- file.path(d, "i.json")
+  text <- paste("Dataträdet får inte ligga i repot. Välj en mapp utanför repot, till exempel bredvid det.",
+                "Verktyget hämtar dataträdet dit.")
+  expect_error(spara_installningar(repo, rot, file.path(repo, "_data"), fil = fil), text, fixed = TRUE)
+  expect_error(spara_installningar(repo, rot, file.path(repo, "a", "b"), fil = fil), text, fixed = TRUE)
+  expect_error(spara_installningar(repo, rot, repo, fil = fil), text, fixed = TRUE)
+  expect_error(spara_installningar(repo, rot, paste0(repo, "/"), fil = fil), text, fixed = TRUE)
+  expect_false(file.exists(fil))
+  # Bredvid repot, också med ett namn som börjar som repots.
+  spara_installningar(repo, rot, file.path(d, "repo-data"), fil = fil)
+  expect_identical(las_installningar(fil)$data, file.path(normalizePath(d, winslash = "/"), "repo-data"))
+})

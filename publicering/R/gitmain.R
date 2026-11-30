@@ -58,7 +58,7 @@ hamta_main <- function(repo) {
   if (r$ok) return("")
   text <- paste(r$utskrift, collapse = "\n")
   if (grepl("overwritten|local changes|uncommitted", text, ignore.case = TRUE)) {
-    return("Dina egna ändringar krockar med det som hämtades från main. Spara eller släng ändringarna och försök igen.")
+    return("Dina egna ändringar krockar med det som hämtades från main. Börja om från deras version under Skicka till webbplatsen.")
   }
   if (grepl("fast-forward|diverg", text, ignore.case = TRUE)) {
     return("Dina egna commits på main krockar med andras ändringar, så main kan inte hämtas automatiskt. Be Mårten om hjälp.")
@@ -82,7 +82,7 @@ hamta_main <- function(repo) {
                                 paste(lage$andrade, collapse = ", ")))
   }
   if (isTRUE(lage$efter > 0)) {
-    hinder <- c(hinder, "Någon annan har skickat till main. Starta om verktyget så hämtas ändringarna, och försök sedan igen.")
+    hinder <- c(hinder, "Någon annan har skickat till main. Börja om från deras version.")
   }
   if (is.na(lage$efter) || !isTRUE(lage$kan_pusha)) {
     if (identical(lage$kan_pusha, FALSE)) {

@@ -179,6 +179,8 @@
   if (nzchar(fel)) medd <- c(medd, fel)
   if (!nzchar(inst$data)) {
     medd <- c(medd, "Ange en mapp för dataträdet i inställningarna.")
+  } else if (.data_i_repot(inst$repo, inst$data)) {
+    medd <- c(medd, .DATA_I_REPOT)
   } else if (.datamapp_tom(inst$data)) {
     r <- tryCatch(.starta_andrande(lage, "hamta_data", list(remote = .remote_av(inst$repo), mapp = inst$data)),
                   error = function(e) e)
@@ -331,7 +333,8 @@
   repo <- .text_ur(k$repo)
   filrot <- .text_ur(k$filrot)
   if (is.na(repo) || is.na(filrot)) .http_fel(400, "Ange repomappen och filmappen.")
-  data <- if (is.na(.text_ur(k$data))) "" else .text_ur(k$data)
+  data <- .text_ur(k$data)
+  if (is.na(data)) .http_fel(400, "Ange en mapp för dataträdet.")
   tryCatch(spara_installningar(repo, filrot, data, fil = lage$installningsfil),
            error = function(e) .http_fel(400, conditionMessage(e)))
   .vid_start(lage)

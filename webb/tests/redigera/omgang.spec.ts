@@ -229,6 +229,34 @@ test('de gemensamma uppgifterna gäller alla rader', async ({ page }) => {
   await expect(fot(page)).toContainText('2 att rätta');
 });
 
+test('ett inskrivet gemensamt år går före året ur filnamnet, och året syns och går att ändra per rad', async ({ page }) => {
+  await oppna(page);
+  await valjFiler(page, [TORSK, KOLJA]);
+  await page.getByLabel('År', { exact: true }).fill('2023');
+  await gemensamt(page);
+  const gem = page.getByRole('region', { name: 'Gemensamt för alla 2 kartor' });
+  await expect(gem.locator('dl > div').filter({ hasText: /^År/ }).locator('dd')).toHaveText('2023');
+  await expect(page.getByLabel(`År för ${TORSK}`)).toHaveValue('2023');
+  await expect(page.getByLabel(`År för ${KOLJA}`)).toHaveValue('2023');
+  await expect(page.getByLabel(`År för ${TORSK}`)).not.toHaveAccessibleDescription(/Förslag/);
+  const torsk2023 = ID(TORSK).replace(/2025$/, '2023');
+  await expect.poll(() => r!.fragor('POST', '/api/kontrollera').some((f) => f.json.rad.id === torsk2023 && f.json.rad.ar === '2023')).toBe(true);
+
+  // Ett år som skrivs på raden går före det gemensamma.
+  await page.getByLabel(`År för ${KOLJA}`).fill('2021');
+  await expect.poll(() => r!.fragor('POST', '/api/kontrollera').some((f) => f.json.rad.fil_klassad === sokvag(KOLJA) && f.json.rad.ar === '2021')).toBe(true);
+  await expect(page.getByLabel(`År för ${TORSK}`)).toHaveValue('2023');
+
+  // Utan gemensamt år får raderna året ur filnamnet igen (utom den som har ett eget).
+  await gem.getByRole('button', { name: 'Ändra' }).click();
+  await page.getByLabel('År', { exact: true }).fill('');
+  await page.getByRole('button', { name: 'Fortsätt' }).click();
+  await expect(page.getByLabel(`År för ${TORSK}`)).toHaveValue('2025');
+  await expect(page.getByLabel(`År för ${TORSK}`)).toHaveAccessibleDescription(/Förslag ur filnamnet/);
+  await expect(page.getByLabel(`År för ${KOLJA}`)).toHaveValue('2021');
+  expect(await granska(page)).toEqual([]);
+});
+
 test('en rad per karta med miniatyr, förslag och kontroll', async ({ page }) => {
   await oppna(page);
   await valjFiler(page);
@@ -236,7 +264,9 @@ test('en rad per karta med miniatyr, förslag och kontroll', async ({ page }) =>
   await gemensamt(page);
   await expect(page.locator('tbody tr')).toHaveCount(5);
   await expect(page.getByRole('table')).toHaveAccessibleName(/Kartorna i omgången/);
-  await expect(page.getByRole('columnheader')).toHaveText(['Karta', 'Fil och titel', 'Art', 'Livsstadium', 'Kontroll']);
+  await expect(page.getByRole('columnheader')).toHaveText(['Karta', 'Fil och titel', 'Art', 'Livsstadium', 'År', 'Kontroll']);
+  await expect(page.getByLabel(`År för ${TORSK}`)).toHaveValue('2025');
+  await expect(page.getByLabel(`År för ${TORSK}`)).toHaveAccessibleDescription(/Förslag ur filnamnet/);
 
   // Ett anrop för förslagen och ett jobb för miniatyrerna, med sökvägarna exakt som servern listade dem.
   const alla = [...FYRA, GADDA].map(sokvag);
