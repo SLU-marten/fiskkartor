@@ -464,6 +464,9 @@ const ekoSpara = (status: Status, version: number | null) => (f: Fraga) => ({ ..
 async function fyllNyKarta(page: Page) {
   await valjFil(page, 'Välj fil', ['NMK Yngel'], /^Torsk_uppvaxt_ostkusten_2025\.tif/);
   await page.getByLabel('Citering').fill('Florin m fl 2025');
+  // Klasserna föreslås först när filens värden är lästa (tabellen har standardrader redan före det):
+  // vänta på förslagsmärket innan raden sparas, annars sparas raden utan klasser.
+  await expect(page.locator('#falt-klasser-forslag')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Publicera', exact: true })).toBeEnabled();
 }
 
@@ -476,8 +479,8 @@ test('Spara utkast sparar med visas utkast', async ({ page }) => {
   const meddelande = page.getByText('Utkastet är sparat.');
   await expect(meddelande).toBeVisible();
   await expect(meddelande).toBeFocused();
+  await expect.poll(() => r!.fragor('PUT', `/api/kartor/${ID}`).length).toBe(1);
   const put = r!.fragor('PUT', `/api/kartor/${ID}`);
-  expect(put).toHaveLength(1);
   expect(put[0].json.grund).toBeNull();
   expect(put[0].json.rad).toMatchObject({
     id: ID, titel: 'Torsk uppväxt ostkusten', visas: 'utkast', fil_klassad: FIL, fil_kontinuerlig: KONT, citering: 'Florin m fl 2025',
