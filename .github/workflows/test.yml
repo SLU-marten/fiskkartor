@@ -48,7 +48,7 @@ jobs:
           $ut = (& '.\Redigera fiskkartor.bat' --kontroll | Out-String).Trim()
           if ($LASTEXITCODE -ne 1) { throw "Väntade felkod 1 utan R, fick $LASTEXITCODE" }
           if ($ut -notmatch 'Hittar inte R') { throw "Väntade meddelandet Hittar inte R men fick: $ut" }
-          # pwsh-steget avslutar annars med den sista inbyggda kommandots felkod (1).
+          # pwsh-steget avslutar annars med det sista externa kommandots felkod (1).
           exit 0
   schema:
     runs-on: ubuntu-latest

@@ -22,7 +22,11 @@
   digest::digest(paste(rel, hashar, sep = " ", collapse = "\n"), algo = "sha256", serialize = FALSE)
 }
 
-.fiskkartor_installerat <- function(paket = "fiskkartor") length(find.package(paket, quiet = TRUE)) > 0
+# Söker bara i det bibliotek paketet installeras i (NULL: alla), så att en gammal kopia i något annat
+# bibliotek inte döljer att paketet saknas här.
+.fiskkartor_installerat <- function(paket = "fiskkartor", bibliotek = NULL) {
+  length(find.package(paket, lib.loc = bibliotek, quiet = TRUE)) > 0
+}
 
 # Stampeln har tre rader: paketets hash, biblioteket paketet installerades i och R-versionen. En ny
 # R-version har ett eget, tomt bibliotek och ska ge en ny installation trots att hashen stämmer.
@@ -34,7 +38,8 @@
 # Sant om paketet saknas, eller om koden i repot, biblioteket eller R-versionen skiljer sig från det
 # som installerades senast.
 .behover_installeras <- function(kalla = "publicering", stamp = .installationsstamp(),
-                                 installerat = .fiskkartor_installerat(), bibliotek = .libPaths()[1]) {
+                                 installerat = .fiskkartor_installerat(bibliotek = bibliotek),
+                                 bibliotek = .libPaths()[1]) {
   if (!isTRUE(installerat) || !file.exists(stamp)) return(TRUE)
   sparad <- trimws(readLines(stamp, warn = FALSE))
   !identical(sparad, .stampel_nu(kalla, bibliotek))
@@ -49,12 +54,25 @@
 }
 
 # En avbruten installation lämnar 00LOCK-<mapp> kvar i biblioteket, och då vägrar R installera igen.
-.ta_bort_last <- function(bibliotek, mapp = "publicering") {
+# Ett nytt lås hör till en installation som pågår i ett annat fönster och lämnas kvar. Svar:
+# "ingen" (inget lås), "borttagen" (gammalt lås) eller "pagar" (nytt lås).
+.ta_bort_last <- function(bibliotek, mapp = "publicering", aldre_an = 600) {
   last <- file.path(bibliotek, paste0("00LOCK-", mapp))
-  dir.exists(last) && unlink(last, recursive = TRUE) == 0
+  if (!dir.exists(last)) return("ingen")
+  alder <- as.numeric(difftime(Sys.time(), file.mtime(last), units = "secs"))
+  if (is.na(alder) || alder < aldre_an) return("pagar")
+  unlink(last, recursive = TRUE)
+  if (dir.exists(last)) "pagar" else "borttagen"
 }
 
-.bibliotek_skrivbart <- function(bibliotek) file.access(bibliotek, 2) == 0
+# Provar som install.packages: skapa och ta bort en mapp med eget namn (file.access ljuger på
+# nätverksdiskar och i omdirigerade AppData-mappar på Windows).
+.bibliotek_skrivbart <- function(bibliotek) {
+  prov <- file.path(bibliotek, paste0("_fiskkartor_prov_", Sys.getpid()))
+  lyckades <- suppressWarnings(dir.create(prov, showWarnings = FALSE))
+  if (lyckades) unlink(prov, recursive = TRUE)
+  lyckades
+}
 
 # CRAN-paket ur Depends och Imports i DESCRIPTION som inte är installerade.
 .saknade_paket <- function(kalla = "publicering",

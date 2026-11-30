@@ -68,7 +68,11 @@ if (.behover_installeras(kalla, bibliotek = bibliotek)) {
     fel_och_sluta("Det går inte att skriva i R:s paketmapp ", bibliotek, ". Be en administratör om hjälp ",
                   "eller installera R för bara dig själv.")
   }
-  if (.ta_bort_last(bibliotek)) {
+  last <- .ta_bort_last(bibliotek)
+  if (identical(last, "pagar")) {
+    fel_och_sluta("Verktyget installeras redan i ett annat fönster. Vänta tills det är klart och försök igen.")
+  }
+  if (identical(last, "borttagen")) {
     cat("En tidigare installation avbröts. Städar upp och försöker igen.\n")
   }
   cat("Installerar redigeringsverktyget (det tar en stund) ...\n")

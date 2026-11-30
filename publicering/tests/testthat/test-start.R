@@ -93,18 +93,39 @@ test_that("stampeln gäller ett bibliotek och en R-version", {
   expect_true(.behover_installeras(kalla, stamp = stamp, installerat = TRUE, bibliotek = lib1))
 })
 
-test_that("ta_bort_last tar bort en kvarlämnad 00LOCK-mapp", {
+test_that("ta_bort_last tar bara bort en gammal 00LOCK-mapp", {
   lib <- withr::local_tempdir()
-  expect_false(.ta_bort_last(lib))
-  dir.create(file.path(lib, "00LOCK-publicering", "fiskkartor"), recursive = TRUE)
-  expect_true(.ta_bort_last(lib))
-  expect_false(dir.exists(file.path(lib, "00LOCK-publicering")))
+  expect_equal(.ta_bort_last(lib), "ingen")
+  last <- file.path(lib, "00LOCK-publicering")
+  dir.create(file.path(last, "fiskkartor"), recursive = TRUE)
+  # Nyss skapad: en annan installation pågår, låset får inte tas bort.
+  expect_equal(.ta_bort_last(lib), "pagar")
+  expect_true(dir.exists(last))
+  Sys.setFileTime(last, Sys.time() - 3600)
+  expect_equal(.ta_bort_last(lib), "borttagen")
+  expect_false(dir.exists(last))
 })
 
-test_that("bibliotek_skrivbart ser skillnad på skrivbar och skrivskyddad mapp", {
-  skip_if(Sys.info()[["user"]] == "root", "root kan skriva överallt")
+test_that("bibliotek_skrivbart provar genom att skapa en mapp och städar efter sig", {
   lib <- withr::local_tempdir()
   expect_true(.bibliotek_skrivbart(lib))
+  expect_length(list.files(lib, all.files = TRUE, no.. = TRUE), 0)
+  expect_false(.bibliotek_skrivbart(file.path(lib, "finns", "inte")))
+})
+
+test_that("bibliotek_skrivbart ser en skrivskyddad mapp", {
+  skip_on_os("windows")
+  skip_if(Sys.info()[["user"]] == "root", "root kan skriva överallt")
+  lib <- withr::local_tempdir()
   Sys.chmod(lib, "555"); on.exit(Sys.chmod(lib, "755"), add = TRUE)
+  skip_if(dir.create(file.path(lib, "x"), showWarnings = FALSE), "mappen är skrivbar trots chmod")
   expect_false(.bibliotek_skrivbart(lib))
+})
+
+test_that("fiskkartor_installerat söker bara i angivet bibliotek", {
+  lib <- withr::local_tempdir()
+  # testthat finns i R:s bibliotek men inte i den tomma mappen (R:s basepaket hittas alltid).
+  expect_true(.fiskkartor_installerat("testthat"))
+  expect_false(.fiskkartor_installerat("testthat", bibliotek = lib))
+  expect_true(.fiskkartor_installerat("testthat", bibliotek = dirname(find.package("testthat"))))
 })
