@@ -89,7 +89,7 @@ export function skrivKlasser(klasser: Klass[]): { klasser: string | null; ofarga
 }
 
 /** Det vanligaste värdet (första vid lika), eller undefined. */
-function vanligast<T>(varden: T[]): T | undefined {
+export function vanligast<T>(varden: T[]): T | undefined {
   const antal = new Map<T, number>();
   for (const v of varden) antal.set(v, (antal.get(v) ?? 0) + 1);
   let bast: T | undefined;
@@ -222,7 +222,8 @@ export function klasstext(klasser: Klass[]): string {
   return text ? `${text}. ${utan}` : utan;
 }
 
-const mappAv = (fil: string | null) => (fil ?? '').replace(/\\/g, '/').split('/').slice(0, -1).join('/');
+/** Mappen som filen ligger i, med snedstreck ("NMK Trål" för "NMK Trål/Torsk.tif"). */
+export const mappAv = (fil: string | null) => (fil ?? '').replace(/\\/g, '/').split('/').slice(0, -1).join('/');
 const artnyckel = (art: string | null) => (art ?? '').trim().toLocaleLowerCase('sv');
 
 // Fält som brukar vara lika för kartor i samma mapp (samma undersökning), för samma art och för alla.
@@ -237,26 +238,40 @@ const FRAN_ALLA: KatalogKolumn[] = ['licens', 'kontakt', 'sprak', 'farg'];
  */
 export function foreslaFranAndra(andra: Rad[], fil: string, art: string | null): Partial<Record<KatalogKolumn, string>> {
   const ut: Partial<Record<KatalogKolumn, string>> = {};
-  const fyll = (rader: Rad[], falt: KatalogKolumn[]) => {
-    for (const f of falt) {
-      if (ut[f] !== undefined) continue;
-      const v = vanligast(rader.map((r) => r[f]).filter((x): x is string => !tom(x)));
-      if (v !== undefined) ut[f] = v;
-    }
-  };
   const mapp = mappAv(fil);
-  fyll(
+  fyllVanligast(
+    ut,
     andra.filter((r) => mappAv(r.fil_klassad) === mapp),
     FRAN_MAPPEN,
   );
+  Object.assign(ut, franArten(andra, art));
+  fyllVanligast(ut, andra, FRAN_ALLA);
+  return ut;
+}
+
+/** Fälten som är artens egna (vetenskapligt namn, rödlistan, simblåsa och livsmiljö). */
+export const ARTENS_FALT: readonly KatalogKolumn[] = FRAN_ARTEN;
+
+/** Artens uppgifter från andra kartor över samma art (utan hänsyn till skiftläge): det vanligaste värdet. */
+export function franArten(andra: Rad[], art: string | null): Partial<Record<KatalogKolumn, string>> {
+  const ut: Partial<Record<KatalogKolumn, string>> = {};
   if (!tom(art)) {
-    fyll(
+    fyllVanligast(
+      ut,
       andra.filter((r) => artnyckel(r.art) === artnyckel(art)),
       FRAN_ARTEN,
     );
   }
-  fyll(andra, FRAN_ALLA);
   return ut;
+}
+
+// Fyller fälten som saknas i `ut` med det vanligaste ifyllda värdet i raderna.
+function fyllVanligast(ut: Partial<Record<KatalogKolumn, string>>, rader: Rad[], falt: KatalogKolumn[]) {
+  for (const f of falt) {
+    if (ut[f] !== undefined) continue;
+    const v = vanligast(rader.map((r) => r[f]).filter((x): x is string => !tom(x)));
+    if (v !== undefined) ut[f] = v;
+  }
 }
 
 /** Numret på nästa version: den högsta publicerade plus ett. */

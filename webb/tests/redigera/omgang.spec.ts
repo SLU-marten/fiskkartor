@@ -1,0 +1,682 @@
+// Ny omgång: välj många klassade filer, fyll i de gemensamma uppgifterna en gång, en rad per karta med
+// miniatyr, förslag ur filnamnet, kontinuerlig fil och kontroll, Fyll i från Excel, en vald karta större
+// (förhandsvisningen läser en riktig COG-fil med Range ur en fixturmapp) och Publicera N kartor.
+import { expect, test, type Page } from '@playwright/test';
+import { copyFile, mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { KATALOG_KOLUMNER, type Filfakta, type Forslag, type Jobb, type KartRad, type Rad, type Status } from '../../src/redigera/api';
+import { cartoTom, TOM_PNG, vantaKarta } from '../hjalp';
+import { fil, granska, jobbForlopp, startaRedigering, svar, type Fraga, type Redigering, type Svar } from './hjalp';
+
+const FIXTURER = resolve(dirname(fileURLToPath(import.meta.url)), '../fixtures');
+const KLASSAD = 'aaaaaaaaaaaaaaaa';
+let mapp = '';
+test.beforeAll(async () => {
+  mapp = await mkdtemp(join(tmpdir(), 'omgang-'));
+  await mkdir(join(mapp, KLASSAD), { recursive: true });
+  await copyFile(join(FIXTURER, 'test_klassad.tif'), join(mapp, KLASSAD, 'visning.tif'));
+});
+test.afterAll(async () => {
+  await rm(mapp, { recursive: true, force: true });
+});
+
+let r: Redigering | undefined;
+test.afterEach(async () => {
+  await r?.stang();
+  r = undefined;
+});
+
+const MAPP = 'NMK Trål';
+const TORSK = 'Torsk_vuxen_vastkusten_2025.tif';
+const KOLJA = 'Kolja_vuxen_vastkusten_2025.tif';
+const BLAVITLING = 'Blavitling_vuxen_vastkusten_2025.tif';
+const LYRTORSK = 'Lyrtorsk_vuxen_vastkusten_2025.tif';
+// Ett NFD-namn, som en fil från macOS: gränssnittet ska skicka tillbaka exakt det servern listade.
+const GADDA = 'Gädda_uppväxt_ostkusten_2025.tif';
+const FYRA = [TORSK, KOLJA, BLAVITLING, LYRTORSK];
+const sokvag = (namn: string) => `${MAPP}/${namn}`;
+
+function rad(delar: Partial<Rad>): Rad {
+  return Object.assign(Object.fromEntries(KATALOG_KOLUMNER.map((k) => [k, null])) as Rad, delar);
+}
+const kartrad = (x: Rad, status: Status = 'publicerad', version: number | null = 1): KartRad => ({ rad: x, status, fel: [], version });
+
+const GEMENSAMT = { projekt: 'NMK', kalla: 'Nationell marin kartering (Trål)', licens: 'CC BY 4.0', kontakt: 'SLU-Aqua-fiskkartor@slu.se', sprak: 'sv', farg: 'YlGnBu' };
+const ANDRA = [
+  kartrad(rad({ ...GEMENSAMT, id: 'torsk-vuxen-2024', titel: 'Torsk vuxen', citering: 'Erlandsson 2024', ar: '2024', visas: 'ja', fil_klassad: `${MAPP}/Torsk_2024.tif`, art: 'Torsk', vetenskapligt_namn: 'Gadus morhua', klasser: '5=Viktigt;10=Mycket viktigt' })),
+  kartrad(rad({ ...GEMENSAMT, id: 'kolja-vuxen-2024', titel: 'Kolja vuxen', citering: 'Erlandsson 2024', ar: '2024', visas: 'ja', fil_klassad: `${MAPP}/Kolja_2024.tif`, art: 'Kolja', vetenskapligt_namn: 'Melanogrammus aeglefinus', klasser: '5=Viktigt;10=Mycket viktigt' })),
+];
+
+const ARTER: Record<string, [string, string, string]> = {
+  Torsk: ['Torsk', 'Vuxen', 'västkusten'],
+  Kolja: ['Kolja', 'Vuxen', 'västkusten'],
+  Blavitling: ['Blåvitling', 'Vuxen', 'västkusten'],
+  Lyrtorsk: ['Lyrtorsk', 'Vuxen', 'västkusten'],
+  Gädda: ['Gädda', 'Uppväxt', 'ostkusten'],
+};
+function forslag(f: string): Forslag {
+  const namn = f.split('/').pop()!.normalize('NFC');
+  const [art, stadium, omrade] = ARTER[namn.split('_')[0]] ?? [namn.split('_')[0], 'Vuxen', 'västkusten'];
+  const titel = `${art} ${stadium.toLowerCase()} ${omrade}`;
+  const id = titel.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-') + '-2025';
+  const kontinuerlig = namn.startsWith('Torsk') ? [`rst/${f}`] : [];
+  return { fil: f, titel, id, art, artKand: art !== 'Blåvitling', livsstadium: stadium, omrade, ar: 2025, kontinuerlig };
+}
+const ID = (namn: string) => forslag(sokvag(namn)).id!;
+const TITEL = (namn: string) => forslag(sokvag(namn)).titel!;
+
+const FAKTA: Filfakta = {
+  epsg: 3006, crs: 'SWEREF99 TM', upplosning: 25, bredd: 200, hojd: 200, varden: [5, 10], min: 5, max: 10, nodata: 255,
+  bytes: 38_000_000, webbBytes: 7_000_000, kontroll: [{ typ: 'ok', text: 'Koordinatsystemet är SWEREF99 TM (EPSG:3006)' }],
+};
+const faktaFor = (f: string): Filfakta => (f.includes('Lyrtorsk') ? { ...FAKTA, varden: [3, 5, 10], min: 3 } : FAKTA);
+
+const KRAVDA = ['id', 'titel', 'projekt', 'kalla', 'citering', 'ar', 'licens', 'kontakt', 'sprak', 'farg'] as const;
+// Som validera_rad(): "<id>: <kolumn> saknas".
+function kontrollera(f: Fraga) {
+  const x = f.json.rad as Rad;
+  const id = x.id ?? '(rad utan id)';
+  return { fel: KRAVDA.filter((k) => !x[k]).map((k) => `${id}: ${k} saknas`) };
+}
+const ekoSpara = (f: Fraga) => ({ ...kartrad(f.json.rad as Rad, (f.json.rad as Rad).visas === 'utkast' ? 'utkast' : 'andrad', null), meddelanden: [] });
+
+const MINI = (n: number) => `/miniatyr/${String(n).padStart(16, '0')}.png`;
+const klar = (id: string, typ: string, resultat: unknown): Jobb => ({ id, typ, tillstand: 'klar', andel: 1, meddelande: 'Klart', resultat });
+
+/** Låtsas-API:et. Filfakta och miniatyrer är jobb; kontrollen och förslagen svarar direkt. */
+function api(filer: string[] = [...FYRA, GADDA]): Svar {
+  const faktajobb = new Map<string, string>();
+  return {
+    'GET /api/kartor': { kartor: ANDRA, jobb: null },
+    'GET /api/filer': { mappar: [MAPP, 'NMK Yngel'], filer: [] },
+    [`GET /api/filer?mapp=${MAPP}`]: { mappar: [], filer: filer.map((namn) => ({ namn, bytes: 38_000_000 })) },
+    'POST /api/forslag': (f: Fraga) => ({ forslag: (f.json.filer as string[]).map(forslag) }),
+    'POST /api/kontrollera': kontrollera,
+    'POST /api/filfakta': (f: Fraga) => {
+      const id = `fakta-${faktajobb.size}`;
+      faktajobb.set(id, f.json.fil);
+      return { jobb: id };
+    },
+    'GET /api/jobb/:id': (f: Fraga) => {
+      const id = f.sokvag.split('/').pop()!;
+      const fil_ = faktajobb.get(id);
+      return fil_ ? klar(id, 'filfakta', faktaFor(fil_)) : svar(404, { fel: `Okänt jobb ${id}` });
+    },
+    'POST /api/miniatyrer': { jobb: 'mini' },
+    ...jobbForlopp('mini', [
+      { tillstand: 'pagar', typ: 'miniatyrer', andel: 0.2, meddelande: 'Gör miniatyr 1 av 5' },
+      { tillstand: 'pagar', typ: 'miniatyrer', andel: 0.6, meddelande: 'Gör miniatyr 3 av 5' },
+      {
+        tillstand: 'klar', typ: 'miniatyrer', andel: 1,
+        resultat: Object.fromEntries(filer.map((namn, i) => [sokvag(namn), namn.startsWith('Lyrtorsk') ? null : MINI(i)])),
+      },
+    ]),
+    ...Object.fromEntries(filer.map((_, i) => [`GET ${MINI(i)}`, fil(TOM_PNG, 'image/png')])),
+    'POST /api/forhandsvisning': { jobb: 'visning' },
+    ...jobbForlopp('visning', [{ tillstand: 'klar', typ: 'forhandsvisning', resultat: { url: `/forhandsvisning/${KLASSAD}/`, fil: 'visning.tif', epsg: 3006, hash: KLASSAD } }]),
+    'PUT /api/kartor/:id': ekoSpara,
+  };
+}
+
+async function oppna(page: Page, extra: Svar = {}, filer?: string[]) {
+  await cartoTom(page);
+  r = await startaRedigering(page, { ...api(filer), ...extra }, { forhandsvisning: mapp });
+  await page.goto(r.adress + '#/omgang');
+  await expect(page.getByRole('heading', { level: 1, name: 'Ny omgång' })).toBeVisible();
+}
+
+/** Väljer filer i mappen NMK Trål i filbläddraren (alla när `namn` saknas). */
+async function valjFiler(page: Page, namn?: string[]) {
+  await page.getByRole('button', { name: 'Välj filer', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Välj de klassade filerna' });
+  await dialog.getByRole('button', { name: MAPP, exact: true }).click();
+  if (namn) {
+    for (const n of namn) await dialog.getByRole('checkbox', { name: new RegExp(`^${n.normalize('NFC').replace(/\./g, '\\.')}`) }).check();
+  } else {
+    await dialog.getByRole('button', { name: 'Markera alla filer i mappen' }).click();
+  }
+  await dialog.getByRole('button', { name: /^Välj \d+ fil(er)?$/ }).click();
+  await expect(dialog).toHaveCount(0);
+}
+
+/** Steg 2: citeringen saknas i de andra kartorna, så den fylls i här. */
+async function gemensamt(page: Page, citering = 'Florin m fl 2025') {
+  await page.getByLabel('Citering').fill(citering);
+  await page.getByRole('button', { name: 'Fortsätt' }).click();
+  await expect(page.getByRole('table')).toBeVisible();
+}
+
+const steg = (page: Page) => page.getByRole('list', { name: 'Steg' }).getByRole('listitem');
+// Skiftlägeskänsligt, så att Torsk_… inte också träffar Lyrtorsk_….
+const raden = (page: Page, namn: string) =>
+  page.locator('tbody tr').filter({ hasText: new RegExp(namn.normalize('NFC').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) });
+const kontroll = (page: Page, namn: string) => raden(page, namn).locator('td').last();
+const fot = (page: Page) => page.getByRole('region', { name: 'Kontrollera och publicera' });
+const vald = (page: Page) => page.getByRole('complementary');
+const iVald = (page: Page, etikett: string) =>
+  vald(page).locator('dl').first().locator(':scope > div').filter({ has: page.locator('dt', { hasText: new RegExp(`^${etikett}$`) }) }).locator('dd');
+
+test('stegen visar var man är', async ({ page }) => {
+  await oppna(page);
+  await expect(steg(page)).toHaveText([/Välj filer$/, /Gemensamma uppgifter$/, /Uppgifter per karta$/, /Kontrollera och publicera$/]);
+  await expect(steg(page).nth(0)).toHaveAttribute('aria-current', 'step');
+  await expect(page.locator('[aria-current="step"]')).toHaveCount(1);
+
+  await valjFiler(page, [TORSK, KOLJA]);
+  await expect(page.getByRole('heading', { level: 1, name: 'Ny omgång: 2 filer' })).toBeVisible();
+  await expect(steg(page).nth(1)).toHaveAttribute('aria-current', 'step');
+  await expect(steg(page).nth(0)).toContainText('(klart)');
+  await expect(steg(page).nth(0)).not.toHaveAttribute('aria-current', 'step');
+
+  await gemensamt(page);
+  await expect(steg(page).nth(2)).toHaveAttribute('aria-current', 'step');
+  await expect(steg(page).nth(1)).toContainText('(klart)');
+
+  // Ändra de gemensamma uppgifterna och tillbaka.
+  await page.getByRole('region', { name: 'Gemensamt för alla 2 kartor' }).getByRole('button', { name: 'Ändra' }).click();
+  await expect(steg(page).nth(1)).toHaveAttribute('aria-current', 'step');
+  await expect(page.getByRole('heading', { level: 2, name: 'Gemensamt för alla 2 kartor' })).toBeFocused();
+  await page.getByRole('button', { name: 'Fortsätt' }).click();
+  await expect(steg(page).nth(2)).toHaveAttribute('aria-current', 'step');
+  await expect(page.locator('[aria-current="step"]')).toHaveCount(1);
+});
+
+test('de gemensamma uppgifterna gäller alla rader', async ({ page }) => {
+  await oppna(page);
+  await valjFiler(page, [TORSK, KOLJA]);
+  // Förslag från andra kartor i samma mapp.
+  await expect(page.getByLabel('Projekt')).toHaveValue('NMK');
+  await expect(page.getByLabel('Källa', { exact: true })).toHaveValue('Nationell marin kartering (Trål)');
+  await expect(page.getByLabel('Källa', { exact: true })).toHaveAccessibleDescription(/Förslag från andra kartor/);
+  await expect(page.getByLabel('Betydelse för värdet 5')).toHaveValue('Viktigt');
+  // Titel och art fylls i per karta, inte här.
+  await expect(page.getByLabel('Titel', { exact: true })).toHaveCount(0);
+  await gemensamt(page);
+
+  const gem = page.getByRole('region', { name: 'Gemensamt för alla 2 kartor' });
+  await expect(gem).toContainText('Florin m fl 2025');
+  await expect(gem).toContainText('Viktigt (5), Mycket viktigt (10)');
+  await expect(gem).toContainText('Nationell marin kartering (Trål)');
+  // Året är tomt här men finns i varje filnamn.
+  await expect(gem.locator('dl > div').filter({ hasText: /^År/ }).locator('dd')).toHaveText('Ur filnamnen');
+
+  // Båda raderna kontrolleras med de gemensamma uppgifterna.
+  await expect.poll(() => new Set(r!.fragor('POST', '/api/kontrollera').map((f) => f.json.rad.fil_klassad)).size).toBe(2);
+  for (const f of r!.fragor('POST', '/api/kontrollera')) {
+    expect(f.json.rad).toMatchObject({ projekt: 'NMK', citering: 'Florin m fl 2025', licens: 'CC BY 4.0', sprak: 'sv', visas: 'ja' });
+  }
+  await expect(kontroll(page, TORSK)).toHaveText('Klar');
+  await expect(kontroll(page, KOLJA)).toHaveText('Klar');
+
+  // En ändring av det gemensamma gäller alla rader.
+  await gem.getByRole('button', { name: 'Ändra' }).click();
+  await page.getByLabel('Citering').fill('Florin m fl 2026');
+  await page.getByRole('button', { name: 'Fortsätt' }).click();
+  await expect(gem).toContainText('Florin m fl 2026');
+  await expect.poll(() => r!.fragor('POST', '/api/kontrollera').filter((f) => f.json.rad.citering === 'Florin m fl 2026').length).toBe(2);
+  await raden(page, KOLJA).getByRole('button', { name: `Visa ${KOLJA} större` }).click();
+  await expect(iVald(page, 'Citering')).toHaveText('Florin m fl 2026');
+
+  // Ett tomt gemensamt fält ger ett fel på varje rad.
+  await gem.getByRole('button', { name: 'Ändra' }).click();
+  await page.getByLabel('Citering').fill('');
+  await page.getByRole('button', { name: 'Fortsätt' }).click();
+  await expect(kontroll(page, TORSK)).toHaveText('Att rätta: Citering saknas');
+  await expect(kontroll(page, KOLJA)).toHaveText('Att rätta: Citering saknas');
+  await expect(fot(page)).toContainText('2 att rätta');
+});
+
+test('en rad per karta med miniatyr, förslag och kontroll', async ({ page }) => {
+  await oppna(page);
+  await valjFiler(page);
+  await expect(page.getByRole('heading', { level: 1, name: 'Ny omgång: 5 filer' })).toBeVisible();
+  await gemensamt(page);
+  await expect(page.locator('tbody tr')).toHaveCount(5);
+  await expect(page.getByRole('table')).toHaveAccessibleName(/Kartorna i omgången/);
+  await expect(page.getByRole('columnheader')).toHaveText(['Karta', 'Fil och titel', 'Art', 'Livsstadium', 'Kontroll']);
+
+  // Ett anrop för förslagen och ett jobb för miniatyrerna, med sökvägarna exakt som servern listade dem.
+  const alla = [...FYRA, GADDA].map(sokvag);
+  expect(r!.fragor('POST', '/api/forslag')).toHaveLength(1);
+  expect(r!.fragor('POST', '/api/forslag')[0].json.filer.slice().sort()).toEqual(alla.slice().sort());
+  expect(r!.fragor('POST', '/api/miniatyrer')).toHaveLength(1);
+  expect(r!.fragor('POST', '/api/miniatyrer')[0].json.filer.slice().sort()).toEqual(alla.slice().sort());
+  await expect.poll(() => r!.fragor('POST', '/api/filfakta').map((f) => f.json.fil)).toContain(sokvag(GADDA));
+
+  // Förslagen ur filnamnen: titel, art och livsstadium.
+  await expect(page.getByLabel(TORSK, { exact: true })).toHaveValue(TITEL(TORSK));
+  await expect(page.getByLabel(TORSK, { exact: true })).toHaveAccessibleDescription(/Förslag ur filnamnet/);
+  await expect(page.getByLabel(`Art för ${TORSK}`)).toHaveValue('Torsk');
+  await expect(page.getByLabel(`Livsstadium för ${TORSK}`)).toHaveValue('Vuxen');
+  const gadda = GADDA.normalize('NFC');
+  await expect(page.getByLabel(gadda, { exact: true })).toHaveValue('Gädda uppväxt ostkusten');
+  await expect(page.getByLabel(`Livsstadium för ${gadda}`)).toHaveValue('Uppväxt');
+
+  // Miniatyrerna dyker upp när jobbet är klart; en fil utan miniatyr får en tom ruta.
+  await expect(raden(page, TORSK).locator('img')).toHaveAttribute('src', MINI(0), { timeout: 10_000 });
+  await expect(raden(page, gadda).locator('img')).toHaveAttribute('src', MINI(4));
+  await expect(raden(page, LYRTORSK)).toContainText('Ingen bild');
+  await expect(raden(page, LYRTORSK).locator('img')).toHaveCount(0);
+  await expect(page.getByRole('progressbar', { name: 'Gör miniatyrerna' })).toHaveCount(0);
+
+  // Den kontinuerliga filen paras som för en karta.
+  await expect(raden(page, TORSK)).toContainText(`Kontinuerlig fil: ${TORSK}`);
+  await expect(raden(page, KOLJA)).toContainText('Ingen kontinuerlig fil hittades');
+
+  // Kontrollen: text och ikon, inte bara färg.
+  await expect(kontroll(page, TORSK)).toHaveText('Klar');
+  await expect(kontroll(page, BLAVITLING)).toHaveText('Varning: Arten saknar silhuett. Lägg till');
+  await expect(kontroll(page, BLAVITLING).getByRole('link', { name: 'Lägg till' })).toHaveAttribute('href', '#/arter');
+  await expect(kontroll(page, LYRTORSK)).toHaveText('Att rätta: Värdet 3 finns inte bland klasserna');
+  await expect(fot(page)).toContainText('3 klara');
+  await expect(fot(page)).toContainText('1 med varning');
+  await expect(fot(page)).toContainText('1 att rätta');
+
+  // En ändrad titel kontrolleras igen, och id:t följer titeln.
+  await page.getByLabel(TORSK, { exact: true }).fill('Torsk vuxen Skagerrak');
+  await expect.poll(() => r!.fragor('POST', '/api/kontrollera').some((f) => f.json.rad.id === 'torsk-vuxen-skagerrak-2025')).toBe(true);
+  await expect(page.getByLabel(TORSK, { exact: true })).not.toHaveAccessibleDescription(/Förslag/);
+  expect(r!.omatchade).toEqual([]);
+});
+
+const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+test('Fyll i från Excel skriver över förslagen', async ({ page }) => {
+  const tabell = [
+    rad({ fil_klassad: sokvag(TORSK), titel: 'Torsk vuxen Skagerrak', citering: 'Tabell 2025', livsstadium: 'Vuxen', visas: 'ja' }),
+    rad({ fil_klassad: sokvag(GADDA).normalize('NFC'), titel: 'Gädda (tabell)', livsstadium: 'Vuxen' }),
+    rad({ fil_klassad: `${MAPP}/Finns_inte.tif`, titel: 'Okänd' }),
+  ];
+  await oppna(page, { 'POST /api/excel': { rader: tabell } });
+  await valjFiler(page, [TORSK, KOLJA, GADDA]);
+  await gemensamt(page);
+  // Det man skriver på raden skrivs också över av tabellen.
+  await page.getByLabel(TORSK, { exact: true }).fill('Min egen titel');
+
+  const innehall = Buffer.from('PK\u0003\u0004 en tabell');
+  const val = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Fyll i från Excel' }).click();
+  await (await val).setFiles({ name: 'omgang.xlsx', mimeType: XLSX, buffer: innehall });
+
+  const meddelande = page.getByRole('status').filter({ hasText: 'Tabellen' });
+  await expect(meddelande).toContainText('Tabellen fyllde i uppgifter för 2 kartor.');
+  await expect(meddelande).toContainText('1 rad i tabellen gäller en fil som inte finns i omgången:');
+  await expect(meddelande).toContainText(`${MAPP}/Finns_inte.tif`);
+  const excel = r!.fragor('POST', '/api/excel');
+  expect(excel).toHaveLength(1);
+  expect(excel[0].huvuden['content-type']).toBe(XLSX);
+  expect(excel[0].kropp?.equals(innehall)).toBe(true);
+
+  const titel = page.getByLabel(TORSK, { exact: true });
+  await expect(titel).toHaveValue('Torsk vuxen Skagerrak');
+  await expect(titel).toHaveAccessibleDescription(/Från Excel/);
+  await expect(raden(page, TORSK).getByText('Från Excel').first()).toBeVisible();
+  const gadda = GADDA.normalize('NFC');
+  await expect(page.getByLabel(gadda, { exact: true })).toHaveValue('Gädda (tabell)');
+  await expect(page.getByLabel(`Livsstadium för ${gadda}`)).toHaveValue('Vuxen');
+  // Kolja fanns inte i tabellen: förslagen står kvar.
+  await expect(page.getByLabel(KOLJA, { exact: true })).toHaveValue(TITEL(KOLJA));
+  await expect(page.getByLabel(KOLJA, { exact: true })).toHaveAccessibleDescription(/Förslag ur filnamnet/);
+
+  // Tabellens citering gäller bara den raden.
+  await raden(page, TORSK).getByRole('button', { name: `Visa ${TORSK} större` }).click();
+  await expect(iVald(page, 'Citering')).toHaveText('Tabell 2025');
+  await expect(iVald(page, 'Id')).toHaveText('torsk-vuxen-skagerrak-2025');
+  await page.getByRole('button', { name: 'Nästa fil' }).click();
+  await expect(iVald(page, 'Citering')).toHaveText('Florin m fl 2025');
+  expect(await granska(page)).toEqual([]);
+});
+
+test('vald rad visas större med alla uppgifter', async ({ page }) => {
+  await oppna(page);
+  await valjFiler(page, FYRA);
+  await gemensamt(page);
+  // Ingen full förhandsvisning förrän en karta öppnas.
+  await expect(vald(page)).toContainText('Välj en karta i tabellen');
+  expect(r!.fragor('POST', '/api/forhandsvisning')).toHaveLength(0);
+
+  await raden(page, KOLJA).getByRole('button', { name: `Visa ${KOLJA} större` }).click();
+  await expect(vald(page).getByRole('heading', { level: 2 })).toHaveText(TITEL(KOLJA));
+  await expect(raden(page, KOLJA).getByRole('button', { name: `Visa ${KOLJA} större` })).toHaveAttribute('aria-current', 'true');
+  await expect(iVald(page, 'Fil')).toHaveText(sokvag(KOLJA));
+  await expect(iVald(page, 'Id')).toHaveText(ID(KOLJA));
+  await expect(iVald(page, 'Art')).toHaveText('Kolja (Melanogrammus aeglefinus), vuxen');
+  await expect(iVald(page, 'Projekt')).toHaveText('NMK');
+  await expect(iVald(page, 'Källa')).toHaveText('Nationell marin kartering (Trål)');
+  await expect(iVald(page, 'Citering')).toHaveText('Florin m fl 2025');
+  await expect(iVald(page, 'År')).toHaveText('2025');
+  await expect(iVald(page, 'Licens')).toHaveText('CC BY 4.0');
+  await expect(iVald(page, 'Klasser')).toHaveText('Viktigt (5), Mycket viktigt (10)');
+  await expect(iVald(page, 'Koordinatsystem')).toHaveText('SWEREF 99 TM');
+  await expect(iVald(page, 'Kontroll')).toHaveText('Klar att publicera');
+
+  // Den fulla förhandsvisningen görs först nu.
+  await expect.poll(() => r!.fragor('POST', '/api/forhandsvisning').length).toBe(1);
+  expect(r!.fragor('POST', '/api/forhandsvisning')[0].json).toMatchObject({ fil: sokvag(KOLJA), roll: 'klassad' });
+  await vantaKarta(page);
+  await expect(page.getByTestId('legend')).toContainText('Mycket viktigt');
+
+  // Nästa och Föregående byter rad.
+  await page.getByRole('button', { name: 'Nästa fil' }).click();
+  await expect(vald(page).getByRole('heading', { level: 2 })).toHaveText(TITEL(BLAVITLING));
+  await expect(iVald(page, 'Kontroll')).toContainText('Arten saknar silhuett.');
+  await page.getByRole('button', { name: 'Nästa fil' }).click();
+  await expect(vald(page).getByRole('heading', { level: 2 })).toHaveText(TITEL(LYRTORSK));
+  await expect(iVald(page, 'Kontroll')).toContainText('Värdet 3 finns inte bland klasserna');
+  await expect(page.getByRole('button', { name: 'Nästa fil' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Föregående fil' }).click();
+  await page.getByRole('button', { name: 'Föregående fil' }).click();
+  await expect(vald(page).getByRole('heading', { level: 2 })).toHaveText(TITEL(KOLJA));
+  await page.getByRole('button', { name: 'Föregående fil' }).click();
+  await expect(vald(page).getByRole('heading', { level: 2 })).toHaveText(TITEL(TORSK));
+  await expect(page.getByRole('button', { name: 'Föregående fil' })).toBeDisabled();
+  await expect(vald(page).getByRole('status').filter({ hasText: 'Karta 1 av 4' })).toHaveText(`Karta 1 av 4: ${TITEL(TORSK)}`);
+
+  // Alla uppgifter för kartan går att ändra i en dialog; det gäller bara den kartan.
+  const oppnaKnapp = vald(page).getByRole('button', { name: 'Öppna alla uppgifter för den här kartan' });
+  await oppnaKnapp.click();
+  const dialog = page.getByRole('dialog', { name: `Alla uppgifter: ${TITEL(TORSK)}` });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel('Vetenskapligt namn')).toHaveValue('Gadus morhua');
+  await expect(dialog.getByLabel('Kontinuerlig fil', { exact: true })).toHaveValue(`rst/${sokvag(TORSK)}`);
+  await dialog.locator('summary', { hasText: 'Fler uppgifter' }).click();
+  await dialog.getByLabel('Rödlistan').fill('VU');
+  await dialog.getByLabel('Citering').fill('Egen citering 2025');
+  expect(await granska(page)).toEqual([]);
+  await dialog.getByRole('button', { name: 'Klar' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(oppnaKnapp).toBeFocused();
+  await expect(iVald(page, 'Citering')).toHaveText('Egen citering 2025');
+  await expect(iVald(page, 'Rödlistan')).toHaveText('VU');
+  await page.getByRole('button', { name: 'Nästa fil' }).click();
+  await expect(iVald(page, 'Citering')).toHaveText('Florin m fl 2025');
+});
+
+test('Publicera N kartor publicerar bara de klara', async ({ page }) => {
+  let slapp!: () => void;
+  const grind = new Promise<void>((ok) => (slapp = ok));
+  await oppna(page, {
+    'PUT /api/kartor/:id': async (f: Fraga) => {
+      await grind;
+      return ekoSpara(f);
+    },
+    'POST /api/publicera': { jobb: 'p1' },
+    ...jobbForlopp('p1', [
+      { tillstand: 'pagar', typ: 'publicera', andel: 0.3, meddelande: `Publicerar ${ID(TORSK)} (1 av 3)` },
+      { tillstand: 'pagar', typ: 'publicera', andel: 0.6, meddelande: `Publicerar ${ID(KOLJA)} (2 av 3)` },
+      {
+        tillstand: 'klar', typ: 'publicera', andel: 1,
+        resultat: [ID(TORSK), ID(KOLJA), ID(BLAVITLING)].map((id) => ({ id, status: 'publicerad', meddelande: '' })),
+      },
+    ]),
+  });
+  await valjFiler(page, FYRA);
+  await gemensamt(page);
+
+  await expect(fot(page)).toContainText('2 klara');
+  await expect(fot(page)).toContainText('1 med varning');
+  await expect(fot(page)).toContainText('1 att rätta');
+  await expect(fot(page)).toContainText('Kartan med fel väntar som utkast tills den är rättad.');
+  const publicera = fot(page).getByRole('button', { name: 'Publicera 3 kartor' });
+  await expect(publicera).toBeEnabled();
+  await publicera.click();
+
+  // Medan kartorna sparas är uppgifterna låsta, och en ändring under tiden står kvar.
+  await expect(page.locator('[inert] table')).toHaveCount(1);
+  await expect(page.getByText('Uppgifterna är låsta medan kartorna publiceras.', { exact: false })).toBeVisible();
+  await expect(steg(page).nth(3)).toHaveAttribute('aria-current', 'step');
+  await page.getByLabel(TORSK, { exact: true }).evaluate((el: HTMLInputElement) => {
+    el.value = 'Torsk ändrad under tiden';
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  slapp();
+
+  await expect(fot(page).getByRole('progressbar', { name: 'Publicerar' })).toBeVisible();
+  const utfall = fot(page).getByRole('status').filter({ hasText: 'publicerade' });
+  await expect(utfall).toContainText('3 kartor är publicerade. 1 karta är sparad som utkast.', { timeout: 10_000 });
+  await expect(utfall).toBeFocused();
+  await expect(utfall.getByRole('listitem')).toHaveText([
+    `${TITEL(TORSK)}: publicerad`,
+    `${TITEL(KOLJA)}: publicerad`,
+    `${TITEL(BLAVITLING)}: publicerad`,
+    `${TITEL(LYRTORSK)}: sparad som utkast. Att rätta: Värdet 3 finns inte bland klasserna`,
+  ]);
+
+  // Alla rader sparas som nya rader; de klara med visas ja och den med fel som utkast.
+  const put = r!.fragor('PUT');
+  expect(put.map((f) => f.sokvag)).toEqual(FYRA.map((n) => `/api/kartor/${ID(n)}`));
+  expect(put.map((f) => f.json.rad.visas)).toEqual(['ja', 'ja', 'ja', 'utkast']);
+  expect(put.every((f) => f.json.grund === null)).toBe(true);
+  expect(put.map((f) => f.json.rad.fil_klassad)).toEqual(FYRA.map(sokvag));
+  expect(Object.keys(put[0].json.rad)).toEqual([...KATALOG_KOLUMNER]);
+  expect(r!.fragor('POST', '/api/publicera')).toHaveLength(1);
+  expect(r!.fragor('POST', '/api/publicera')[0].json).toEqual({ ids: [ID(TORSK), ID(KOLJA), ID(BLAVITLING)] });
+
+  // Ändringen under sparandet står kvar, och nästa sparning har den sparade raden som grund.
+  await expect(page.getByLabel(TORSK, { exact: true })).toHaveValue('Torsk ändrad under tiden');
+  await expect(page.locator('[inert] table')).toHaveCount(0);
+  await fot(page).getByRole('button', { name: 'Spara utkast' }).click();
+  await expect.poll(() => r!.fragor('PUT').length).toBe(8);
+  const andra = r!.fragor('PUT')[4].json;
+  expect(r!.fragor('PUT')[4].sokvag).toBe(`/api/kartor/${ID(TORSK)}`);
+  expect(andra.grund.titel).toBe(TITEL(TORSK));
+  expect(andra.rad.titel).toBe('Torsk ändrad under tiden');
+  // En publicerad karta blir inte ett utkast igen.
+  expect(andra.rad.visas).toBe('ja');
+  expect(r!.fragor('PUT')[7].json.rad.visas).toBe('utkast');
+});
+
+test('ett fel på en rad stoppar inte de andra', async ({ page }) => {
+  const upptaget = `Det finns redan en karta med id:t ${ID(KOLJA)}.`;
+  await oppna(page, {
+    'PUT /api/kartor/:id': (f: Fraga) => (f.json.rad.id === ID(KOLJA) ? svar(409, { fel: upptaget }) : ekoSpara(f)),
+    'POST /api/publicera': { jobb: 'p1' },
+    ...jobbForlopp('p1', [
+      {
+        tillstand: 'klar', typ: 'publicera', andel: 1,
+        resultat: [
+          { id: ID(TORSK), status: 'publicerad', meddelande: '' },
+          { id: ID(BLAVITLING), status: 'fel', meddelande: 'Rastret saknar koordinatsystem' },
+        ],
+      },
+    ]),
+  });
+  await valjFiler(page, FYRA);
+  await gemensamt(page);
+  await fot(page).getByRole('button', { name: 'Publicera 3 kartor' }).click();
+
+  const utfall = fot(page).getByRole('status').filter({ hasText: 'publicerad' });
+  await expect(utfall).toContainText(
+    '1 karta är publicerad. 1 karta är sparad som utkast. 1 karta är sparad men inte publicerad. 1 karta gick inte att spara.',
+    { timeout: 10_000 },
+  );
+  await expect(utfall.getByRole('listitem')).toHaveText([
+    `${TITEL(TORSK)}: publicerad`,
+    `${TITEL(KOLJA)}: gick inte att spara: ${upptaget}`,
+    `${TITEL(BLAVITLING)}: sparad, men inte publicerad: Rastret saknar koordinatsystem`,
+    `${TITEL(LYRTORSK)}: sparad som utkast. Att rätta: Värdet 3 finns inte bland klasserna`,
+  ]);
+  expect(r!.fragor('PUT')).toHaveLength(4);
+  expect(r!.fragor('POST', '/api/publicera')[0].json).toEqual({ ids: [ID(TORSK), ID(BLAVITLING)] });
+
+  // Ett jobb som redan pågår: raderna är sparade, men inget publiceras.
+  r!.satt('POST /api/publicera', svar(409, { fel: 'Ett jobb pågår redan. Vänta tills det är klart.' }));
+  r!.satt('PUT /api/kartor/:id', ekoSpara);
+  await fot(page).getByRole('button', { name: 'Publicera 3 kartor' }).click();
+  await expect(utfall.getByRole('listitem').first()).toHaveText(`${TITEL(TORSK)}: sparad, men inte publicerad: Ett jobb pågår redan. Vänta tills det är klart.`);
+  // Den sparade raden har sin grund; Kolja sparas fortfarande som ny.
+  const put = r!.fragor('PUT').slice(4);
+  expect(put.map((f) => f.sokvag)).toEqual(FYRA.map((n) => `/api/kartor/${ID(n)}`));
+  expect(put[0].json.grund.id).toBe(ID(TORSK));
+  expect(put[1].json.grund).toBeNull();
+});
+
+test('att lämna vyn under Publicera lämnar jobbet till sidan', async ({ page }) => {
+  let fragor = 0;
+  await oppna(page, {
+    'POST /api/publicera': { jobb: 'p2' },
+    'GET /api/jobb/p2': () => {
+      fragor++;
+      if (fragor < 6) return { id: 'p2', typ: 'publicera', tillstand: 'pagar', andel: 0.3, meddelande: 'Publicerar', resultat: null };
+      return klar('p2', 'publicera', [{ id: ID(TORSK), status: 'publicerad', meddelande: '' }, { id: ID(KOLJA), status: 'publicerad', meddelande: '' }]);
+    },
+  });
+  await valjFiler(page, [TORSK, KOLJA]);
+  await gemensamt(page);
+  await fot(page).getByRole('button', { name: 'Publicera 2 kartor' }).click();
+  await expect(fot(page).getByRole('progressbar', { name: 'Publicerar' })).toBeVisible();
+  await page.getByRole('navigation', { name: 'Redigering' }).getByRole('link', { name: 'Kartor' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Kartor' })).toBeVisible();
+
+  const skal = page.getByRole('region', { name: 'Pågående arbete' });
+  await expect(skal.getByRole('progressbar', { name: 'Publicerar' })).toBeVisible();
+  await expect(skal).toContainText(`${ID(TORSK)}: publicerad`, { timeout: 10_000 });
+  await expect(skal).toContainText(`${ID(KOLJA)}: publicerad`);
+  expect(r!.fragor('POST', '/api/publicera')).toHaveLength(1);
+
+  // Omgången är lämnad: nästa gång börjar en ny.
+  await page.goto(r!.adress + '#/omgang');
+  await expect(steg(page).nth(0)).toHaveAttribute('aria-current', 'step');
+});
+
+test('att lämna vyn medan kartorna sparas lämnar publiceringen till sidan', async ({ page }) => {
+  let slapp!: () => void;
+  const grind = new Promise<void>((ok) => (slapp = ok));
+  await oppna(page, {
+    'PUT /api/kartor/:id': async (f: Fraga) => {
+      await grind;
+      return ekoSpara(f);
+    },
+    'POST /api/publicera': { jobb: 'p3' },
+    ...jobbForlopp('p3', [
+      { tillstand: 'pagar', typ: 'publicera', andel: 0.5, meddelande: 'Publicerar' },
+      { tillstand: 'klar', typ: 'publicera', andel: 1, resultat: [{ id: ID(TORSK), status: 'publicerad', meddelande: '' }] },
+    ]),
+  });
+  await valjFiler(page, [TORSK]);
+  await gemensamt(page);
+  await fot(page).getByRole('button', { name: 'Publicera 1 karta' }).click();
+  await expect(fot(page).getByRole('progressbar', { name: 'Sparar kartorna' })).toBeVisible();
+  await page.getByRole('navigation', { name: 'Redigering' }).getByRole('link', { name: 'Kartor' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Kartor' })).toBeVisible();
+  slapp();
+
+  // Sparningen blir klar, och sidans jobbrad följer publiceringen.
+  const skal = page.getByRole('region', { name: 'Pågående arbete' });
+  await expect(skal).toContainText(`${ID(TORSK)}: publicerad`, { timeout: 10_000 });
+  expect(r!.fragor('PUT')).toHaveLength(1);
+  expect(r!.fragor('POST', '/api/publicera')).toHaveLength(1);
+  await page.goto(r!.adress + '#/omgang');
+  await expect(steg(page).nth(0)).toHaveAttribute('aria-current', 'step');
+});
+
+test('omgången finns kvar när man går till Arter och tillbaka', async ({ page }) => {
+  await oppna(page);
+  await valjFiler(page, FYRA);
+  await gemensamt(page);
+  await page.getByLabel(TORSK, { exact: true }).fill('Torsk min titel');
+  await expect(raden(page, TORSK).locator('img')).toHaveAttribute('src', MINI(0), { timeout: 10_000 });
+  await kontroll(page, BLAVITLING).getByRole('link', { name: 'Lägg till' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Arter' })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByLabel(TORSK, { exact: true })).toHaveValue('Torsk min titel');
+  await expect(raden(page, TORSK).locator('img')).toHaveAttribute('src', MINI(0));
+  await expect(steg(page).nth(2)).toHaveAttribute('aria-current', 'step');
+  // Inget görs om: förslagen, miniatyrerna och filerna är redan lästa.
+  expect(r!.fragor('POST', '/api/forslag')).toHaveLength(1);
+  expect(r!.fragor('POST', '/api/miniatyrer')).toHaveLength(1);
+  expect(r!.fragor('POST', '/api/filfakta')).toHaveLength(4);
+});
+
+test('femtio filer: ett jobb för miniatyrerna och få anrop samtidigt', async ({ page }) => {
+  const filer = Array.from({ length: 60 }, (_, i) => `Torsk_vuxen_${String(i).padStart(2, '0')}.tif`);
+  let faktaNu = 0;
+  let faktaMest = 0;
+  let kontrollNu = 0;
+  let kontrollMest = 0;
+  const vila = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
+  const faktajobb = new Set<string>();
+  await oppna(
+    page,
+    {
+      'POST /api/forslag': (f: Fraga) => ({
+        forslag: (f.json.filer as string[]).map((x) => ({ ...forslag(x), titel: `Torsk vuxen ${x.slice(-6, -4)}`, id: null, kontinuerlig: [] })),
+      }),
+      'POST /api/filfakta': (f: Fraga) => {
+        faktaNu++;
+        faktaMest = Math.max(faktaMest, faktaNu);
+        const id = `fakta-${faktajobb.size}`;
+        faktajobb.add(id);
+        return { jobb: id };
+      },
+      'GET /api/jobb/:id': async (f: Fraga) => {
+        const id = f.sokvag.split('/').pop()!;
+        await vila(60);
+        faktaNu--;
+        return klar(id, 'filfakta', FAKTA);
+      },
+      'POST /api/kontrollera': async (f: Fraga) => {
+        kontrollNu++;
+        kontrollMest = Math.max(kontrollMest, kontrollNu);
+        await vila(30);
+        kontrollNu--;
+        return kontrollera(f);
+      },
+    },
+    filer,
+  );
+  await valjFiler(page);
+  await expect(page.getByRole('heading', { level: 1, name: 'Ny omgång: 60 filer' })).toBeVisible();
+  await gemensamt(page);
+  await expect(page.locator('tbody tr')).toHaveCount(60);
+  await expect(fot(page)).toContainText('60 klara', { timeout: 60_000 });
+  expect(r!.fragor('POST', '/api/miniatyrer')).toHaveLength(1);
+  expect(r!.fragor('POST', '/api/miniatyrer')[0].json.filer).toHaveLength(60);
+  expect(r!.fragor('POST', '/api/forslag')).toHaveLength(1);
+  expect(r!.fragor('POST', '/api/filfakta')).toHaveLength(60);
+  expect(faktaMest).toBeLessThanOrEqual(3);
+  expect(kontrollMest).toBeLessThanOrEqual(4);
+  expect(r!.fragor('POST', '/api/kontrollera').length).toBeLessThan(80);
+
+  // Att skriva på en rad kontrollerar bara den raden igen.
+  const fore = r!.fragor('POST', '/api/kontrollera').length;
+  const namn = filer[30];
+  await page.getByLabel(namn, { exact: true }).fill('Torsk vuxen trettio');
+  await expect(page.getByLabel(namn, { exact: true })).toHaveValue('Torsk vuxen trettio');
+  await expect.poll(() => r!.fragor('POST', '/api/kontrollera').some((f) => f.json.rad.titel === 'Torsk vuxen trettio')).toBe(true);
+  await page.waitForTimeout(500);
+  expect(r!.fragor('POST', '/api/kontrollera').length - fore).toBe(1);
+  await expect(fot(page).getByRole('button', { name: 'Publicera 60 kartor' })).toBeEnabled();
+});
+
+test('axe utan anmärkningar', async ({ page }) => {
+  await oppna(page, {
+    'POST /api/excel': { rader: [rad({ fil_klassad: `${MAPP}/Finns_inte.tif` }), rad({ fil_klassad: sokvag(TORSK), citering: 'Tabell 2025' })] },
+    'POST /api/publicera': { jobb: 'p1' },
+    ...jobbForlopp('p1', [{ tillstand: 'klar', typ: 'publicera', resultat: [ID(TORSK), ID(KOLJA), ID(BLAVITLING)].map((id) => ({ id, status: 'publicerad', meddelande: '' })) }]),
+  });
+  expect(await granska(page)).toEqual([]);
+  await page.getByRole('button', { name: 'Välj filer', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: MAPP, exact: true }).click();
+  await expect(page.getByRole('dialog').getByRole('checkbox')).toHaveCount(5);
+  expect(await granska(page)).toEqual([]);
+  await page.keyboard.press('Escape');
+  await valjFiler(page, FYRA);
+  await page.locator('summary', { hasText: 'Fler uppgifter' }).click();
+  expect(await granska(page)).toEqual([]);
+  await gemensamt(page);
+  expect(await granska(page)).toEqual([]);
+  await expect(kontroll(page, LYRTORSK)).toHaveText('Att rätta: Värdet 3 finns inte bland klasserna');
+  await raden(page, KOLJA).getByRole('button', { name: `Visa ${KOLJA} större` }).click();
+  await vantaKarta(page);
+  const val = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Fyll i från Excel' }).click();
+  await (await val).setFiles({ name: 'omgang.xlsx', mimeType: XLSX, buffer: Buffer.from('PK') });
+  await expect(page.getByRole('status').filter({ hasText: 'Tabellen' })).toContainText('Tabellen fyllde i uppgifter för 1 karta.');
+  expect(await granska(page)).toEqual([]);
+  await fot(page).getByRole('button', { name: 'Publicera 3 kartor' }).click();
+  await expect(fot(page).getByRole('status').filter({ hasText: 'publicerade' })).toBeVisible({ timeout: 10_000 });
+  expect(await granska(page)).toEqual([]);
+});

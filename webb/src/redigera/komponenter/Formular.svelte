@@ -6,13 +6,14 @@
   // skärmläsare) i sin beskrivning. Fel visas vid fälten, med aria-invalid och aria-describedby.
   // Fälten har id "<prefix>-<kolumn>", så att översiktens fellänkar kan flytta fokus dit.
   // `endast` visar bara vissa fält (de gemensamma uppgifterna i en ny omgång). `kandidater` är filer med
-  // samma namn som den klassade i andra mappar; var och en går att välja som kontinuerlig fil.
+  // samma namn som den klassade i andra mappar; var och en går att välja som kontinuerlig fil. Fält i
+  // `excel` är ifyllda från en uppladdad tabell och märks "Från Excel".
   import Artikon from '../../komponenter/Artikon.svelte';
   import { legendfarger } from '../../karta/stil';
   import type { Klass } from '../../lib/katalog';
   import type { KatalogKolumn, Rad } from '../api';
   import { samma } from '../fillage.svelte';
-  import { ETIKETT } from '../kartrad';
+  import { ETIKETT, uppraknat } from '../kartrad';
 
   type Props = {
     rad: Rad;
@@ -22,6 +23,10 @@
     fel: Map<string, string[]>;
     /** Fält med förslag, och varifrån förslaget kommer ("ur filnamnet", "från andra kartor"). */
     forslag: Map<KatalogKolumn, string>;
+    /** Fält som är ifyllda från en Exceltabell. */
+    excel?: ReadonlySet<KatalogKolumn>;
+    /** Texten över klasstabellen. */
+    klasshjalp?: string;
     /** Id:t går inte att ändra (kartan är publicerad). */
     idLast?: boolean;
     projekt?: string[];
@@ -45,6 +50,8 @@
     visas,
     fel,
     forslag,
+    excel,
+    klasshjalp = 'Värdena är hämtade ur filen. Skriv vad varje värde betyder.',
     idLast = false,
     projekt = [],
     licenser = [],
@@ -65,7 +72,11 @@
   const fid = (f: string) => `${prefix}-${f}`;
   const felFor = (f: string) => fel.get(f) ?? [];
   const besk = (f: string, hjalp = false) =>
-    [hjalp ? `${fid(f)}-hjalp` : null, forslag.has(f as KatalogKolumn) ? `${fid(f)}-forslag` : null, felFor(f).length ? `${fid(f)}-fel` : null]
+    [
+      hjalp ? `${fid(f)}-hjalp` : null,
+      forslag.has(f as KatalogKolumn) ? `${fid(f)}-forslag` : excel?.has(f as KatalogKolumn) ? `${fid(f)}-excel` : null,
+      felFor(f).length ? `${fid(f)}-fel` : null,
+    ]
       .filter(Boolean)
       .join(' ') || undefined;
   const ogiltig = (f: string) => (felFor(f).length ? 'true' : undefined);
@@ -82,6 +93,17 @@
     ['1', '0–1 (sannolikhet)'],
     ['1000', '0–1000 (sannolikhet × 1000)'],
   ];
+  // Namnen i sammanfattningen av "Fler uppgifter".
+  const FLERNAMN: Partial<Record<KatalogKolumn, string>> = {
+    havsomrade: 'havsområde',
+    omrade: 'område',
+    rodlista: 'rödlista',
+    simblasa: 'simblåsa',
+    livsmiljo: 'livsmiljö',
+    farg: 'färgskala',
+    fiskbarometern: 'fiskbarometern',
+    kvalitet: 'beskrivning',
+  };
   const FLER: { f: KatalogKolumn; flerrad?: boolean }[] = [
     { f: 'havsomrade' },
     { f: 'omrade' },
@@ -126,6 +148,8 @@
     <label for={fid(f)}>{text}</label>
     {#if forslag.has(f)}
       <span class="forslag" id="{fid(f)}-forslag">Förslag<span class="sr"> {forslag.get(f)}</span></span>
+    {:else if excel?.has(f)}
+      <span class="forslag" id="{fid(f)}-excel">Från Excel</span>
     {/if}
   </div>
 {/snippet}
@@ -342,7 +366,7 @@
       <legend>Klasser</legend>
       {#if klasser}
         <p class="hjalp">
-          <span id="{fid('klasser')}-hjalp">Värdena är hämtade ur filen. Skriv vad varje värde betyder.</span>
+          <span id="{fid('klasser')}-hjalp">{klasshjalp}</span>
           {#if forslag.has('klasser')}
             <span class="forslag" id="{fid('klasser')}-forslag">Förslag<span class="sr"> {forslag.get('klasser')}</span></span>
           {/if}
@@ -400,7 +424,7 @@
 
   {#if FLER.some(({ f }) => visa(f))}
     <details>
-      <summary>Fler uppgifter: havsområde, område, rödlista, simblåsa, livsmiljö, färgskala, fiskbarometern och beskrivning</summary>
+      <summary>Fler uppgifter: {uppraknat(FLER.filter(({ f }) => visa(f)).map(({ f }) => FLERNAMN[f]!))}</summary>
       <div class="rutnat">
         {#each FLER as { f, flerrad } (f)}
           {@render text(f, { flerrad, hjalp: f === 'kvalitet' ? 'Visas som Kvalitet på webbplatsen.' : undefined })}

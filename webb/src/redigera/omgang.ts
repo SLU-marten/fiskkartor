@@ -1,0 +1,348 @@
+// Hjälpfunktioner för en ny omgång (Red-Omgang). Varje rad i omgången byggs av lager, i den här
+// ordningen: de gemensamma uppgifterna, förslagen för raden (ur filnamnet och från andra kartor över
+// samma art), värdena ur en uppladdad Exceltabell och sist det man har skrivit på raden. Ett senare lager
+// vinner. Här finns också kontrollen per rad, id som krockar, parningen av Excelrader, namnen i
+// tabellen, utfallet efter Publicera och en kö som begränsar hur många anrop som körs samtidigt.
+import type { Filfakta, Forslag, KatalogKolumn, Rad, Status } from './api';
+import { ARTENS_FALT, franArten, mappAv, skapaId, tolkaFel, tolkaKlasser, tomRad, uppraknat, vanligast, type FelPost } from './kartrad';
+
+/** Fälten som fylls i en gång för hela omgången. Titel, id, art och livsstadium fylls i per rad. */
+export const GEMENSAMMA: readonly KatalogKolumn[] = [
+  'sprak', 'projekt', 'kalla', 'citering', 'ar', 'licens', 'kontakt', 'doi', 'skala_kalla', 'enhet', 'klasser',
+  'ofargade_klasser', 'havsomrade', 'farg', 'kvalitet',
+];
+
+/** Värden för några av katalogens fält. null i `egna` betyder att fältet har tömts på raden. */
+export type Lager = Partial<Record<KatalogKolumn, string | null>>;
+/** Varifrån ett fälts värde kommer. */
+export type Kalla = 'gemensam' | 'forslag' | 'excel' | 'egen';
+
+export type Omgangsrad = {
+  /** Den klassade filen, exakt som servern listade den (en disk från macOS kan ha NFD-namn). */
+  fil: string;
+  forslag: Lager;
+  excel: Lager;
+  egna: Lager;
+  /** Kontinuerliga filer med samma namn i andra mappar; den första är förslaget. */
+  kandidater: string[];
+  /** Raden som den sparades senast (grund för nästa sparning), null för en ny rad. */
+  grund: Rad | null;
+  status: Status | null;
+  version: number | null;
+};
+
+export function nyRad(fil: string): Omgangsrad {
+  return { fil, forslag: {}, excel: {}, egna: {}, kandidater: [], grund: null, status: null, version: null };
+}
+
+const har = (v: string | null | undefined): v is string => typeof v === 'string' && v.trim() !== '';
+
+/** Filen som nyckel: NFC, snedstreck och utan blanksteg runt, så att samma fil i NFD och NFC är samma. */
+export const filnyckel = (fil: string | null | undefined) => (fil ?? '').trim().replace(/\\/g, '/').normalize('NFC');
+
+/** Förslagen ur filnamnet (POST /api/forslag) som ett lager. Id:t räknas fram ur titel och år. */
+export function franForslag(s: Forslag): Pick<Omgangsrad, 'forslag' | 'kandidater'> {
+  const forslag: Lager = {};
+  const satt = (f: KatalogKolumn, v: string | null | undefined) => {
+    if (har(v)) forslag[f] = v;
+  };
+  satt('titel', s.titel);
+  satt('art', s.art);
+  satt('livsstadium', s.livsstadium);
+  satt('omrade', s.omrade);
+  satt('ar', s.ar === null ? null : String(s.ar));
+  satt('fil_kontinuerlig', s.kontinuerlig[0]);
+  return { forslag, kandidater: [...s.kontinuerlig] };
+}
+
+/** Artens uppgifter från andra kartor, uppslagna på artens namn. */
+export function artensUppgifter(andra: Rad[]): (art: string | null) => Lager {
+  const minne = new Map<string, Lager>();
+  return (art) => {
+    const nyckel = (art ?? '').trim().toLocaleLowerCase('sv');
+    if (!nyckel) return {};
+    if (!minne.has(nyckel)) minne.set(nyckel, franArten(andra, art));
+    return minne.get(nyckel)!;
+  };
+}
+
+/**
+ * Raden som den sparas: lagren i tur och ordning (gemensamt, förslag, Excel, egna), med den klassade
+ * filen exakt som den valdes. Klasserna och deras ofärgade värden följer med varandra från samma lager.
+ * Id:t följer titel och år så länge det inte är skrivet (i tabellen eller på raden); en sparad rad
+ * behåller sitt id. `kalla` säger varifrån varje ifyllt värde kommer.
+ */
+export function sammanstall(
+  gemensamt: Lager,
+  r: Omgangsrad,
+  arter: (art: string | null) => Lager = () => ({}),
+): { rad: Rad; kalla: Partial<Record<KatalogKolumn, Kalla>> } {
+  const rad = tomRad();
+  const kalla: Partial<Record<KatalogKolumn, Kalla>> = {};
+  const lagg = (lager: Lager, k: Kalla, falt: readonly KatalogKolumn[] = Object.keys(lager) as KatalogKolumn[]) => {
+    for (const f of falt) {
+      if (f === 'fil_klassad' || f === 'visas' || f === 'ofargade_klasser' || !(f in lager)) continue;
+      const v = lager[f];
+      if (k !== 'egen' && !har(v)) continue;
+      rad[f] = har(v) ? v : null;
+      kalla[f] = k;
+      if (f === 'klasser') {
+        rad.ofargade_klasser = har(lager.ofargade_klasser) ? lager.ofargade_klasser : null;
+        kalla.ofargade_klasser = k;
+      }
+    }
+  };
+  lagg(gemensamt, 'gemensam', GEMENSAMMA);
+  lagg(r.forslag, 'forslag');
+  lagg(r.excel, 'excel');
+  lagg(r.egna, 'egen');
+  // Ofärgade värden utan egna klasser i samma lager (till exempel bara i tabellen).
+  for (const [lager, k] of [
+    [r.excel, 'excel'],
+    [r.egna, 'egen'],
+  ] as const) {
+    if ('ofargade_klasser' in lager && !('klasser' in lager) && (k === 'egen' || har(lager.ofargade_klasser))) {
+      rad.ofargade_klasser = har(lager.ofargade_klasser) ? lager.ofargade_klasser : null;
+      kalla.ofargade_klasser = k;
+    }
+  }
+  const art = arter(rad.art);
+  for (const f of ARTENS_FALT) {
+    if (kalla[f] === 'excel' || kalla[f] === 'egen' || !har(art[f])) continue;
+    rad[f] = art[f]!;
+    kalla[f] = 'forslag';
+  }
+  if (kalla.id !== 'excel' && kalla.id !== 'egen') {
+    if (r.grund?.id) {
+      rad.id = r.grund.id;
+      kalla.id = 'egen';
+    } else if (har(rad.titel)) {
+      rad.id = skapaId([rad.titel, rad.ar].filter(Boolean).join(' ')) || null;
+      kalla.id = 'forslag';
+    } else {
+      rad.id = null;
+      delete kalla.id;
+    }
+  }
+  rad.fil_klassad = r.fil;
+  return { rad, kalla };
+}
+
+/**
+ * Förslag på de gemensamma uppgifterna från kartor i samma mapp som den första filen (projekt, källa,
+ * licens och liknande, och klasserna med sina ofärgade värden), annars det vanligaste bland alla kartor.
+ */
+export function gemensammaForslag(andra: Rad[], filer: string[]): Lager {
+  if (!filer.length) return {};
+  const mapp = mappAv(filer[0]);
+  const imappen = andra.filter((r) => mappAv(r.fil_klassad) === mapp);
+  const ut: Lager = {};
+  // Samma regler som för en karta (foreslaFranAndra), men bara för de gemensamma fälten.
+  const falt: KatalogKolumn[] = ['projekt', 'kalla', 'licens', 'kontakt', 'sprak', 'farg'];
+  for (const f of falt) {
+    const v = vanligast(imappen.map((r) => r[f]).filter(har)) ?? (['projekt', 'kalla'].includes(f) ? undefined : vanligast(andra.map((r) => r[f]).filter(har)));
+    if (v !== undefined) ut[f] = v;
+  }
+  const klasser = vanligast(imappen.filter((r) => har(r.klasser)).map((r) => JSON.stringify([r.klasser, r.ofargade_klasser ?? null])));
+  if (klasser) {
+    const [k, o] = JSON.parse(klasser) as [string, string | null];
+    ut.klasser = k;
+    if (har(o)) ut.ofargade_klasser = o;
+  }
+  return ut;
+}
+
+export type Varning = { text: string; silhuett?: true };
+export type Bedomning = { typ: 'vantar' | 'klar' | 'varning' | 'fel'; fel: FelPost[]; varningar: Varning[] };
+
+/** Filens värden som inte finns bland radens klasser, som ett fel; null när alla finns. */
+function klassfel(varden: number[] | null, rad: Rad): FelPost | null {
+  const klasser = tolkaKlasser(rad.klasser, rad.ofargade_klasser);
+  if (!varden?.length || !klasser) return null;
+  const saknas = varden.filter((v) => !klasser.some((k) => k.varde === v));
+  if (!saknas.length) return null;
+  const text =
+    saknas.length === 1
+      ? `Värdet ${saknas[0]} finns inte bland klasserna`
+      : `Värdena ${uppraknat(saknas.map(String))} finns inte bland klasserna`;
+  return { falt: 'klasser', text };
+}
+
+/**
+ * Kontrollen av en rad: felen från servern (POST /api/kontrollera, med id:t som skickades), ett id som
+ * krockar, filens kontroll (filfakta) och filens värden mot klasserna. En art utan silhuett och filens
+ * varningar är varningar. Raden väntar tills både servern och filen har svarat, om inget fel redan syns.
+ */
+export function bedom(o: {
+  rad: Rad;
+  server: { id: string | null; fel: string[] } | null;
+  fakta: { fakta: Filfakta | null; fel: string | null } | null;
+  silhuett: boolean;
+  idfel: string | null;
+}): Bedomning {
+  const fel: FelPost[] = (o.server?.fel ?? []).map((t) => tolkaFel(t, o.server!.id));
+  const varningar: Varning[] = [];
+  if (o.idfel) fel.push({ falt: 'id', text: o.idfel });
+  if (o.fakta?.fel) fel.push({ falt: 'fil_klassad', text: `Filen gick inte att läsa: ${o.fakta.fel}` });
+  if (o.fakta?.fakta) {
+    for (const k of o.fakta.fakta.kontroll) {
+      if (k.typ === 'fel') fel.push({ falt: 'fil_klassad', text: k.text });
+      else if (k.typ === 'varning') varningar.push({ text: k.text });
+    }
+    const k = klassfel(o.fakta.fakta.varden, o.rad);
+    if (k) fel.push(k);
+  }
+  if (har(o.rad.art) && !o.silhuett) varningar.push({ text: 'Arten saknar silhuett.', silhuett: true });
+  const typ = fel.length ? 'fel' : !o.server || !o.fakta ? 'vantar' : varningar.length ? 'varning' : 'klar';
+  return { typ, fel, varningar };
+}
+
+/** En rad som vyn visar den: raden som den sparas, varifrån värdena kommer, kontrollen och miniatyren. */
+export type Radvy = {
+  r: Omgangsrad;
+  nyckel: string;
+  /** Namnet i tabellen (filens namn, eller sökvägen när två filer har samma namn). */
+  namn: string;
+  rad: Rad;
+  kalla: Partial<Record<KatalogKolumn, Kalla>>;
+  bedomning: Bedomning;
+  /** Miniatyrens adress, null när den inte gick att göra och undefined medan den görs. */
+  miniatyr: string | null | undefined;
+};
+
+export function rakna(b: Bedomning[]): Record<Bedomning['typ'], number> {
+  const ut = { klar: 0, varning: 0, fel: 0, vantar: 0 };
+  for (const x of b) ut[x.typ]++;
+  return ut;
+}
+
+/**
+ * Id som inte går att använda: samma id på två rader i omgången, eller ett id som redan finns i
+ * katalogen för en rad som inte har sparats med det id:t.
+ */
+export function idFel(rader: { id: string | null; grundId: string | null }[], katalog: ReadonlySet<string>): (string | null)[] {
+  const antal = new Map<string, number>();
+  for (const r of rader) if (r.id) antal.set(r.id, (antal.get(r.id) ?? 0) + 1);
+  return rader.map(({ id, grundId }) => {
+    if (!id) return null;
+    if (antal.get(id)! > 1) return `Id:t ${id} används av en annan karta i omgången`;
+    if (katalog.has(id) && grundId !== id) return `Det finns redan en karta med id:t ${id}`;
+    return null;
+  });
+}
+
+/**
+ * Fyller i raderna ur en Exceltabell (POST /api/excel). Tabellens rader paras med omgångens på
+ * fil_klassad (NFC, snedstreck). Tabellens ifyllda värden blir radens Excellager och ersätter det man
+ * skrivit på raden i samma fält; den klassade filen och visas tas inte från tabellen. Ger de nya raderna,
+ * hur många som fylldes i och tabellens filer som inte finns i omgången.
+ */
+export function fyllFranExcel(rader: Omgangsrad[], tabell: Rad[]): { rader: Omgangsrad[]; ifyllda: number; okanda: string[] } {
+  const index = new Map(rader.map((r, i) => [filnyckel(r.fil), i]));
+  const ut = [...rader];
+  const ifyllda = new Set<number>();
+  const okanda: string[] = [];
+  for (const t of tabell) {
+    const nyckel = filnyckel(t.fil_klassad);
+    if (!nyckel) continue;
+    const i = index.get(nyckel);
+    if (i === undefined) {
+      if (!okanda.includes(nyckel)) okanda.push(nyckel);
+      continue;
+    }
+    if (ifyllda.has(i)) continue;
+    ifyllda.add(i);
+    const excel: Lager = {};
+    for (const [f, v] of Object.entries(t) as [KatalogKolumn, string | null][]) {
+      if (f !== 'fil_klassad' && f !== 'visas' && har(v)) excel[f] = v.trim();
+    }
+    const egna = Object.fromEntries(Object.entries(ut[i].egna).filter(([f]) => !(f in excel))) as Lager;
+    ut[i] = { ...ut[i], excel, egna };
+  }
+  return { rader: ut, ifyllda: ifyllda.size, okanda };
+}
+
+/** Namnen i tabellen: filens namn i NFC, eller hela sökvägen när två filer har samma namn. */
+export function visningsnamn(filer: string[]): string[] {
+  const namn = filer.map((f) => filnyckel(f).split('/').pop()!);
+  return namn.map((n, i) => (namn.filter((m) => m === n).length > 1 ? filnyckel(filer[i]) : n));
+}
+
+/** "1 karta" / "3 kartor". */
+export const kartor = (n: number) => (n === 1 ? '1 karta' : `${n} kartor`);
+
+export type Utfall = {
+  fil: string;
+  /** Kartans titel (eller filens namn) när den sparades. */
+  namn: string;
+  typ: 'publicerad' | 'utkast' | 'sparad' | 'inte_publicerad' | 'inte_sparad';
+  text: string;
+};
+
+const UTFALLSORD: [Utfall['typ'], string, string][] = [
+  ['publicerad', 'är publicerad', 'är publicerade'],
+  ['utkast', 'är sparad som utkast', 'är sparade som utkast'],
+  ['sparad', 'är sparad', 'är sparade'],
+  ['inte_publicerad', 'är sparad men inte publicerad', 'är sparade men inte publicerade'],
+  ['inte_sparad', 'gick inte att spara', 'gick inte att spara'],
+];
+
+/** "2 kartor är publicerade. 1 karta är sparad som utkast." */
+export function sammanfatta(u: Utfall[]): string {
+  return UTFALLSORD.map(([typ, en, flera]) => {
+    const n = u.filter((x) => x.typ === typ).length;
+    return n ? `${kartor(n)} ${n === 1 ? en : flera}.` : '';
+  })
+    .filter(Boolean)
+    .join(' ');
+}
+
+/**
+ * En kö som kör högst `max` anrop samtidigt, i tur och ordning. Ett anrop med en nyckel som redan
+ * väntar ersätter det väntande (det senaste gäller); forst() flyttar fram ett väntande anrop och tom()
+ * tar bort alla som väntar. Ett fel i ett anrop stoppar inte kön.
+ */
+export class Ko {
+  #max: number;
+  #pagar = 0;
+  #ko: { nyckel: string; gor: () => Promise<unknown> }[] = [];
+
+  constructor(max: number) {
+    this.#max = max;
+  }
+
+  /** Väntande och pågående anrop. */
+  get antal(): number {
+    return this.#ko.length + this.#pagar;
+  }
+
+  lagg(nyckel: string, gor: () => Promise<unknown>): void {
+    const finns = this.#ko.find((j) => j.nyckel === nyckel);
+    if (finns) finns.gor = gor;
+    else this.#ko.push({ nyckel, gor });
+    this.#kor();
+  }
+
+  forst(nyckel: string): void {
+    const i = this.#ko.findIndex((j) => j.nyckel === nyckel);
+    if (i > 0) this.#ko.unshift(...this.#ko.splice(i, 1));
+  }
+
+  tom(): void {
+    this.#ko = [];
+  }
+
+  #kor(): void {
+    while (this.#pagar < this.#max && this.#ko.length) {
+      const j = this.#ko.shift()!;
+      this.#pagar++;
+      void Promise.resolve()
+        .then(j.gor)
+        .catch(() => undefined)
+        .finally(() => {
+          this.#pagar--;
+          this.#kor();
+        });
+    }
+  }
+}
