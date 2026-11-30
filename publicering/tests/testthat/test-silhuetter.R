@@ -75,6 +75,20 @@ test_that("spara_silhuett lägger till arten under katalogens namn", {
   expect_length(list.files(assets), 3)
 })
 
+test_that("spara_silhuett sparar under samma nyckel som uppslagningen använder", {
+  assets <- withr::local_tempdir()
+  post <- list(w = 1L, h = 1L, d = "M0 0Z")
+  jsonlite::write_json(list(Torsk = post), file.path(assets, "silhuetter.json"), auto_unbox = TRUE)
+  fil <- testbild(bakgrund = c(255, 255, 255), fisk = c(60, 60, 60))
+  spara_silhuett(fil, "Braxen/björkna", assets)
+  spara_silhuett(fil, " Hummer ", assets)
+  spara_silhuett(fil, "torsk", assets)
+  j <- jsonlite::read_json(file.path(assets, "silhuetter.json"))
+  expect_identical(names(j), c("Braxen", "Europeisk hummer", "Torsk"))
+  expect_gt(j$Torsk$w, 1)
+  for (art in c("Braxen/björkna", "Hummer", "torsk")) expect_false(is.na(.artnyckel(art, names(j))))
+})
+
 test_that("spara_silhuett sorterar i svensk ordning och ersätter en befintlig art", {
   assets <- withr::local_tempdir()
   post <- list(w = 1L, h = 1L, d = "M0 0Z")

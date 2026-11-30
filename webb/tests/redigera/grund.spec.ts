@@ -39,8 +39,9 @@ test('inställningarna visas första gången och sparas med PUT /api/installning
   // Inget att skicka förrän verktyget är inställt.
   await expect(page.getByRole('button', { name: 'Skicka till webbplatsen' })).toHaveCount(0);
 
-  await page.getByLabel('Repo', { exact: false }).fill('C:/fiskkartor');
-  await page.getByLabel('Källfiler', { exact: false }).fill('N:/kartor');
+  // Utforskarens "Kopiera som sökväg" ger citattecken runt sökvägen; de tas bort.
+  await page.getByLabel('Repo', { exact: false }).fill('"C:/fiskkartor"');
+  await page.getByLabel('Källfiler', { exact: false }).fill(' "N:/kartor" ');
   await expect(page.getByText('mappen där du klonat fiskkartor', { exact: false })).toBeVisible();
   // Dataträdet är obligatoriskt och ska ligga utanför repot.
   const data = page.getByLabel('Dataträd', { exact: true });
@@ -48,7 +49,7 @@ test('inställningarna visas första gången och sparas med PUT /api/installning
   await page.getByRole('button', { name: 'Spara inställningarna' }).click();
   await expect(data).toBeFocused();
   expect(r.fragor('PUT', '/api/installningar')).toHaveLength(0);
-  await data.fill('C:/fiskkartor-data');
+  await data.fill('“C:/fiskkartor-data”');
   await page.getByRole('button', { name: 'Spara inställningarna' }).click();
 
   await expect(page.getByRole('heading', { level: 1, name: 'Kartor' })).toBeVisible();

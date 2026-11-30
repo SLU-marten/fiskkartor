@@ -148,6 +148,11 @@ skriv_katalog <- function(df, sokvag) {
 #' `fiskkartor_dubblett` om ett nytt id redan finns på en annan rad.
 spara_rader <- function(sokvag, rader, grunder) {
   stopifnot(is.data.frame(rader), length(grunder) == nrow(rader))
+  # Filen skrivs om med bara bladet katalog; andra blad skulle försvinna.
+  if (length(readxl::excel_sheets(sokvag)) > 1) {
+    stop(sprintf("%s har flera blad. Verktyget kan bara spara ett blad; flytta de andra till en egen fil.",
+                 basename(sokvag)), call. = FALSE)
+  }
   fil <- las_katalog(sokvag)
   ratext <- attr(fil, "ratext")
   fil$utkast <- .utkast_kolumn(fil)

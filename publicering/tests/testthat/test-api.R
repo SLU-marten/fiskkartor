@@ -972,3 +972,34 @@ test_that("vid start säger verktyget till när ett dataträd utan grund skiljer
   expect_null(.las_grund(m$data))
   expect_true(text %in% unlist(anropa(m, "GET", "/api/skicka")$json$hinder))
 })
+
+test_that("id:t går inte att ändra för en publicerad karta, men för ett utkast", {
+  m <- api_miljo()
+  t <- anropa(m, "GET", paste0("/api/kartor/", TORSK))$json
+  rad <- t$rad
+  rad$id <- "torsk-nytt-id"
+  s <- anropa(m, "PUT", paste0("/api/kartor/", TORSK), list(rad = rad, grund = t$rad))
+  expect_equal(s$status, 400L)
+  expect_equal(s$json$fel, "Id:t går inte att ändra för en publicerad karta.")
+  expect_true(TORSK %in% las_katalog(m$katalog)$id)
+  expect_false("torsk-nytt-id" %in% las_katalog(m$katalog)$id)
+  g <- anropa(m, "GET", paste0("/api/kartor/", GADDA))$json
+  rad <- g$rad
+  rad$id <- "gadda-nytt-id"
+  expect_equal(anropa(m, "PUT", paste0("/api/kartor/", GADDA), list(rad = rad, grund = g$rad))$status, 200L)
+  expect_true("gadda-nytt-id" %in% las_katalog(m$katalog)$id)
+})
+
+test_that("ejSkickade räknar också en lokal commit som inte är skickad", {
+  m <- api_miljo()
+  g <- anropa(m, "GET", paste0("/api/kartor/", GADDA))$json
+  rad <- g$rad
+  rad$titel <- "Gädda, ny titel"
+  anropa(m, "PUT", paste0("/api/kartor/", GADDA), list(rad = rad, grund = g$rad))
+  expect_equal(anropa(m, "GET", "/api/lage")$json$ejSkickade, 1L)
+  # Som när skicka_main har committat men pushen misslyckades.
+  git("-C", m$repo, "add", "katalog")
+  git("-C", m$repo, "commit", "--quiet", "-m", "lokal")
+  expect_length(git("-C", m$repo, "status", "--porcelain"), 0)
+  expect_equal(anropa(m, "GET", "/api/lage")$json$ejSkickade, 1L)
+})

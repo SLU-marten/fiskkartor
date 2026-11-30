@@ -45,3 +45,18 @@ test_that("dataträdet får inte ligga i repot", {
   spara_installningar(repo, rot, file.path(d, "repo-data"), fil = fil)
   expect_identical(las_installningar(fil)$data, file.path(normalizePath(d, winslash = "/"), "repo-data"))
 })
+
+test_that("citattecken runt inklistrade sökvägar tas bort (Utforskarens Kopiera som sökväg)", {
+  d <- withr::local_tempdir()
+  repo <- file.path(d, "repo")
+  skriv_fil(repo, "katalog/katalog.xlsx")
+  rot <- file.path(d, "filrot")
+  dir.create(rot)
+  fil <- file.path(d, "i.json")
+  citerad <- function(x) paste0("\"", x, "\"")
+  spara_installningar(citerad(repo), paste0(" ", citerad(rot), " "), citerad(file.path(d, "data")), fil = fil)
+  i <- las_installningar(fil)
+  expect_identical(i$repo, normalizePath(repo, winslash = "/"))
+  expect_identical(i$filrot, normalizePath(rot, winslash = "/"))
+  expect_identical(i$data, file.path(normalizePath(d, winslash = "/"), "data"))
+})

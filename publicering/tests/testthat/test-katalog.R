@@ -192,3 +192,17 @@ test_that("spara_rader låter en annan rads tomma visas vara kvar", {
   b <- k[2, , drop = FALSE]
   expect_error(spara_rader(f, b, list(k[2, , drop = FALSE])), "visas saknas för b")
 })
+
+test_that("spara_rader vägrar en katalog.xlsx med flera blad och lämnar filen orörd", {
+  f <- sparmiljo()
+  k <- las_katalog(f)
+  writexl::write_xlsx(list(katalog = .katalogtabell(k), anteckningar = data.frame(text = "egna anteckningar")), f)
+  fore <- unname(tools::md5sum(f))
+  a <- k[1, , drop = FALSE]
+  a$titel <- "A ny"
+  expect_error(spara_rader(f, a, list(k[1, , drop = FALSE])),
+               "katalog.xlsx har flera blad. Verktyget kan bara spara ett blad; flytta de andra till en egen fil.",
+               fixed = TRUE)
+  expect_identical(unname(tools::md5sum(f)), fore)
+  expect_identical(readxl::excel_sheets(f), c("katalog", "anteckningar"))
+})

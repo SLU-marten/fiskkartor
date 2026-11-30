@@ -122,7 +122,8 @@ filfakta <- function(fil, cachemapp = NULL) {
   ok_nodata <- if (is.null(svar$nodata)) "tomma celler saknar värde (NaN)" else
     sprintf("tomma celler har nodata-värdet %s", .tal(svar$nodata))
   ok_varden <- if (!har_varden) "" else if (!is.null(svar$varden)) {
-    sprintf("värdena är %s", paste(.tal(svar$varden), collapse = ", "))
+    # unclass(): format() av ett I()-värde fyller ut alla tal till samma bredd ("är  5, 10").
+    sprintf("värdena är %s", paste(.tal(unclass(svar$varden)), collapse = ", "))
   } else {
     sprintf("värdena går från %s till %s", .tal(k$min), .tal(k$max))
   }

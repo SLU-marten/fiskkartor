@@ -8,7 +8,8 @@
 
 <script lang="ts">
   // Startvyn (Red-Kartor): alla kartor i katalogen med status, sökning, filter, markering och
-  // massåtgärderna "Ändra fält" och "Dölj markerade". Högst 50 rader åt gången ("Visa fler").
+  // massåtgärderna "Ändra fält" och "Dölj markerade". Högst 50 rader åt gången ("Visa fler"). Syns några
+  // av de markerade kartorna inte med filtren frågar "Dölj markerade" först.
   // Källfiler som ännu inte är kontrollerade har status "Kontrolleras"; servern hashar dem i bakgrunden
   // (`jobb` i svaret) och listan läses på nytt när jobbet är klart.
   import { onDestroy, onMount, untrack } from 'svelte';
@@ -16,6 +17,7 @@
   import { anvandSilhuetter, type Silhuett } from '../../lib/arter';
   import { normalisera } from '../../lib/sok';
   import { ApiFel, andra, hamta, type DoljSvar, type KartorSvar, type KartRad, type Status } from '../api';
+  import Bekrafta from '../komponenter/Bekrafta.svelte';
   import Jobbrad from '../komponenter/Jobbrad.svelte';
   import StatusPille from '../komponenter/Status.svelte';
   import { Jobbkorning } from '../jobb.svelte';
@@ -32,6 +34,7 @@
   let doljFel = $state<string | null>(null);
   let doljNotis = $state(false);
   let meddelanden = $state<string[]>([]);
+  let fragaDolj = $state(false);
   let utokat = $state({ nyckel: '', n: SIDSTORLEK });
 
   const hash = new Jobbkorning();
@@ -123,6 +126,13 @@
     minne.projekt = '';
     minne.status = '';
     minne.dolda = false;
+  }
+
+  // Dölj markerade: syns några av de markerade inte nu frågar en dialog först.
+  function doljMarkerade() {
+    if (markeradeIds.length === 0 || upptagen) return;
+    if (antalMarkerade > markeradeHar) fragaDolj = true;
+    else void dolj();
   }
 
   async function dolj() {
@@ -233,7 +243,7 @@
           ({antalMarkerade - markeradeHar} syns inte med filtren){/if}
       </strong>
       <a class="knapp primar" href={flera}>Ändra fält</a>
-      <button type="button" class="knapp" disabled={upptagen} onclick={dolj}>Dölj markerade</button>
+      <button type="button" class="knapp" disabled={upptagen} onclick={doljMarkerade}>Dölj markerade</button>
       <button type="button" class="knapp text" onclick={() => markerade.clear()}>Avmarkera</button>
     </div>
   {/if}
@@ -285,6 +295,20 @@
       {/if}
     {/if}
   </div>
+{/if}
+
+{#if fragaDolj}
+  <Bekrafta
+    rubrik="Dölj markerade kartor?"
+    text="{antalMarkerade - markeradeHar} av de markerade syns inte nu. Dölj ändå alla {antalMarkerade}?"
+    ja="Dölj alla {antalMarkerade}"
+    nej="Dölj inte"
+    onja={() => {
+      fragaDolj = false;
+      void dolj();
+    }}
+    onnej={() => (fragaDolj = false)}
+  />
 {/if}
 
 <style>

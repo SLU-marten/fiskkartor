@@ -118,15 +118,47 @@ test('markera tre kartor visar Ändra fält och Dölj markerade', async ({ page 
   await expect(page).toHaveURL(/#\/flera\?ids=abborre-lek,gadda-uppvaxt,kolja$/);
   await page.goBack();
 
+  // Alla markerade syns: ingen fråga.
   await page.getByRole('button', { name: 'Dölj markerade' }).click();
-  expect(r!.fragor('POST', '/api/dolj')[0].json).toEqual({ ids: ['abborre-lek', 'gadda-uppvaxt', 'kolja'] });
   await expect(page.getByText('Dolda. De försvinner från webbplatsen när du skickar.')).toBeVisible();
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  expect(r!.fragor('POST', '/api/dolj')[0].json).toEqual({ ids: ['abborre-lek', 'gadda-uppvaxt', 'kolja'] });
   await expect(page.getByText('katalog.csv kunde inte skrivas.')).toBeVisible();
   await expect(page.getByRole('region', { name: 'Markerade kartor' })).toHaveCount(0);
   await page.getByLabel('Visa dolda kartor').check();
   await expect(rader(page).filter({ hasText: 'Abborre lek' })).toContainText('Inte skickad');
   await expect(rader(page).filter({ hasText: 'Abborre lek' })).toContainText('v4');
   await expect(rader(page).filter({ hasText: 'Kolja' })).toContainText('Inte skickad');
+});
+
+test('Dölj markerade frågar först när några av de markerade inte syns', async ({ page }) => {
+  await oppna(page, {
+    'POST /api/dolj': (f: Fraga) => ({
+      kartor: (f.json.ids as string[]).map((id) => ({ ...KARTOR.find((k) => k.rad.id === id)!, status: 'inte_skickad', rad: { ...KARTOR.find((k) => k.rad.id === id)!.rad, visas: 'nej' } })),
+      meddelanden: [],
+    }),
+  });
+  await page.getByRole('checkbox', { name: 'Markera Abborre lek ostkusten' }).check();
+  await page.getByRole('checkbox', { name: 'Markera Gädda uppväxt ostkusten' }).check();
+  await page.getByRole('checkbox', { name: 'Markera Kolja vuxen västkusten' }).check();
+  await page.getByLabel('Sök').fill('gädda');
+  await page.getByRole('button', { name: 'Dölj markerade' }).click();
+
+  const fraga = page.getByRole('alertdialog', { name: 'Dölj markerade kartor?' });
+  await expect(fraga).toBeVisible();
+  await expect(fraga).toHaveAccessibleDescription('2 av de markerade syns inte nu. Dölj ändå alla 3?');
+  await expect(fraga.getByRole('button', { name: 'Dölj inte' })).toBeFocused();
+  expect(await granska(page)).toEqual([]);
+  await fraga.getByRole('button', { name: 'Dölj inte' }).click();
+  await expect(fraga).toHaveCount(0);
+  expect(r!.fragor('POST', '/api/dolj')).toHaveLength(0);
+  await expect(page.getByRole('region', { name: 'Markerade kartor' })).toContainText('3 kartor markerade');
+
+  await page.getByRole('button', { name: 'Dölj markerade' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Dölj alla 3' }).click();
+  await expect(page.getByText('Dolda. De försvinner från webbplatsen när du skickar.')).toBeVisible();
+  expect(r!.fragor('POST', '/api/dolj')).toHaveLength(1);
+  expect(r!.fragor('POST', '/api/dolj')[0].json).toEqual({ ids: ['abborre-lek', 'gadda-uppvaxt', 'kolja'] });
 });
 
 test('ett 409 från Dölj markerade visas som fel', async ({ page }) => {

@@ -335,8 +335,7 @@ skapa_app <- function(lage) {
   })
 }
 
-#' Startar redigeringsverktyget: en lokal server på 127.0.0.1 och, om `oppna`, webbläsaren.
-#' Körs tills man trycker Esc eller Ctrl+C.
+# Gränssnittets mapp (inst/redigera), eller ett fel som säger att paketet behöver installeras om.
 .kontrollera_webbmapp <- function(webbmapp) {
   if (!is.character(webbmapp) || length(webbmapp) != 1 || is.na(webbmapp) || !nzchar(webbmapp) ||
       !dir.exists(webbmapp)) {
@@ -346,6 +345,8 @@ skapa_app <- function(lage) {
   webbmapp
 }
 
+#' Startar redigeringsverktyget: en lokal server på 127.0.0.1 och, om `oppna`, webbläsaren.
+#' Körs tills man stänger fönstret eller trycker Ctrl+C.
 redigera <- function(port = NULL, oppna = interactive(), installningsfil = .installningsfil(),
                      cachemapp = .cachemapp()) {
   webbmapp <- .kontrollera_webbmapp(system.file("redigera", package = "fiskkartor"))

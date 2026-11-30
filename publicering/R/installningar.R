@@ -43,9 +43,20 @@ las_installningar <- function(fil = .installningsfil()) {
   identical(r, d) || .ar_inom(r, d)
 }
 
+# En inklistrad sökväg utan blanksteg och citattecken runt (Utforskarens "Kopiera som sökväg" ger
+# "C:\\a\\b"). Som .text_kolumn() för katalogens celler.
+.utan_citat <- function(x) {
+  if (is.null(x) || is.na(x)) return(x)
+  trimws(sub("^[\"\u201c\u201d](.*)[\"\u201c\u201d]$", "\\1", trimws(x)))
+}
+
 #' Sparar inställningarna efter att ha kontrollerat att `repo` har katalog/katalog.xlsx, att `filrot`
-#' finns och att `data` (som får saknas) inte ligger i repot. Sökvägarna sparas normaliserade med "/".
+#' finns och att `data` (som får saknas) inte ligger i repot. Citattecken runt sökvägarna tas bort, och
+#' de sparas normaliserade med "/".
 spara_installningar <- function(repo, filrot, data = "", fil = .installningsfil()) {
+  repo <- .utan_citat(repo)
+  filrot <- .utan_citat(filrot)
+  data <- .utan_citat(data)
   if (!dir.exists(repo) || !file.exists(file.path(repo, "katalog", "katalog.xlsx"))) {
     stop(sprintf("Repomappen %s har ingen katalog/katalog.xlsx. Välj mappen där du klonat fiskkartor.", repo),
          call. = FALSE)

@@ -125,6 +125,7 @@ Att skicka, börja om och hämta dataträdet går inte att avbryta, eftersom Git
 | Du kan ändra och publicera här, men inte skicka till webbplatsen. | Be Mårten lägga till dig som medarbetare på GitHub-repot. |
 | Repot står på grenen …, inte på main. / Andra filer är ändrade: … | Verktyget skickar bara katalogen och silhuetterna från `main`. Byt till `main`, och spara eller släng andra ändringar. |
 | Dataträdet får inte ligga i repot. | Välj en mapp utanför repot under **Inställningar**, till exempel bredvid det. Verktyget hämtar dataträdet dit. |
+| katalog.xlsx har flera blad. | Verktyget sparar bara bladet katalog. Flytta de andra bladen till en egen fil och försök igen. |
 | Raden … har ändrats i Excel sedan du öppnade den. | Någon har ändrat just den raden i `katalog.xlsx`. Tryck **Läs in raden igen** och gör ändringen på nytt. |
 | Ett jobb pågår redan. | Vänta tills förloppet överst på sidan är klart. |
 | Saknar giltig kaka. / Fel nyckel. | Öppna adressen som står i verktygets fönster; varje start ger en ny adress. |

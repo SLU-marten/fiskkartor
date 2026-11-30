@@ -17,12 +17,15 @@
   let fel = $state<string | null>(null);
   let sparar = $state(false);
 
+  // Utforskarens "Kopiera som sökväg" ger citattecken runt sökvägen; de tas bort (som i R).
+  const rensa = (s: string) => s.trim().replace(/^["“”](.*)["“”]$/, '$1').trim();
+
   async function spara(e: SubmitEvent) {
     e.preventDefault();
     fel = null;
     sparar = true;
     try {
-      sattLage(await andra<Lage>('PUT', '/api/installningar', { repo: repo.trim(), filrot: filrot.trim(), data: data.trim() }));
+      sattLage(await andra<Lage>('PUT', '/api/installningar', { repo: rensa(repo), filrot: rensa(filrot), data: rensa(data) }));
       location.hash = '#/kartor';
     } catch (e) {
       fel = e instanceof ApiFel ? e.message : 'Inställningarna gick inte att spara.';

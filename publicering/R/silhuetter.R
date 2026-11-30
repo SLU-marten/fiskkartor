@@ -237,8 +237,19 @@ granska_silhuett <- function(fil) {
   .skriv_atomiskt(function(tmp) writeLines(text, tmp, useBytes = TRUE), sokvag)
 }
 
-#' Sparar silhuetten ur en bild som `art` i `<assets>/silhuetter.json` (nycklar i svensk ordning) och
-#' gör om båda mönstren. Bilden sparas aldrig, bara silhuetten. Ger silhuetten (w, h, d).
+# Nyckeln som en arts silhuett sparas under: den befintliga nyckel som .artnyckel() slår upp, annars
+# artens namn efter samma regel (delen före "/", ART_ALIAS), så att arten hittar sin silhuett.
+.silhuettnyckel <- function(art, nycklar) {
+  finns <- .artnyckel(art, nycklar)
+  if (!is.na(finns)) return(finns)
+  a <- trimws(strsplit(trimws(art), "/", fixed = TRUE)[[1]][1])
+  traff <- which(stringi::stri_trans_tolower(names(ART_ALIAS)) == stringi::stri_trans_tolower(a))
+  if (length(traff)) ART_ALIAS[[traff[1]]] else a
+}
+
+#' Sparar silhuetten ur en bild för `art` i `<assets>/silhuetter.json` (nycklar i svensk ordning), under
+#' den nyckel som webben och arternas lista slår upp (.silhuettnyckel), och gör om båda mönstren. Bilden
+#' sparas aldrig, bara silhuetten. Ger silhuetten (w, h, d).
 spara_silhuett <- function(fil, art, assets) {
   g <- granska_silhuett(fil)
   fel <- Filter(function(k) identical(k$typ, "fel"), g$kontroll)
@@ -246,7 +257,9 @@ spara_silhuett <- function(fil, art, assets) {
   s <- g$silhuett
   json <- file.path(assets, "silhuetter.json")
   alla <- if (file.exists(json)) jsonlite::read_json(json, simplifyVector = FALSE) else list()
-  alla[[art]] <- list(w = s$w, h = s$h, d = s$d)
+  nyckel <- .silhuettnyckel(art, names(alla))
+  if (is.na(nyckel) || !nzchar(nyckel)) stop("Ange arten.", call. = FALSE)
+  alla[[nyckel]] <- list(w = s$w, h = s$h, d = s$d)
   alla <- alla[stringi::stri_sort(names(alla), locale = "sv")]
   # Mönstren räknas fram före all skrivning, så att bara skrivandet kan fela mellan filerna.
   # Json skrivs sist: en katalog med ett mönster som är en art efter är bättre än tvärtom.

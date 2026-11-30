@@ -33,6 +33,8 @@ test_that("filfakta för en bra fil", {
   expect_match(texter(fakta)[1], "SWEREF99 TM (EPSG:3006)", fixed = TRUE)
   expect_match(texter(fakta)[2], "255", fixed = TRUE)
   expect_match(texter(fakta)[3], "5, 10", fixed = TRUE)
+  # Värdena skrivs utan utfyllnad (format() av I() fyller annars ut till samma bredd).
+  expect_match(texter(fakta)[3], "är 5, 10$")
 })
 
 test_that("filfakta för en fil utan värden och en med fel koordinatsystem", {

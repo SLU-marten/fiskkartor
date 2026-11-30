@@ -107,8 +107,9 @@
 }
 
 # Ändringar som inte är skickade, utan nätverk: kartor vars post i dataträdets katalog.json skiljer
-# sig från grundkopian (alla när kopian saknas), +1 när katalogfilerna skiljer sig från HEAD, och
-# en per silhuett som är ny eller ändrad mot HEAD.
+# sig från grundkopian (alla när kopian saknas), +1 när katalogfilerna skiljer sig från HEAD, en per
+# silhuett som är ny eller ändrad mot HEAD, och en per lokal commit med katalog- eller silhuettfilerna
+# som inte är skickad till origin/main (till exempel när pushen till main misslyckades).
 .ej_skickade <- function(inst) {
   n <- 0L
   f <- file.path(inst$data, "katalog", "katalog.json")
@@ -123,6 +124,8 @@
     d <- .git_utfall(c("-c", "core.quotepath=off", "diff", "--name-only", "HEAD", "--", KATALOG_FILER), inst$repo)
     if (d$ok && any(d$utskrift %in% KATALOG_FILER)) n <- n + 1L
     n <- n + length(.silhuettnamn_som_skiljer(inst$repo, "HEAD"))
+    egna <- .git_utfall(c("rev-list", "--count", "origin/main..HEAD", "--", KATALOG_FILER, SILHUETT_FILER), inst$repo)
+    if (egna$ok && length(egna$utskrift)) n <- n + max(0L, suppressWarnings(as.integer(egna$utskrift[1])), na.rm = TRUE)
   }
   n
 }
@@ -373,6 +376,11 @@
   forvantat <- if (is.null(grund)) rad$id else grund$id
   if (!identical(stringi::stri_trans_nfc(delar[[1]]), forvantat)) {
     .http_fel(400, sprintf("Adressen gäller %s, men raden är %s.", delar[[1]], forvantat))
+  }
+  # Id:t är en publicerad kartas adress: det byts aldrig (publicera() skulle göra en ny karta).
+  if (!is.null(grund) && !identical(grund$id, rad$id) && nzchar(inst$data) &&
+      grund$id %in% names(.las_kartor(mal_lokal(inst$data)))) {
+    .http_fel(400, "Id:t går inte att ändra för en publicerad karta.")
   }
   sparat <- .med_varningar(function() spara_rader(.katalogfil(inst), rad, list(grund)))
   c(.kartrader(lage, inst, rad$id)[[1]], list(meddelanden = I(sparat$varningar)))
