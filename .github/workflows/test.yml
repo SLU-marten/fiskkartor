@@ -25,6 +25,27 @@ jobs:
           working-directory: publicering
           extra-packages: any::testthat, any::withr
       - run: Rscript -e 'testthat::test_local("publicering", stop_on_failure = TRUE)'
+      # Startfilen för dubbelklick: R-sökningen (bara på Windows) ska välja R-4.10.0 före R-4.9.0.
+      # --kontroll skriver bara den hittade sökvägen, utan att starta servern.
+      - name: Startfilen väljer senaste R-versionen
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $rot = Join-Path $env:RUNNER_TEMP 'falsk r rot'
+          foreach ($v in 'R-4.9.0', 'R-4.10.0') {
+            New-Item -ItemType Directory -Force -Path (Join-Path $rot "$v\bin") | Out-Null
+            New-Item -ItemType File -Force -Path (Join-Path $rot "$v\bin\Rscript.exe") | Out-Null
+          }
+          $env:FISKKARTOR_R_ROT = $rot
+          $ut = (& '.\Redigera fiskkartor.bat' --kontroll | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0) { throw "Startfilen avslutades med $LASTEXITCODE" }
+          $forvantat = Join-Path $rot 'R-4.10.0\bin\Rscript.exe'
+          if ($ut -ne $forvantat) { throw "Väntade $forvantat men fick: $ut" }
+          # Ingen R hittas: felkod 1 (och ingen pause, eftersom --kontroll används).
+          $env:FISKKARTOR_R_ROT = Join-Path $env:RUNNER_TEMP 'tom rot'
+          New-Item -ItemType Directory -Force -Path $env:FISKKARTOR_R_ROT | Out-Null
+          & '.\Redigera fiskkartor.bat' --kontroll | Out-Null
+          if ($LASTEXITCODE -ne 1) { throw "Väntade felkod 1 utan R, fick $LASTEXITCODE" }
   schema:
     runs-on: ubuntu-latest
     steps:

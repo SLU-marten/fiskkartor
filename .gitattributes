@@ -2,3 +2,7 @@
 # bygget, och CI på Linux ser då en skillnad). Binärfiler (typsnitt, png, tif) hittas av text=auto.
 webb/** text=auto eol=lf
 publicering/inst/redigera/** -text
+
+# Windows-startfilen måste ha CRLF; macOS-startfilen LF.
+*.bat text eol=crlf
+*.command text eol=lf

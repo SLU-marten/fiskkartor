@@ -30,3 +30,16 @@ Du behöver R (med paketen i `publicering/DESCRIPTION`), Git och gärna `gh` (Gi
    950 MB totalt) eller om publicerade kartfiler saknas lokalt – kör då `hamta_data()` först.
 5. **Kontrollera** efter någon minut på <https://slu-marten.github.io/fiskkartor/>.
    Startar inte publiceringen själv, tryck på "Run workflow" under Actions → pages.
+
+## Redigera kartor
+
+Redigeringsverktyget öppnas i webbläsaren och startas med ett dubbelklick i repots rot:
+
+- Windows: `Redigera fiskkartor.bat`
+- macOS: `redigera.command` (första gången: högerklicka, välj Öppna)
+
+Du behöver R och Git installerade. R hittas automatiskt, även om det inte ligger i PATH. Första
+starten (och varje gång koden har ändrats) installerar verktyget sig själv, och om något R-paket saknas
+frågar det om det får hämta det från CRAN. Rtools behövs inte. Om något går fel står en förklaring i
+fönstret, som stannar kvar tills du trycker på en tangent. Stäng verktyget med Ctrl+C eller genom att
+stänga fönstret.
