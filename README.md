@@ -46,3 +46,103 @@ stänga fönstret.
 
 Vill du ha startfilen på skrivbordet? Skapa en genväg till den (kopiera den inte): den fungerar bara
 i mappen fiskkartor.
+
+Verktyget kör bara på din dator (adressen börjar med `http://127.0.0.1`). Allt du sparar och publicerar
+ligger kvar på datorn tills du trycker på **Skicka till webbplatsen**.
+
+### Första gången
+
+Första gången frågar verktyget var tre mappar ligger. Det görs en gång på varje dator, och du kan ändra
+dem senare under **Inställningar** längst ner på sidan.
+
+- **Repo:** mappen där du klonat fiskkartor från GitHub (den med `katalog/katalog.xlsx`).
+- **Källfiler:** mappen på den gemensamma disken där kartornas rasterfiler (`.tif`) ligger.
+- **Dataträd (valfritt):** mappen där de publicerade kartfilerna ligger. Är mappen tom hämtar verktyget
+  dataträdet från GitHub, vilket syns som "Hämtar dataträdet" överst på sidan.
+
+Vid varje start hämtar verktyget det senaste från `main`, så att du ser andras ändringar.
+
+### Vyerna
+
+- **Kartor:** alla kartor med art, projekt, år, version och status. Sök på titel, art, id eller projekt,
+  och filtrera på projekt och status. Markera kartor för att **Ändra fält** i alla på en gång eller
+  **Dölj markerade** (de försvinner från webbplatsen när du skickar).
+- **Ny karta:** välj den klassade filen i filbläddraren. Verktyget visar filens fakta och kontroll och
+  en förhandsvisning i portalens karta, och fyller i förslag ur filnamnet och från andra kartor över
+  samma art (märkta som förslag). Det som saknas står i rött i översikten. **Spara utkast** sparar utan
+  att kartan syns på webbplatsen; **Publicera** gör kartans filer i dataträdet.
+- **En karta** (klicka på titeln i listan): samma formulär. En publicerad karta behåller sin adress (id),
+  och en ny källfil ger en ny version (v2, v3 …).
+- **Ny omgång:** många filer på en gång, med det som är gemensamt ifyllt en gång och resten per fil.
+  **Fyll i från Excel** läser uppgifterna ur en tabell.
+- **Ändra fält** (från markerade kartor): fyll bara i de fält som ska ändras; tomma fält rörs inte.
+  **Förhandsvisa ändringar** visar före och efter för varje karta innan du sparar.
+- **Arter:** arterna i katalogen. För en art som saknar silhuett laddar du upp bilden från Artfakta,
+  ser silhuetten som ikon och på artkortet och sparar den.
+
+Status i listan: **Utkast** (sparad, inte publicerad), **Publicerad** (som på webbplatsen), **Inte
+skickad** (publicerad här men inte skickad), **Ändrad** (raden eller filen har ändrats sedan kartan
+publicerades: publicera igen), **Dold**, **Fel i raden** och **Kontrolleras** (källfilen kontrolleras, eller
+den gemensamma disken nås inte).
+
+### Skicka och Börja om
+
+**Skicka till webbplatsen** (i sidhuvudet, där antalet ändringar som inte är skickade står) visar vad
+som skickas: kartor, katalogen och silhuetter. **Skicka** skickar först dataträdet till grenen `data` och
+sedan katalogen och silhuetterna till `main`, som bygger webbplatsen. Efter någon minut syns ändringarna
+på <https://slu-marten.github.io/fiskkartor/>.
+
+Har någon annan skickat sedan du började säger dialogen det, och Skicka går inte att trycka på:
+
+- "Någon annan har skickat till grenen data sedan dataträdet hämtades. Börja om från deras version."
+  **Börja om från deras version** sparar dina egna ändrade rader i en Excelfil i mappen `mina-andringar`
+  bredvid dataträdet, byter namn på ditt gamla dataträd (`…-gammal-<tid>`) och hämtar deras version.
+  Öppna Excelfilen och gör ändringarna igen i verktyget.
+- "Någon annan har skickat till main." Starta om verktyget, så hämtas ändringarna, och skicka igen.
+  Säger verktyget vid starten att dina ändringar krockar med det som hämtades, använder du **Börja om
+  från deras version** i stället.
+
+### Om något går fel
+
+| Meddelande | Vad du gör |
+|---|---|
+| Hittar inte R. | Installera R från <https://cran.r-project.org> (på Windows på det vanliga stället) och dubbelklicka igen. |
+| Startfilen måste ligga i mappen fiskkartor. | Startfilen är kopierad. Ta bort kopian och skapa en genväg i stället. |
+| Följande R-paket saknas och behövs: … Får de installeras från CRAN? | Svara `j`. Svarar du nej går det inte att starta. |
+| Det går inte att skriva i R:s paketmapp … | Be en administratör om hjälp eller installera R för bara dig själv. |
+| Verktyget installeras redan i ett annat fönster. | Vänta tills det andra fönstret är klart. Finns inget annat fönster (en installation avbröts nyss), vänta tio minuter och försök igen. |
+| Installationen av redigeringsverktyget misslyckades. | Läs meddelandena ovanför i fönstret. Saknas ett paket, starta igen och svara `j`. |
+| Redigeringsverktyget stannade: … | Läs förklaringen efter kolonet, rätta och starta igen. |
+| Den gemensamma disken (…) går inte att nå. | Anslut disken (eller VPN). Verktyget fungerar ändå, men kartornas källfiler står som Kontrolleras. |
+| Git är inte inloggat mot GitHub på den här datorn. | Öppna repot i en terminal och kör `git fetch` en gång för att logga in. |
+| Du kan ändra och publicera här, men inte skicka till webbplatsen. | Be Mårten lägga till dig som medarbetare på GitHub-repot. |
+| Repot står på grenen …, inte på main. / Andra filer är ändrade: … | Verktyget skickar bara katalogen och silhuetterna från `main`. Byt till `main`, och spara eller släng andra ändringar. |
+| Raden … har ändrats i Excel sedan du öppnade den. | Någon har ändrat just den raden i `katalog.xlsx`. Tryck **Läs in raden igen** och gör ändringen på nytt. |
+| Ett jobb pågår redan. | Vänta tills förloppet överst på sidan är klart. |
+| Saknar giltig kaka. / Fel nyckel. | Öppna adressen som står i verktygets fönster; varje start ger en ny adress. |
+
+Efter Ctrl+C frågar Windows om kommandofilen ska avbrytas: svara J.
+
+### För utvecklare
+
+Gränssnittet ligger i `webb/src/redigera/` och byggs med `npm run build:redigera` till
+`publicering/inst/redigera/`, som checkas in (paketet serverar det därifrån). Jobbet `webb` i CI bygger om
+och misslyckas om bygget inte är uppdaterat. Servern och API:et ligger i `publicering/R/` (`server.R`,
+`api.R`), och med paketet installerat startar `fiskkartor::redigera()` verktyget från R.
+
+Gränssnittets tester i `webb/tests/redigera/` körs mot ett låtsas-API, vars svar ska följa `api.R`.
+`hela.spec.ts` kör i stället hela verktyget mot den riktiga R-servern: en ny karta, Ändra fält, en ny
+silhuett och Skicka till ett lokalt `origin`. Det kräver R med paketets beroenden, Git och UTF-8, och körs
+i CI-jobbet `redigera`:
+
+```sh
+cd webb
+REDIGERA_R=1 npx playwright test tests/redigera/hela.spec.ts
+```
+
+Testmiljön går också att starta för hand. Den byggs i en ny mapp och rör aldrig dina egna inställningar,
+din cache, ditt repo eller GitHub; adressen står i `adress.txt`:
+
+```sh
+LANG=C.UTF-8 Rscript publicering/inst/skript/testmiljo-redigera.R /tmp/redigera-prov 8765
+```

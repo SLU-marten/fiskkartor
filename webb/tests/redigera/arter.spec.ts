@@ -5,8 +5,7 @@
 // 20 MB), PUT kräver ?art=, ett fel är { fel } med status 400 (ingen bild) eller 409 (ett jobb pågår).
 // Testbilderna görs här; ingen bild från Artfakta ligger i repot.
 import { expect, test, type Page } from '@playwright/test';
-import { deflateSync } from 'node:zlib';
-import { granska, lage, startaRedigering, svar, type Fraga, type Redigering } from './hjalp';
+import { granska, lage, png, startaRedigering, svar, type Fraga, type Redigering } from './hjalp';
 
 let r: Redigering | undefined;
 test.afterEach(async () => {
@@ -14,46 +13,6 @@ test.afterEach(async () => {
   r = undefined;
 });
 
-// En grå PNG (w × h) med en mörk ellips på vit bakgrund.
-function crc32(b: Buffer): number {
-  let c = ~0;
-  for (const x of b) {
-    c ^= x;
-    for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1));
-  }
-  return ~c >>> 0;
-}
-function chunk(typ: string, data: Buffer): Buffer {
-  const t = Buffer.concat([Buffer.from(typ, 'latin1'), data]);
-  const len = Buffer.alloc(4);
-  len.writeUInt32BE(data.length);
-  const crc = Buffer.alloc(4);
-  crc.writeUInt32BE(crc32(t));
-  return Buffer.concat([len, t, crc]);
-}
-function png(w = 60, h = 26): Buffer {
-  const rader: Buffer[] = [];
-  for (let y = 0; y < h; y++) {
-    const rad = Buffer.alloc(w + 1);
-    for (let x = 0; x < w; x++) {
-      const dx = (x - w / 2) / (w / 2.6);
-      const dy = (y - h / 2) / (h / 2.6);
-      rad[x + 1] = dx * dx + dy * dy < 1 ? 60 : 255;
-    }
-    rader.push(rad);
-  }
-  const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(w, 0);
-  ihdr.writeUInt32BE(h, 4);
-  ihdr[8] = 8; // bitdjup
-  ihdr[9] = 0; // gråskala
-  return Buffer.concat([
-    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-    chunk('IHDR', ihdr),
-    chunk('IDAT', deflateSync(Buffer.concat(rader))),
-    chunk('IEND', Buffer.alloc(0)),
-  ]);
-}
 const BILD = png();
 
 const D = 'M0 0 L80 20 L60 40 L0 30Z';

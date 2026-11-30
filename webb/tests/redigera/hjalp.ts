@@ -25,10 +25,53 @@
 import type { Page, Route } from '@playwright/test';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { deflateSync } from 'node:zlib';
 import { startaRangeServer } from '../range-server';
 import type { Jobb, Lage } from '../../src/redigera/api';
 
 export { granska } from '../hjalp';
+
+// En grå PNG (w × h) med en mörk ellips på vit bakgrund, som en bild från Artfakta. Ingen riktig bild
+// ligger i repot.
+function crc32(b: Buffer): number {
+  let c = ~0;
+  for (const x of b) {
+    c ^= x;
+    for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1));
+  }
+  return ~c >>> 0;
+}
+function chunk(typ: string, data: Buffer): Buffer {
+  const t = Buffer.concat([Buffer.from(typ, 'latin1'), data]);
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(data.length);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(t));
+  return Buffer.concat([len, t, crc]);
+}
+export function png(w = 60, h = 26): Buffer {
+  const rader: Buffer[] = [];
+  for (let y = 0; y < h; y++) {
+    const rad = Buffer.alloc(w + 1);
+    for (let x = 0; x < w; x++) {
+      const dx = (x - w / 2) / (w / 2.6);
+      const dy = (y - h / 2) / (h / 2.6);
+      rad[x + 1] = dx * dx + dy * dy < 1 ? 60 : 255;
+    }
+    rader.push(rad);
+  }
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr[8] = 8; // bitdjup
+  ihdr[9] = 0; // gråskala
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', ihdr),
+    chunk('IDAT', deflateSync(Buffer.concat(rader))),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
 
 const BYGGE = resolve(dirname(fileURLToPath(import.meta.url)), '../../../publicering/inst/redigera');
 
