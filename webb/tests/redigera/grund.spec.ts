@@ -495,3 +495,30 @@ test('Bläddra öppnar datorns mappdialog och fyller i den valda mappen', async 
   await expect(page.getByRole('alert')).toContainText('Mappdialogen gick inte att öppna');
   await expect(page.getByLabel('Repo', { exact: true })).toHaveValue('C:/fiskkartor');
 });
+
+test('Logga in med ett annat konto öppnar GitHubs inloggning och läser läget efteråt', async ({ page }) => {
+  const nekad = 'Git är inloggat på GitHub som redisland11, som inte får skicka till fiskkartor.';
+  r = await startaRedigering(page, {
+    'GET /api/lage': lage({ inloggning: 'nekad', kanSkicka: false, meddelanden: [nekad] }),
+    'GET /api/kartor': { kartor: [], jobb: null },
+    'POST /api/logga-in': { jobb: 'in1' },
+    ...jobbForlopp('in1', [{ tillstand: 'pagar', typ: 'logga_in' }, { tillstand: 'klar', typ: 'logga_in', resultat: { kan: true } }]),
+    'POST /api/kontrollera-github': lage(),
+  });
+  await page.goto(r.adress);
+  await expect(page.getByText(nekad)).toBeVisible();
+  await page.getByRole('button', { name: 'Logga in med ett annat konto' }).click();
+  await expect(page.getByText(nekad)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Logga in/ })).toHaveCount(0);
+  expect(r.fragor('POST', '/api/logga-in')).toHaveLength(1);
+  expect(r.fragor('POST', '/api/kontrollera-github')).toHaveLength(1);
+});
+
+test('utan inloggning heter knappen Logga in på GitHub', async ({ page }) => {
+  r = await startaRedigering(page, {
+    'GET /api/lage': lage({ inloggning: 'saknas', meddelanden: ['Git är inte inloggat mot GitHub på den här datorn.'] }),
+    'GET /api/kartor': { kartor: [], jobb: null },
+  });
+  await page.goto(r.adress);
+  await expect(page.getByRole('button', { name: 'Logga in på GitHub' })).toBeVisible();
+});

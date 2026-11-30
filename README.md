@@ -126,9 +126,9 @@ Att skicka, börja om och hämta dataträdet går inte att avbryta, eftersom Git
 | Installationen av redigeringsverktyget misslyckades. | Läs meddelandena ovanför i fönstret. Saknas ett paket, starta igen och svara `j`. |
 | Redigeringsverktyget stannade: … | Läs förklaringen efter kolonet, rätta och starta igen. |
 | Den gemensamma disken (…) går inte att nå. | Anslut disken (eller VPN). Verktyget fungerar ändå, men kartornas källfiler står som Kontrolleras. |
-| Git är inte inloggat mot GitHub på den här datorn, så du kan inte skicka. | Öppna repomappen i en terminal (Git Bash på Windows) och kör `git push --dry-run origin main`. Logga in i fönstret som öppnas; sedan minns Git inloggningen. På macOS utan inloggningsfönster: installera `gh` och kör `gh auth login` och `gh auth setup-git`. |
+| Git är inte inloggat mot GitHub på den här datorn, så du kan inte skicka till webbplatsen. | Tryck på **Logga in på GitHub** och logga in i fönstret som öppnas (det kan ligga bakom webbläsaren). Sedan minns datorn inloggningen. |
 | GitHub svarade inte inom 30 sekunder. | Nätet når inte GitHub (svagt wifi, VPN). Du kan arbeta som vanligt och skicka när nätet fungerar. |
-| Du kan ändra och publicera här, men inte skicka till webbplatsen. | Be Mårten lägga till dig som medarbetare på GitHub-repot. |
+| Git är inloggat på GitHub som …, som inte får skicka till fiskkartor. | Tryck på **Logga in med ett annat konto** och logga in med ditt eget konto, eller be Mårten lägga till kontot som medarbetare på GitHub-repot. |
 | Repot står på grenen …, inte på main. / Andra filer är ändrade: … | Verktyget skickar bara katalogen och silhuetterna från `main`. Byt till `main`, och spara eller släng andra ändringar. |
 | Dataträdet får inte ligga i repot. | Välj en mapp utanför repot under **Inställningar**, till exempel bredvid det. Verktyget hämtar dataträdet dit. |
 | katalog.xlsx har flera blad. | Verktyget sparar bara bladet katalog. Flytta de andra bladen till en egen fil och försök igen. |

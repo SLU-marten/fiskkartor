@@ -91,6 +91,16 @@
 }
 
 JOBBTYPER <- list(
+  # Resultatet är { kan, inloggning, meddelande, konto } ur logga_in_github(); servern läser det med
+  # POST /api/kontrollera-github.
+  logga_in = function(arg, framsteg) {
+    framsteg(NULL, "Logga in på GitHub i fönstret som öppnades. Det kan ligga bakom webbläsaren.")
+    r <- logga_in_github(.text_ur(arg$repo), glom = isTRUE(as.logical(unlist(arg$glom))))
+    k <- r$kan_pusha
+    list(kan = if (is.na(k)) NULL else as.logical(k), inloggning = attr(k, "inloggning"),
+         meddelande = attr(k, "meddelande"), konto = attr(k, "konto"))
+  },
+
   filfakta = function(arg, framsteg) {
     framsteg(0.1, "Läser filen")
     filfakta(.text_ur(arg$fil), cachemapp = .text_ur(arg$cachemapp))

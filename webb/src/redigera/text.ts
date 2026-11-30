@@ -24,6 +24,7 @@ export const JOBBTEXT: Record<string, string> = {
   publicera: 'Publicerar',
   hasha: 'Kontrollerar källfilerna',
   hamta_data: 'Hämtar dataträdet',
+  logga_in: 'Loggar in på GitHub',
   filfakta: 'Läser filen',
   forhandsvisning: 'Gör förhandsvisningen',
   miniatyrer: 'Gör miniatyrerna',
@@ -57,4 +58,4 @@ export const arAndrasSkick = (hinder: string) =>
  * Jobb som skickar eller hämtar med Git går inte att avbryta: att stoppa R stoppar inte git, som kan gå klart
  * ändå (servern svarar 409). Avbryt visas bara för andra jobb.
  */
-export const kanAvbrytas = (typ: string) => !['skicka', 'borja_om', 'hamta_data'].includes(typ);
+export const kanAvbrytas = (typ: string) => !['skicka', 'borja_om', 'hamta_data', 'logga_in'].includes(typ);

@@ -22,6 +22,8 @@ export type Lage = {
   kanSkicka: boolean;
   ejSkickade: number;
   jobb: string | null;
+  // Vad GitHub sa om inloggningen: 'saknas' (inte inloggad), 'nekad' (kontot får inte skicka) eller null.
+  inloggning: 'saknas' | 'nekad' | null;
   // Sant när servern kan öppna datorns mappdialog (Windows och macOS): då visas Bläddra i Inställningar.
   mappdialog: boolean;
   // Repot som startfilen ligger i, föreslaget i Inställningar första gången.

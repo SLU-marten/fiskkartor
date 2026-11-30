@@ -255,14 +255,17 @@ test_that("GET /api/filer visar bara tif under filrot och vägrar ..", {
 
 test_that("vid start: kanSkicka FALSE ger meddelandet om skrivrätt", {
   m <- api_miljo()
-  testthat::local_mocked_bindings(git_lage = function(repo) list(kan_pusha = FALSE),
+  nekad <- .tolka_push(c("remote: Permission to SLU-marten/fiskkartor.git denied to redisland11.",
+                         "fatal: unable to access 'https://github.com/SLU-marten/fiskkartor.git/': The requested URL returned error: 403"),
+                       FALSE)
+  testthat::local_mocked_bindings(git_lage = function(repo) list(kan_pusha = nekad),
                                   hamta_main = function(repo) "Kunde inte nå GitHub, så main hämtades inte:\nx")
   .vid_start(m$lage)
   l <- anropa(m, "GET", "/api/lage")$json
   expect_false(l$kanSkicka)
+  expect_equal(l$inloggning, "nekad")
   medd <- unlist(l$meddelanden)
-  expect_true(paste("Du kan ändra och publicera här, men inte skicka till webbplatsen. Be Mårten lägga till",
-                    "dig som medarbetare på GitHub-repot SLU-marten/fiskkartor.") %in% medd)
+  expect_true(any(startsWith(medd, "Git är inloggat på GitHub som redisland11, som inte får skicka")))
   expect_true(any(startsWith(medd, "Kunde inte nå GitHub")))
   expect_equal(l$installningar$filrot, m$filrot)
 
@@ -275,11 +278,18 @@ test_that("vid start: kanSkicka FALSE ger meddelandet om skrivrätt", {
 
   # inte inloggad: säg hur man loggar in
   testthat::local_mocked_bindings(
-    git_lage = function(repo) list(kan_pusha = structure(NA, meddelande = .MEDDELANDE_INTE_INLOGGAD)))
+    git_lage = function(repo) list(kan_pusha = .tolka_push("fatal: could not read Username for 'https://github.com': terminal prompts disabled", FALSE)))
   .vid_start(m$lage)
   l <- anropa(m, "GET", "/api/lage")$json
   expect_true(l$kanSkicka)
+  expect_equal(l$inloggning, "saknas")
   expect_equal(unlist(l$meddelanden), .MEDDELANDE_INTE_INLOGGAD)
+  # Efter en lyckad inloggning försvinner meddelandet (och bara det).
+  testthat::local_mocked_bindings(git_lage = function(repo) list(kan_pusha = TRUE))
+  l <- anropa(m, "POST", "/api/kontrollera-github")$json
+  expect_true(l$kanSkicka)
+  expect_null(l$inloggning)
+  expect_length(l$meddelanden, 0)
 })
 
 test_that("ett anrop som inte är ett JSON-objekt ger 400", {
@@ -1079,4 +1089,26 @@ test_that("POST /api/valj-mapp ger 400 där det inte finns någon mappdialog", {
   s <- anropa(list(lage = lage), "POST", "/api/valj-mapp", list(falt = "repo"))
   expect_equal(s$status, 400L)
   expect_match(s$json$fel, "Skriv sökvägen i rutan", fixed = TRUE)
+})
+
+test_that("POST /api/logga-in startar logga_in, och kontrollera-github läser resultatet", {
+  m <- api_miljo()
+  testthat::local_mocked_bindings(
+    git_lage = function(repo) list(kan_pusha = .tolka_push("remote: Permission to SLU-marten/fiskkartor.git denied to redisland11.", FALSE)),
+    hamta_main = function(repo) "")
+  .vid_start(m$lage)
+  testthat::local_mocked_bindings(starta_jobb = function(typ, arg, mapp, andrar) {
+    expect_equal(typ, "logga_in")
+    expect_true(arg$glom)
+    expect_false(andrar)
+    dir.create(file.path(mapp, "j1"), recursive = TRUE, showWarnings = FALSE)
+    .skriv_status(file.path(mapp, "j1"), "logga_in", "klar", 1, "", list(kan = TRUE))
+    "j1"
+  })
+  s <- anropa(m, "POST", "/api/logga-in")
+  expect_equal(s$json$jobb, "j1")
+  l <- anropa(m, "POST", "/api/kontrollera-github")$json
+  expect_true(l$kanSkicka)
+  expect_null(l$inloggning)
+  expect_false(any(grepl("redisland11", unlist(l$meddelanden), fixed = TRUE)))
 })

@@ -198,6 +198,12 @@ serva_fil <- function(sokvag, range = NULL, typ = NULL) {
   # Satt av .vid_start(): meddelanden från starten och om användaren får skicka till GitHub.
   lage$startmeddelanden <- character(0)
   lage$kan_skicka <- TRUE
+  # Vad GitHub sa om inloggningen ("saknas", "nekad" eller NULL), kontot som nekades, meddelandet om det
+  # (bland startmeddelandena) och jobbet logga_in som pågår.
+  lage$inloggning <- NULL
+  lage$konto <- NULL
+  lage$inloggningstext <- NULL
+  lage$loggar_in <- NULL
   # Det senaste ändrande jobbet och jobbet hasha som servern har startat, hasha-jobbets filer och de
   # källfiler (sökväg, storlek, ändringstid) som inte ska hashas igen (se .starta_hasha()).
   lage$andrande_jobb <- NULL

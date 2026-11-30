@@ -6,13 +6,13 @@
   // Skicka-dialogen (eller en omgång) medan ett jobb pågår tar sidans jobbrad över det (folj), och när ett jobb som sidan
   // följer är slut räknas lagestate.klara upp, så att kartlistan läses om.
   import { onDestroy, onMount, tick, untrack } from 'svelte';
-  import type { BorjaOmResultat, PubliceraResultat } from './api';
+  import { ApiFel, andra, type BorjaOmResultat, type JobbSvar, type Lage, type PubliceraResultat } from './api';
   import { Jobbkorning } from './jobb.svelte';
   import Jobbrad from './komponenter/Jobbrad.svelte';
   import Huvud from './komponenter/Huvud.svelte';
   import Skicka from './komponenter/Skicka.svelte';
   import SparadeAndringar from './komponenter/SparadeAndringar.svelte';
-  import { laddaLage, lagestate } from './lage.svelte';
+  import { laddaLage, lagestate, sattLage } from './lage.svelte';
   import { lank, tolkaRutt, type Vy } from './rutt';
   import { PUBLICERINGSTEXT } from './text';
   import Installningar from './vyer/Installningar.svelte';
@@ -46,7 +46,33 @@
     if (slut.tillstand === 'klar' && slut.typ === 'borja_om') skalResultat = (slut.resultat as BorjaOmResultat | null) ?? { fil: null, mapp: null, kopior: [] };
     if (slut.tillstand === 'klar' && slut.typ === 'publicera') skalPublicering = (slut.resultat as PubliceraResultat | null) ?? [];
     if (slut.tillstand !== 'pagar') lagestate.klara++;
+    if (slut.typ === 'logga_in') {
+      // Servern läser inloggningens resultat (eller frågar GitHub på nytt) och svarar med det nya läget.
+      try {
+        sattLage(await andra<Lage>('POST', '/api/kontrollera-github'));
+        skalDold = slut.tillstand === 'klar';
+        return;
+      } catch {
+        // Läget läses som vanligt nedan.
+      }
+    }
     await laddaLage();
+  }
+
+  // Knappen vid meddelandet om inloggningen: öppnar GitHubs inloggningsfönster (jobbet logga_in).
+  let loggarIn = $state(false);
+  let inloggningsfel = $state<string | null>(null);
+  async function loggaIn() {
+    loggarIn = true;
+    inloggningsfel = null;
+    try {
+      const { jobb } = await andra<JobbSvar>('POST', '/api/logga-in');
+      await folj(jobb);
+    } catch (e) {
+      inloggningsfel = e instanceof ApiFel ? e.message : 'Inloggningen gick inte att starta.';
+    } finally {
+      loggarIn = false;
+    }
   }
 
   $effect(() => {
@@ -110,7 +136,17 @@
         {#each lage.meddelanden as m (m)}
           <p class="notis">{m}</p>
         {/each}
+        {#if lage.inloggning}
+          <div>
+            <button type="button" class="knapp primar" disabled={loggarIn || skal.pagar} onclick={() => void loggaIn()}>
+              {lage.inloggning === 'nekad' ? 'Logga in med ett annat konto' : 'Logga in på GitHub'}
+            </button>
+          </div>
+        {/if}
       </div>
+    {/if}
+    {#if inloggningsfel}
+      <p class="felruta" role="alert">{inloggningsfel}</p>
     {/if}
     {#if visaInstallningar}
       <Installningar {lage} />
