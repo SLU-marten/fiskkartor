@@ -33,7 +33,8 @@
 # Grenens sha på `remote`, "" när grenen saknas, NULL när GitHub inte nås.
 .data_nu <- function(remote, gren = "data") {
   tryCatch({
-    ut <- .git(c("ls-remote", "--heads", remote, paste0("refs/heads/", gren)), natverk = TRUE)
+    ut <- .git(c("ls-remote", "--heads", remote, paste0("refs/heads/", gren)), natverk = TRUE,
+               tidsgrans = .NATVERK_TIDSGRANS)
     if (length(ut)) strsplit(ut[1], "[[:space:]]+")[[1]][1] else ""
   }, error = function(e) NULL)
 }

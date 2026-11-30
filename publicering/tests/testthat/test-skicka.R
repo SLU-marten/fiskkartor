@@ -216,8 +216,8 @@ dor_efter_push <- function(uttryck) {
   verklig <- .git
   with_mocked_bindings(
     tryCatch(uttryck, doden = function(e) invisible(NULL)),
-    .git = function(args, mapp = NULL, natverk = FALSE) {
-      ut <- verklig(args, mapp, natverk)
+    .git = function(args, mapp = NULL, natverk = FALSE, tidsgrans = 0) {
+      ut <- verklig(args, mapp, natverk, tidsgrans)
       if (identical(args[1], "push")) stop(structure(class = c("doden", "condition"), list(message = "dog", call = NULL)))
       ut
     })
@@ -232,9 +232,9 @@ test_that("skicka_data skriver commiten som väntande före pushen och tar bort 
   vantar <- file.path(a, ".fiskkartor-grund-vantar")
   vid_push <- NA_character_
   verklig <- .git
-  sha <- with_mocked_bindings(skicka_data(a, bar), .git = function(args, mapp = NULL, natverk = FALSE) {
+  sha <- with_mocked_bindings(skicka_data(a, bar), .git = function(args, mapp = NULL, natverk = FALSE, tidsgrans = 0) {
     if (identical(args[1], "push") && file.exists(vantar)) vid_push <<- readLines(vantar)[1]
-    verklig(args, mapp, natverk)
+    verklig(args, mapp, natverk, tidsgrans)
   })
   expect_identical(vid_push, as.character(sha))
   expect_false(file.exists(vantar))

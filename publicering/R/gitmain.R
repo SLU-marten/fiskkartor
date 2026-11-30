@@ -8,8 +8,9 @@ SILHUETT_FILER <- file.path("webb/src/assets/arter",
 # Tolkar utskriften från `git push --dry-run`. TRUE: pushen gick eller avvisades för att main ligger
 # före. FALSE: bara behörighetsfel. NA annars (till exempel inget nätverk); utskriften följer med som
 # attributet "meddelande".
-.tolka_push <- function(utskrift, ok) {
+.tolka_push <- function(utskrift, ok, tidsgrans = FALSE) {
   if (isTRUE(ok)) return(TRUE)
+  if (isTRUE(tidsgrans)) return(structure(NA, meddelande = .svarar_inte_text()))
   text <- paste(utskrift, collapse = "\n")
   if (grepl("Authentication failed|could not read Username|terminal prompts disabled", text, ignore.case = TRUE)) {
     return(structure(NA, meddelande = .MEDDELANDE_INTE_INLOGGAD))
@@ -34,7 +35,7 @@ git_lage <- function(repo) {
   gren <- tryCatch(.git(c("rev-parse", "--abbrev-ref", "HEAD"), repo)[1], error = function(e) NA_character_)
   alla <- .andrade_filer(repo)
   andrade <- setdiff(alla, c(KATALOG_FILER, SILHUETT_FILER))
-  .git_utfall(c("fetch", "--quiet", "origin"), repo, natverk = TRUE)
+  .git_utfall(c("fetch", "--quiet", "origin"), repo, natverk = TRUE, tidsgrans = .NATVERK_TIDSGRANS)
   fore <- efter <- NA_integer_
   tal <- .git_utfall(c("rev-list", "--left-right", "--count", "HEAD...origin/main"), repo)
   if (tal$ok) {
@@ -42,9 +43,10 @@ git_lage <- function(repo) {
     fore <- d[1]
     efter <- d[2]
   }
-  push <- .git_utfall(c("push", "--dry-run", "origin", "HEAD:refs/heads/main"), repo, natverk = TRUE)
+  push <- .git_utfall(c("push", "--dry-run", "origin", "HEAD:refs/heads/main"), repo, natverk = TRUE,
+                      tidsgrans = .NATVERK_TIDSGRANS)
   list(gren = gren, ren = length(alla) == 0, andrade = andrade, fore = fore, efter = efter,
-       kan_pusha = .tolka_push(push$utskrift, push$ok))
+       kan_pusha = .tolka_push(push$utskrift, push$ok, push$tidsgrans))
 }
 
 #' Hämtar main med `git pull --ff-only`. Ger "" om det gick, annars en svensk förklaring.
@@ -54,8 +56,12 @@ hamta_main <- function(repo) {
     return(sprintf("Repot står på grenen %s, inte på main. Byt till main för att hämta andras ändringar.",
                    if (is.na(gren)) "okänd" else gren))
   }
-  r <- .git_utfall(c("pull", "--ff-only", "--quiet", "origin", "main"), repo, natverk = TRUE)
+  r <- .git_utfall(c("pull", "--ff-only", "--quiet", "origin", "main"), repo, natverk = TRUE,
+                   tidsgrans = .NATVERK_TIDSGRANS)
   if (r$ok) return("")
+  if (r$tidsgrans) {
+    return(paste(.svarar_inte_text(), "Main hämtades inte, men du kan arbeta som vanligt och skicka när nätet fungerar igen."))
+  }
   text <- paste(r$utskrift, collapse = "\n")
   if (grepl("overwritten|local changes|uncommitted", text, ignore.case = TRUE)) {
     return("Dina egna ändringar krockar med det som hämtades från main. Börja om från deras version under Skicka till webbplatsen.")

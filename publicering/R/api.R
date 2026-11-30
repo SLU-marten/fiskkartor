@@ -173,6 +173,7 @@
 #' Lage. `kanSkicka` är FALSE bara när GitHub säger nej; okänt (inget nätverk) räknas som ja, så att
 #' Skicka-dialogen kan förklara hindret när det är dags.
 .vid_start <- function(lage) {
+  .natverk_nollstall()
   lage$startmeddelanden <- character(0)
   lage$kan_skicka <- TRUE
   inst <- las_installningar(lage$installningsfil)

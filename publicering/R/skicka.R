@@ -4,11 +4,32 @@
 
 .MB <- 2^20
 
-# Kör git och ger list(ok, utskrift) utan att stoppa. Med `natverk = TRUE` sätts GIT_TERMINAL_PROMPT=0
-# och GCM_INTERACTIVE=never under anropet, så att en saknad inloggning ger fel direkt i stället för
-# att vänta på inmatning (verktygets server är enkeltrådad). Lagrade inloggningar fungerar som vanligt.
-.git_utfall <- function(args, mapp = NULL, natverk = FALSE) {
+# Längsta tid i sekunder för de korta nätverksanropen (fetch och pull av main, ls-remote, push
+# --dry-run), som körs vid start och när Skicka-dialogen öppnas. Servern är enkeltrådad: ett anrop som
+# hänger (tåg, svagt wifi, en VPN som strular) skulle annars låsa hela verktyget utan förklaring.
+.NATVERK_TIDSGRANS <- 30
+
+.svarar_inte_text <- function() sprintf("GitHub svarade inte inom %d sekunder.", .NATVERK_TIDSGRANS)
+
+# Efter en timeout hoppas övriga anrop med tidsgräns över tills .natverk_nollstall() körs (vid start och
+# i början av varje anrop till servern), så att ett nät som inte svarar kostar en tidsgräns, inte flera.
+.natverk <- new.env(parent = emptyenv())
+.natverk$svarar_inte <- FALSE
+.natverk_nollstall <- function() {
+  .natverk$svarar_inte <- FALSE
+  invisible(NULL)
+}
+
+# Kör git och ger list(ok, utskrift, tidsgrans) utan att stoppa. Med `natverk = TRUE` sätts
+# GIT_TERMINAL_PROMPT=0 och GCM_INTERACTIVE=never under anropet, så att en saknad inloggning ger fel
+# direkt i stället för att vänta på inmatning (verktygets server är enkeltrådad). Lagrade inloggningar
+# fungerar som vanligt. Med `tidsgrans` (sekunder, 0 = ingen) avbryts git efter den tiden, och då blir
+# `tidsgrans` TRUE.
+.git_utfall <- function(args, mapp = NULL, natverk = FALSE, tidsgrans = 0) {
   if (!nzchar(Sys.which("git"))) stop("Hittar inte git. Installera Git och försök igen.", call. = FALSE)
+  if (tidsgrans > 0 && isTRUE(.natverk$svarar_inte)) {
+    return(list(ok = FALSE, utskrift = "fatal: GitHub did not answer earlier; skipped", tidsgrans = TRUE))
+  }
   # Utskriften tolkas av koden, så git körs alltid med engelska meddelanden (LC_ALL/LANGUAGE = C),
   # även på en dator med svensk git. Återställs efteråt.
   nya <- c(LC_ALL = "C", LANGUAGE = "C",
@@ -21,13 +42,19 @@
     }
   }, add = TRUE)
   helt <- c(if (!is.null(mapp)) c("-C", mapp), args)
-  ut <- suppressWarnings(system2("git", shQuote(helt), stdout = TRUE, stderr = TRUE))
-  list(ok = is.null(attr(ut, "status")), utskrift = as.character(ut))
+  ut <- suppressWarnings(system2("git", shQuote(helt), stdout = TRUE, stderr = TRUE, timeout = tidsgrans))
+  status <- attr(ut, "status")
+  if (tidsgrans > 0 && isTRUE(status == 124)) {
+    .natverk$svarar_inte <- TRUE
+    return(list(ok = FALSE, utskrift = c(as.character(ut), "fatal: timed out"), tidsgrans = TRUE))
+  }
+  list(ok = is.null(status), utskrift = as.character(ut), tidsgrans = FALSE)
 }
 
-# Kör git och stoppa med git:s egen utskrift vid fel.
-.git <- function(args, mapp = NULL, natverk = FALSE) {
-  r <- .git_utfall(args, mapp, natverk)
+# Kör git och stoppa med git:s egen utskrift vid fel (eller .svarar_inte_text() efter tidsgränsen).
+.git <- function(args, mapp = NULL, natverk = FALSE, tidsgrans = 0) {
+  r <- .git_utfall(args, mapp, natverk, tidsgrans)
+  if (r$tidsgrans) stop(.svarar_inte_text(), call. = FALSE)
   if (!r$ok) {
     stop(sprintf("git %s misslyckades:\n%s", args[1], paste(r$utskrift, collapse = "\n")), call. = FALSE)
   }

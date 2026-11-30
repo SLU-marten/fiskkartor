@@ -713,9 +713,9 @@ test_that("ejSkickade räknas utan nätverk", {
   expect_equal(anropa(m, "GET", "/api/lage")$json$ejSkickade, 3L)
   # utan nätverk: git får inte nå origin
   verklig <- .git_utfall
-  testthat::local_mocked_bindings(.git_utfall = function(args, mapp = NULL, natverk = FALSE) {
+  testthat::local_mocked_bindings(.git_utfall = function(args, mapp = NULL, natverk = FALSE, tidsgrans = 0) {
     if (natverk || any(args %in% c("fetch", "push", "ls-remote", "pull"))) stop("nätverk")
-    verklig(args, mapp, natverk)
+    verklig(args, mapp, natverk, tidsgrans)
   })
   expect_equal(anropa(m, "GET", "/api/lage")$json$ejSkickade, 3L)
 })

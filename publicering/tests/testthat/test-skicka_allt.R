@@ -320,8 +320,8 @@ test_that("en egen push som dog innan grunden skrevs ger inget hinder, och det s
   verklig <- .git
   with_mocked_bindings(
     tryCatch(skicka_allt(m$a), doden = function(e) NULL),
-    .git = function(args, mapp = NULL, natverk = FALSE) {
-      ut <- verklig(args, mapp, natverk)
+    .git = function(args, mapp = NULL, natverk = FALSE, tidsgrans = 0) {
+      ut <- verklig(args, mapp, natverk, tidsgrans)
       if (identical(args[1], "push")) stop(structure(class = c("doden", "condition"), list(message = "dog", call = NULL)))
       ut
     })

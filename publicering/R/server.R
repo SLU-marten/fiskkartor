@@ -271,6 +271,7 @@ serva_fil <- function(sokvag, range = NULL, typ = NULL) {
 }
 
 .hantera <- function(req, lage) {
+  .natverk_nollstall()
   metod <- toupper(.rubrik(req, "REQUEST_METHOD") %||% "GET")
   sokvag <- .avkoda_url(.rubrik(req, "PATH_INFO") %||% "/")
 
