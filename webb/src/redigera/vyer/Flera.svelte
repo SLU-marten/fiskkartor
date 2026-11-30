@@ -5,14 +5,14 @@
   // går det att spara; ändras ett fält efter förhandsvisningen gäller den inte längre. Formuläret är
   // låst medan ett anrop pågår. Titel, id och filer ändras en karta i taget och finns inte här.
   import { onMount, tick } from 'svelte';
-  import { ApiFel, KATALOG_KOLUMNER, andra, hamta, type Andring, type KartorSvar, type KatalogKolumn, type KartRad } from '../api';
+  import { ApiFel, KATALOG_KOLUMNER, andra, hamta, type Andring, type KartorSvar, type KatalogKolumn } from '../api';
   import { laddaLage } from '../lage.svelte';
   import { ETIKETT } from '../kartrad';
   import { lank } from '../rutt';
 
   type Varde = { varde: string | null; antal: number };
   type SammanfattaSvar = { falt: Record<string, Varde[]> };
-  type SparaSvar = { kartor: KartRad[]; meddelanden?: string[] };
+  type SparaSvar = { andringar: Andring[]; meddelanden?: string[] };
 
   let { ids }: { ids: string[] } = $props();
 
@@ -31,7 +31,7 @@
   let tillagda = $state<KatalogKolumn[]>([]);
   let upptagen = $state<'forhandsvisar' | 'sparar' | null>(null);
   let fel = $state<string | null>(null);
-  let forhandsvisning = $state<{ varden: Record<string, string>; andringar: Andring[] } | null>(null);
+  let forhandsvisning = $state<{ skickat: Record<string, string>; andringar: Andring[] } | null>(null);
   let sparat = $state<{ antal: number; meddelanden: string[] } | null>(null);
   let allaKartor = $state(false);
 
@@ -93,8 +93,8 @@
     forhandsvisning = null;
     const skickas = { ...ifyllda };
     try {
-      const svar = await andra<{ andringar: Andring[] }>('POST', '/api/flera/forhandsvisa', { ids, varden: skickas });
-      forhandsvisning = { varden: skickas, andringar: svar.andringar ?? [] };
+      const svar = await andra<{ andringar: Andring[] }>('POST', '/api/flera/forhandsvisa', { ids, andringar: skickas });
+      forhandsvisning = { skickat: skickas, andringar: svar.andringar ?? [] };
       await tick();
       document.getElementById('flera-forhandsvisning')?.focus();
     } catch (e) {
@@ -109,8 +109,8 @@
     upptagen = 'sparar';
     fel = null;
     try {
-      const svar = await andra<SparaSvar>('POST', '/api/flera/spara', { ids, varden: forhandsvisning.varden });
-      sparat = { antal: svar.kartor.length, meddelanden: svar.meddelanden ?? [] };
+      const svar = await andra<SparaSvar>('POST', '/api/flera/spara', { ids, andringar: forhandsvisning.skickat });
+      sparat = { antal: new Set((svar.andringar ?? []).map((a) => a.id)).size, meddelanden: svar.meddelanden ?? [] };
       void laddaLage();
       await tick();
       document.getElementById('flera-klart')?.focus();

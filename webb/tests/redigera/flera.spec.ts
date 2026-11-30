@@ -41,6 +41,10 @@ const ANDRINGAR = [
   { id: 'karta-3', falt: 'ar', fore: null, efter: '2025' },
 ];
 
+// Som servern: läser bara kroppens `andringar`; utan dem ger förhandsvisningen inga ändringar och sparandet 400.
+const forhandsvisa = (f: Fraga) => (f.json?.andringar ? { andringar: ANDRINGAR } : { andringar: [] });
+const sparaMock = (f: Fraga) => (f.json?.andringar ? { andringar: ANDRINGAR.slice(0, 3), meddelanden: ['katalog.csv kunde inte skrivas.'] } : svar(400, { fel: 'Inga ändringar att spara.' }));
+
 async function oppna(page: Page, extra: Parameters<typeof startaRedigering>[1] = {}, ids = IDS) {
   r = await startaRedigering(page, {
     'GET /api/kartor': { kartor: KARTOR, jobb: null },
@@ -80,7 +84,7 @@ test('fälten visar nuvarande värden', async ({ page }) => {
 });
 
 test('tomt fält ändras inte, och förhandsvisningen listar före och efter', async ({ page }) => {
-  await oppna(page, { 'POST /api/flera/forhandsvisa': { andringar: ANDRINGAR } });
+  await oppna(page, { 'POST /api/flera/forhandsvisa': forhandsvisa });
   // Utan ifyllda fält finns inget att förhandsvisa.
   await expect(page.getByRole('button', { name: 'Förhandsvisa ändringar' })).toBeDisabled();
   await page.getByLabel('Citering').fill('Florin m fl 2025');
@@ -92,7 +96,7 @@ test('tomt fält ändras inte, och förhandsvisningen listar före och efter', a
   await expect(preview).toBeVisible();
   await expect(preview).toBeFocused();
   // Bara de ifyllda fälten skickas.
-  expect(r!.fragor('POST', '/api/flera/forhandsvisa')[0].json).toEqual({ ids: IDS, varden: { citering: 'Florin m fl 2025', ar: '2025' } });
+  expect(r!.fragor('POST', '/api/flera/forhandsvisa')[0].json).toEqual({ ids: IDS, andringar: { citering: 'Florin m fl 2025', ar: '2025' } });
 
   const tabell = page.getByRole('table', { name: /Ändringar/ });
   await expect(tabell.getByRole('columnheader')).toHaveText(['Karta', 'Fält', 'Före', 'Efter']);
@@ -150,10 +154,10 @@ test('Spara ändringar i N kartor sparar och leder tillbaka till kartlistan', as
   let fordrojning: () => void = () => {};
   const vantar = new Promise<void>((klar) => (fordrojning = klar));
   await oppna(page, {
-    'POST /api/flera/forhandsvisa': { andringar: ANDRINGAR },
+    'POST /api/flera/forhandsvisa': forhandsvisa,
     'POST /api/flera/spara': async (f: Fraga) => {
       await vantar;
-      return { kartor: KARTOR.slice(0, 3), meddelanden: ['katalog.csv kunde inte skrivas.'] };
+      return sparaMock(f);
     },
   });
   await page.getByLabel('Citering').fill('Florin m fl 2025');
@@ -168,9 +172,9 @@ test('Spara ändringar i N kartor sparar och leder tillbaka till kartlistan', as
 
   const klart = page.getByRole('heading', { level: 2, name: 'Ändringarna är sparade' });
   await expect(klart).toBeFocused();
-  await expect(page.getByText('3 kartor ändrades.')).toBeVisible();
+  await expect(page.getByText('2 kartor ändrades.')).toBeVisible();
   await expect(page.getByText('katalog.csv kunde inte skrivas.')).toBeVisible();
-  expect(r!.fragor('POST', '/api/flera/spara')[0].json).toEqual({ ids: IDS, varden: { citering: 'Florin m fl 2025', ar: '2025' } });
+  expect(r!.fragor('POST', '/api/flera/spara')[0].json).toEqual({ ids: IDS, andringar: { citering: 'Florin m fl 2025', ar: '2025' } });
   expect(r!.utanHuvud).toEqual([]);
   expect(await granska(page)).toEqual([]);
 
@@ -184,7 +188,7 @@ test('Spara ändringar i N kartor sparar och leder tillbaka till kartlistan', as
 
 test('ett 409 vid sparande visas och låter dig försöka igen', async ({ page }) => {
   await oppna(page, {
-    'POST /api/flera/forhandsvisa': { andringar: ANDRINGAR },
+    'POST /api/flera/forhandsvisa': forhandsvisa,
     'POST /api/flera/spara': svar(409, { fel: 'Raden för karta-2 har ändrats i Excel. Läs om kartorna och försök igen.' }),
   });
   await page.getByLabel('År', { exact: true }).fill('2025');
