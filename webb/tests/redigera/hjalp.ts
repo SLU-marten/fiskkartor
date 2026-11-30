@@ -127,6 +127,8 @@ export const lage = (delar: Partial<Lage> = {}): Lage => ({
   kanSkicka: true,
   ejSkickade: 0,
   jobb: null,
+  mappdialog: false,
+  startrepo: null,
   ...delar,
 });
 

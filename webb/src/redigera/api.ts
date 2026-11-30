@@ -22,7 +22,13 @@ export type Lage = {
   kanSkicka: boolean;
   ejSkickade: number;
   jobb: string | null;
+  // Sant när servern kan öppna datorns mappdialog (Windows och macOS): då visas Bläddra i Inställningar.
+  mappdialog: boolean;
+  // Repot som startfilen ligger i, föreslaget i Inställningar första gången.
+  startrepo: string | null;
 };
+// POST /api/valj-mapp: sokvag är null när man avbröt dialogen.
+export type ValjMappSvar = { sokvag: string | null };
 export type Kontroll = { typ: 'ok' | 'varning' | 'fel'; text: string };
 // upplosning, bredd, hojd, min och max är null när filen inte gick att läsa eller saknar värden (varden är då []).
 export type Filfakta = {

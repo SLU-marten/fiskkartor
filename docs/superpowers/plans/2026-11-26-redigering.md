@@ -69,6 +69,7 @@ tagen ur `Content-Type` eller ur filens första byte (PNG `89 50 4E 47` → `.pn
 |---|---|
 | `GET /api/lage` | `Lage` |
 | `PUT /api/installningar` `{repo, filrot, data}` | `Lage` |
+| `POST /api/valj-mapp` `{falt, start, repo}` | `{ sokvag: string \| null }` (öppnar datorns mappdialog; null om man avbryter; 400 där det inte finns någon) |
 | `GET /api/kartor` | `{ kartor: KartRad[] }` |
 | `GET /api/kartor/:id` | `KartRad & { publicerad: Karta \| null }` |
 | `PUT /api/kartor/:id` `{ rad: Rad, grund: Rad \| null }` | `KartRad` (409 om raden har ändrats i Excel sedan `grund`) |
@@ -102,7 +103,8 @@ type Rad = Record<KatalogKolumn, string | null>;            // KATALOG_KOLUMNER;
 type Status = 'utkast' | 'andrad' | 'inte_skickad' | 'publicerad' | 'dold' | 'fel' | 'kontrolleras';
 type KartRad = { rad: Rad; status: Status; fel: string[] };
 type Lage = { installningar: { repo: string; filrot: string; data: string } | null;
-              meddelanden: string[]; kanSkicka: boolean; ejSkickade: number; jobb: string | null };
+              meddelanden: string[]; kanSkicka: boolean; ejSkickade: number; jobb: string | null;
+              mappdialog: boolean; startrepo: string | null };
 type Kontroll = { typ: 'ok' | 'varning' | 'fel'; text: string };
 type Filfakta = { epsg: number | null; crs: string; upplosning: number; bredd: number; hojd: number;
                   varden: number[] | null; min: number; max: number; nodata: number | null;

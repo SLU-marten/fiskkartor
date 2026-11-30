@@ -463,3 +463,35 @@ test('stängs dialogen medan POST /api/borja-om väntar tar sidan över jobbet, 
   await page.waitForTimeout(1200);
   expect(r.fragor('GET', '/api/jobb/b1')).toHaveLength(1);
 });
+
+test('första gången föreslås repot som startfilen ligger i', async ({ page }) => {
+  r = await startaRedigering(page, { 'GET /api/lage': lage({ installningar: null, startrepo: 'C:/Github Projects/fiskkartor' }) });
+  await page.goto(r.adress);
+  await expect(page.getByLabel('Repo', { exact: true })).toHaveValue('C:/Github Projects/fiskkartor');
+  await expect(page.getByLabel('Källfiler', { exact: true })).toHaveValue('');
+  // Utan mappdialog (Linux) finns ingen Bläddra-knapp.
+  await expect(page.getByRole('button', { name: /Bläddra/ })).toHaveCount(0);
+});
+
+test('Bläddra öppnar datorns mappdialog och fyller i den valda mappen', async ({ page }) => {
+  r = await startaRedigering(page, {
+    'GET /api/lage': lage({ installningar: null, mappdialog: true, startrepo: 'C:/fiskkartor' }),
+    'POST /api/valj-mapp': foljd({ sokvag: 'C:/fiskkartor-data' }, { sokvag: null }, svar(500, { fel: 'Mappdialogen gick inte att öppna: trasig' })),
+  });
+  await page.goto(r.adress);
+  const data = page.getByLabel('Dataträd', { exact: true });
+  await page.getByRole('button', { name: 'Bläddra efter mappen för dataträdet' }).click();
+  await expect(data).toHaveValue('C:/fiskkartor-data');
+  const anrop = r.fragor('POST', '/api/valj-mapp');
+  expect(anrop[0].json).toEqual({ falt: 'data', start: '', repo: 'C:/fiskkartor' });
+
+  // Avbryter man dialogen ändras inget.
+  await page.getByRole('button', { name: 'Bläddra efter mappen för dataträdet' }).click();
+  await expect.poll(() => r!.fragor('POST', '/api/valj-mapp').length).toBe(2);
+  expect(r.fragor('POST', '/api/valj-mapp')[1].json).toEqual({ falt: 'data', start: 'C:/fiskkartor-data', repo: 'C:/fiskkartor' });
+  await expect(data).toHaveValue('C:/fiskkartor-data');
+
+  await page.getByRole('button', { name: 'Bläddra efter repot' }).click();
+  await expect(page.getByRole('alert')).toContainText('Mappdialogen gick inte att öppna');
+  await expect(page.getByLabel('Repo', { exact: true })).toHaveValue('C:/fiskkartor');
+});

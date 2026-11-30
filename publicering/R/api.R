@@ -161,7 +161,9 @@
   list(installningar = inst, meddelanden = I(as.character(medd)),
        kanSkicka = !is.null(inst) && isTRUE(lage$kan_skicka),
        ejSkickade = if (is.null(inst)) 0L else .ej_skickade(inst),
-       jobb = .aktivt_jobb(lage)$id)
+       jobb = .aktivt_jobb(lage)$id,
+       mappdialog = isTRUE(.mappdialog_finns()),
+       startrepo = lage$startrepo)
 }
 
 .SKRIVRATT <- paste("Du kan ändra och publicera här, men inte skicka till webbplatsen. Be Mårten lägga till dig",
@@ -343,6 +345,24 @@
            error = function(e) .http_fel(400, conditionMessage(e)))
   .vid_start(lage)
   .lage_json(lage)
+}
+
+# Öppnar datorns mappdialog för ett av fälten i Inställningar. `start` är det som står i rutan; är den
+# tom börjar dialogen i mappen bredvid repot (för källfilerna och dataträdet) eller i startfilens repo.
+.api_valj_mapp <- function(req, lage, delar) {
+  k <- .las_json(req)
+  falt <- .text_ur(k$falt)
+  if (is.na(falt) || !falt %in% names(.MAPPRUBRIK)) .http_fel(400, "Ange fältet: repo, filrot eller data.")
+  if (!isTRUE(.mappdialog_finns())) .http_fel(400, "Mappdialogen finns bara på Windows och macOS. Skriv sökvägen i rutan.")
+  start <- .utan_citat(.text_ur(k$start))
+  if (is.na(start) || !dir.exists(start)) {
+    repo <- .utan_citat(.text_ur(k$repo))
+    if (is.na(repo)) repo <- if (is.null(lage$startrepo)) NA_character_ else lage$startrepo
+    start <- if (is.na(repo)) NA_character_ else if (falt == "repo") repo else dirname(repo)
+  }
+  sokvag <- tryCatch(valj_mapp(start, .MAPPRUBRIK[[falt]]),
+                     error = function(e) .http_fel(500, paste("Mappdialogen gick inte att öppna:", conditionMessage(e))))
+  list(sokvag = if (is.na(sokvag)) NULL else sokvag)
 }
 
 # Svaret har också `jobb`: jobbet hasha när det har startats eller pågår (annars null). Gränssnittet
@@ -649,6 +669,7 @@
   list(
     .rutt("GET", "^/api/lage$", function(req, lage, delar) .lage_json(lage)),
     .rutt("PUT", "^/api/installningar$", .api_installningar),
+    .rutt("POST", "^/api/valj-mapp$", .api_valj_mapp),
     .rutt("GET", "^/api/kartor$", .api_kartor),
     .rutt("GET", "^/api/kartor/([^/]+)$", .api_karta),
     .rutt("PUT", "^/api/kartor/([^/]+)$", .api_spara_karta),

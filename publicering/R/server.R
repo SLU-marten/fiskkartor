@@ -185,7 +185,7 @@ serva_fil <- function(sokvag, range = NULL, typ = NULL) {
   paste(sample(c(0:9, letters[1:6]), 32, replace = TRUE), collapse = "")
 }
 
-.skapa_lage <- function(port, nyckel, installningsfil, cachemapp, webbmapp) {
+.skapa_lage <- function(port, nyckel, installningsfil, cachemapp, webbmapp, startrepo = NULL) {
   lage <- new.env(parent = emptyenv())
   lage$port <- port
   lage$nyckel <- nyckel
@@ -193,6 +193,8 @@ serva_fil <- function(sokvag, range = NULL, typ = NULL) {
   lage$cachemapp <- cachemapp
   lage$webbmapp <- webbmapp
   lage$rutter <- .api_rutter()
+  # Repot som startfilen ligger i, föreslaget i Inställningar första gången (NULL: inget förslag).
+  lage$startrepo <- startrepo
   # Satt av .vid_start(): meddelanden från starten och om användaren får skicka till GitHub.
   lage$startmeddelanden <- character(0)
   lage$kan_skicka <- TRUE
@@ -347,14 +349,18 @@ skapa_app <- function(lage) {
 }
 
 #' Startar redigeringsverktyget: en lokal server på 127.0.0.1 och, om `oppna`, webbläsaren.
-#' Körs tills man stänger fönstret eller trycker Ctrl+C.
+#' Körs tills man stänger fönstret eller trycker Ctrl+C. `repo` är repot som startfilen ligger i; det
+#' föreslås i Inställningar första gången.
 redigera <- function(port = NULL, oppna = interactive(), installningsfil = .installningsfil(),
-                     cachemapp = .cachemapp()) {
+                     cachemapp = .cachemapp(), repo = NULL) {
+  if (!is.null(repo) && (length(repo) != 1 || is.na(repo) ||
+                         !file.exists(file.path(repo, "katalog", "katalog.xlsx")))) repo <- NULL
+  if (!is.null(repo)) repo <- normalizePath(repo, winslash = "/")
   webbmapp <- .kontrollera_webbmapp(system.file("redigera", package = "fiskkartor"))
   if (is.null(port)) port <- httpuv::randomPort()
   lage <- .skapa_lage(port = port, nyckel = .ny_nyckel(), installningsfil = installningsfil,
                       cachemapp = cachemapp,
-                      webbmapp = webbmapp)
+                      webbmapp = webbmapp, startrepo = repo)
   # Städningen får aldrig hindra starten.
   tryCatch(stada_cache(cachemapp), error = function(e) NULL)
   message("Hämtar main och kontrollerar GitHub ...")

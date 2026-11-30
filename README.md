@@ -56,9 +56,12 @@ ligger kvar på datorn tills du trycker på **Skicka till webbplatsen**.
 
 Första gången frågar verktyget var tre mappar ligger. Det görs en gång på varje dator, och du kan ändra
 dem senare under **Inställningar** längst ner på sidan.
+Repot är redan ifyllt med mappen som startfilen ligger i. På Windows och macOS finns en **Bläddra …**-knapp
+bredvid varje ruta, som öppnar datorns vanliga mappfönster (det kan hamna bakom webbläsaren).
 
 - **Repo:** mappen där du klonat fiskkartor från GitHub (den med `katalog/katalog.xlsx`).
-- **Källfiler:** mappen på den gemensamma disken där kartornas rasterfiler (`.tif`) ligger.
+- **Källfiler:** mappen på den gemensamma disken där kartornas rasterfiler (`.tif`) ligger. Filerna får ligga
+  i undermappar hur djupt som helst, men alla under den här mappen: katalogen sparar filvägarna relativt den.
 - **Dataträd:** en mapp utanför repot, till exempel bredvid det, där de publicerade kartfilerna ligger.
   Finns den inte (eller är den tom) hämtar verktyget dataträdet dit från GitHub, vilket syns som "Hämtar
   dataträdet" överst på sidan. Dataträdet får inte ligga i repot.

@@ -1,24 +1,47 @@
 <script lang="ts">
   // Första gången (och via #/installningar): var klonen, källfilerna och dataträdet ligger. Sparas med
   // PUT /api/installningar, som kontrollerar mapparna och svarar med det nya läget.
-  import { ApiFel, andra, type Lage } from '../api';
+  import { ApiFel, andra, type Lage, type ValjMappSvar } from '../api';
   import { sattLage } from '../lage.svelte';
 
   type Props = { lage: Lage | null };
   let { lage }: Props = $props();
 
   // Fälten börjar med det som redan är sparat; formuläret läser bara det när vyn öppnas.
+  // Första gången föreslås repot som startfilen ligger i.
   // svelte-ignore state_referenced_locally
-  let repo = $state(lage?.installningar?.repo ?? '');
+  let repo = $state(lage?.installningar?.repo ?? lage?.startrepo ?? '');
   // svelte-ignore state_referenced_locally
   let filrot = $state(lage?.installningar?.filrot ?? '');
   // svelte-ignore state_referenced_locally
   let data = $state(lage?.installningar?.data ?? '');
   let fel = $state<string | null>(null);
   let sparar = $state(false);
+  type Falt = 'repo' | 'filrot' | 'data';
+  // Fältet vars mappdialog är öppen (servern svarar först när dialogen stängs).
+  let valjer = $state<Falt | null>(null);
 
   // Utforskarens "Kopiera som sökväg" ger citattecken runt sökvägen; de tas bort (som i R).
   const rensa = (s: string) => s.trim().replace(/^["“”](.*)["“”]$/, '$1').trim();
+
+  // Datorns egen mappdialog öppnas av servern, eftersom en webbsida inte får veta var en mapp ligger.
+  async function bladdra(falt: Falt) {
+    fel = null;
+    valjer = falt;
+    const start = { repo, filrot, data }[falt];
+    try {
+      const svar = await andra<ValjMappSvar>('POST', '/api/valj-mapp', { falt, start: rensa(start), repo: rensa(repo) });
+      if (svar.sokvag) {
+        if (falt === 'repo') repo = svar.sokvag;
+        else if (falt === 'filrot') filrot = svar.sokvag;
+        else data = svar.sokvag;
+      }
+    } catch (e) {
+      fel = e instanceof ApiFel ? e.message : 'Mappdialogen gick inte att öppna. Skriv sökvägen i rutan.';
+    } finally {
+      valjer = null;
+    }
+  }
 
   async function spara(e: SubmitEvent) {
     e.preventDefault();
@@ -43,24 +66,42 @@
 <form onsubmit={spara}>
   <div class="falt">
     <label for="inst-repo">Repo</label>
-    <input id="inst-repo" type="text" required autocomplete="off" spellcheck="false" bind:value={repo} aria-describedby="inst-repo-hjalp" />
+    <div class="inmatning">
+      <input id="inst-repo" type="text" required autocomplete="off" spellcheck="false" bind:value={repo} aria-describedby="inst-repo-hjalp" />
+      {#if lage?.mappdialog}
+        <button type="button" class="knapp" aria-label="Bläddra efter repot" disabled={valjer !== null || sparar} onclick={() => void bladdra('repo')}>Bläddra …</button>
+      {/if}
+    </div>
     <p class="hjalp" id="inst-repo-hjalp">
       Mappen där du klonat fiskkartor från GitHub. Den ska innehålla katalog/katalog.xlsx.
     </p>
   </div>
   <div class="falt">
     <label for="inst-filrot">Källfiler</label>
-    <input id="inst-filrot" type="text" required autocomplete="off" spellcheck="false" bind:value={filrot} aria-describedby="inst-filrot-hjalp" />
+    <div class="inmatning">
+      <input id="inst-filrot" type="text" required autocomplete="off" spellcheck="false" bind:value={filrot} aria-describedby="inst-filrot-hjalp" />
+      {#if lage?.mappdialog}
+        <button type="button" class="knapp" aria-label="Bläddra efter mappen med källfiler" disabled={valjer !== null || sparar} onclick={() => void bladdra('filrot')}>Bläddra …</button>
+      {/if}
+    </div>
     <p class="hjalp" id="inst-filrot-hjalp">
       Mappen på den gemensamma disken där kartornas rasterfiler (.tif) ligger. Du väljer filer i den mappen när du lägger till en karta.
     </p>
   </div>
   <div class="falt">
     <label for="inst-data">Dataträd</label>
-    <input id="inst-data" type="text" required autocomplete="off" spellcheck="false" bind:value={data} aria-describedby="inst-data-hjalp" />
+    <div class="inmatning">
+      <input id="inst-data" type="text" required autocomplete="off" spellcheck="false" bind:value={data} aria-describedby="inst-data-hjalp" />
+      {#if lage?.mappdialog}
+        <button type="button" class="knapp" aria-label="Bläddra efter mappen för dataträdet" disabled={valjer !== null || sparar} onclick={() => void bladdra('data')}>Bläddra …</button>
+      {/if}
+    </div>
     <p class="hjalp" id="inst-data-hjalp">En mapp utanför repot. Finns den inte hämtar verktyget dataträdet dit.</p>
   </div>
 
+  {#if valjer}
+    <p class="hjalp" role="status">Välj mappen i fönstret som öppnades. Syns det inte kan det ligga bakom webbläsaren.</p>
+  {/if}
   {#if fel}
     <p class="felruta" role="alert">{fel}</p>
   {/if}
@@ -78,6 +119,17 @@
   .ingress {
     margin: 2px 0 1.25rem;
     color: var(--dampad);
+  }
+  .inmatning {
+    display: flex;
+    gap: 8px;
+  }
+  .inmatning input {
+    flex: 1;
+    min-width: 0;
+  }
+  .inmatning .knapp {
+    flex: none;
   }
   form {
     display: flex;
