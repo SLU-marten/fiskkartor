@@ -175,9 +175,49 @@ test_that(".jobbuttryck citerar sökvägar säkert", {
   expect_match(deparse(anrop[[1]]), "kor_jobb", fixed = TRUE)
 })
 
-test_that(".lever ser sin egen process men inte en obefintlig", {
-  expect_true(.lever(Sys.getpid()))
+# Startar en R-process som skriver sin pid och väntar. Ger pid:en.
+en_r_process <- function() {
+  f <- tempfile("pid")
+  system2(.rscript(), c("-e", shQuote(sprintf("writeLines(as.character(Sys.getpid()), '%s'); Sys.sleep(60)",
+                                              normalizePath(f, winslash = "/", mustWork = FALSE)))),
+          wait = FALSE, stdout = FALSE, stderr = FALSE)
+  slut <- Sys.time() + 30
+  while (!file.exists(f) || !length(readLines(f, warn = FALSE))) {
+    if (Sys.time() > slut) stop("R-processen startade inte")
+    Sys.sleep(0.1)
+  }
+  as.integer(readLines(f, warn = FALSE)[1])
+}
+
+test_that(".lever ser en R-process men inte en obefintlig", {
+  pid <- en_r_process()
+  expect_true(.lever(pid))
+  tools::pskill(pid)
+  slut <- Sys.time() + 10
+  while (.lever(pid) && Sys.time() < slut) Sys.sleep(0.1)
+  expect_false(.lever(pid))
   expect_false(.lever(.Machine$integer.max - 1L))
+})
+
+test_that(".lever räknar inte en annan process som fått jobbets pid", {
+  # pid 4 är System på Windows, pid 1 är init eller motsvarande på Linux och macOS: aldrig R.
+  expect_false(.lever(if (.Platform$OS.type == "windows") 4L else 1L))
+})
+
+test_that("avbryt_jobb dödar inte en process som inte är jobbets", {
+  mapp <- tempfile("jobb"); on.exit(unlink(mapp, recursive = TRUE))
+  testthat::local_mocked_bindings(.starta_process = function(fil, mapp) invisible(NULL))
+  id <- starta_jobb("publicera", list(), mapp = mapp)
+  writeLines("4242", file.path(mapp, id, "pid"))
+  levande <- TRUE
+  dödade <- NULL
+  testthat::local_mocked_bindings(
+    .lever = function(pid) { v <- levande; levande <<- FALSE; v },  # pid:en byter ägare under väntan
+    .doda = function(pid) { dödade <<- pid; invisible(TRUE) },
+    .avbrytfrist = function() 0
+  )
+  avbryt_jobb(id, mapp)
+  expect_null(dödade)
 })
 
 test_that("ett jobb körs i en egen process", {

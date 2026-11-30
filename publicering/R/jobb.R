@@ -88,16 +88,30 @@
   invisible(NULL)
 }
 
+# Sant när processen `pid` lever och är en R-process. Ett dött jobbs pid kan ha återanvänts av en annan
+# process (vanligt på Windows, och efter en omstart av datorn): då ska jobbet inte räknas som pågående,
+# och avbryt_jobb() får inte döda den andra processen. På Windows är jobbets process Rterm.exe (som
+# Rscript.exe startar) och på Linux och macOS R.
 .lever <- function(pid) {
   pid <- as.integer(pid)
   if (is.na(pid)) return(FALSE)
   if (.Platform$OS.type == "windows") {
-    ut <- tryCatch(suppressWarnings(system2("tasklist", c("/FI", sprintf("\"PID eq %d\"", pid), "/NH"),
+    ut <- tryCatch(suppressWarnings(system2("tasklist", c("/FI", sprintf("\"PID eq %d\"", pid), "/FO", "CSV", "/NH"),
                                             stdout = TRUE, stderr = FALSE)),
                    error = function(e) character())
-    any(grepl(sprintf("(^|[^0-9])%d([^0-9]|$)", pid), ut))
+    rader <- grep('^"', ut, value = TRUE)
+    if (!length(rader)) return(FALSE)
+    falt <- tryCatch(utils::read.csv(text = rader, header = FALSE, stringsAsFactors = FALSE,
+                                     colClasses = "character"),
+                     error = function(e) NULL)
+    if (is.null(falt) || ncol(falt) < 2) return(FALSE)
+    any(falt[[2]] == as.character(pid) & grepl("^R(term|script)?\\.exe$", falt[[1]], ignore.case = TRUE))
   } else {
-    isTRUE(tools::pskill(pid, 0L))
+    if (!isTRUE(tools::pskill(pid, 0L))) return(FALSE)
+    if (!nzchar(Sys.which("ps"))) return(TRUE)
+    namn <- tryCatch(suppressWarnings(system2("ps", c("-p", pid, "-o", "comm="), stdout = TRUE, stderr = FALSE)),
+                     error = function(e) character())
+    length(namn) > 0 && grepl("(^|/)R$", trimws(namn[1]))
   }
 }
 
@@ -239,7 +253,8 @@ avbryt_jobb <- function(id, mapp = .jobbmapp()) {
   }
   if (identical(s$tillstand, "pagar")) {
     pid <- .las_pid(dir)
-    if (!is.na(pid)) .doda(pid)
+    # Bara en levande R-process som inte är servern själv: pid:en kan ha bytt ägare (se .lever).
+    if (!is.na(pid) && pid != Sys.getpid() && .lever(pid)) .doda(pid)
     .skriv_status(dir, s$typ, "avbrutet", NULL, "Avbrutet")
     s <- jobb_lage(id, mapp)
   }
