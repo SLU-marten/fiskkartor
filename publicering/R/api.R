@@ -499,13 +499,16 @@
   }))
 }
 
+# `meddelanden`: att valda utkast behåller sitt visas (.utkast_kvar_text), annars tom.
 .api_flera_forhandsvisa <- function(req, lage, delar) {
   inst <- .inst(lage)
-  res <- .andra_flera_api(las_katalog(.katalogfil(inst)), .las_json(req))
-  list(andringar = .andringar_json(res$andringar))
+  df <- las_katalog(.katalogfil(inst))
+  res <- .andra_flera_api(df, .las_json(req))
+  list(andringar = .andringar_json(res$andringar), meddelanden = I(.utkast_kvar_text(df, res$utkast)))
 }
 
-# Svaret har också `meddelanden` (varningar från sparandet), som PUT /api/kartor/:id.
+# Svaret har också `meddelanden` (att utkast behöll sitt visas, och varningar från sparandet, som
+# PUT /api/kartor/:id).
 .api_flera_spara <- function(req, lage, delar) {
   inst <- .inst(lage)
   .inte_under_borja_om(lage)
@@ -518,7 +521,7 @@
     grunder <- lapply(rader, function(i) df[i, , drop = FALSE])
     varningar <- .med_varningar(function() spara_rader(katalog, res$df[rader, , drop = FALSE], grunder))$varningar
   }
-  list(andringar = .andringar_json(res$andringar), meddelanden = I(varningar))
+  list(andringar = .andringar_json(res$andringar), meddelanden = I(c(.utkast_kvar_text(df, res$utkast), varningar)))
 }
 
 # Sparar visas = nej och publicerar raderna direkt i serverprocessen: en dold karta läser inga filer.

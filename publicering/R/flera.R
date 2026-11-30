@@ -58,8 +58,10 @@ sammanfatta_falt <- function(df, ids) {
 }
 
 #' Ändrar fält i de valda kartorna. `andringar` är en namngiven lista kolumn -> nytt värde; NULL eller
-#' "" betyder behåll. Ger den nya data.frame:n och en data.frame (id, falt, fore, efter) med bara de
-#' värden som verkligen ändras. Skriver inga filer.
+#' "" betyder behåll. Ger den nya data.frame:n, en data.frame (id, falt, fore, efter) med bara de
+#' värden som verkligen ändras och `utkast`: de valda utkast vars visas lämnades orört. visas kan bara
+#' bli ja eller nej, och ett utkast behåller sitt visas: som i kartans egen vy blir det ja eller nej
+#' först när det publiceras, efter kontrollen. Skriver inga filer.
 andra_flera <- function(df, ids, andringar) {
   if (is.null(andringar)) andringar <- list()
   if (length(andringar) && (is.null(names(andringar)) || any(!nzchar(names(andringar))))) {
@@ -81,10 +83,19 @@ andra_flera <- function(df, ids, andringar) {
   if (length(okanda)) stop(sprintf("Okänt fält %s", okanda[1]), call. = FALSE)
 
   rader <- which(df$id %in% ids)
+  ar_utkast <- .utkast_kolumn(df)
+  utkast <- character(0)
   ny <- df
-  if ("visas" %in% names(nya) && !("utkast" %in% names(ny))) ny$utkast <- FALSE
+  if ("visas" %in% names(nya)) {
+    if (!("utkast" %in% names(ny))) ny$utkast <- FALSE
+    utkast <- df$id[rader[ar_utkast[rader]]]
+  }
   for (k in names(nya)) {
-    ny <- .satt_falt(ny, k, rader, .tolka_falt(k, nya[[k]]))
+    konv <- .tolka_falt(k, nya[[k]])
+    if (k == "visas" && isTRUE(konv$utkast)) {
+      stop("Visas kan bara bli ja eller nej när flera kartor ändras.", call. = FALSE)
+    }
+    ny <- .satt_falt(ny, k, if (k == "visas") rader[!ar_utkast[rader]] else rader, konv)
   }
 
   lista <- list()
@@ -104,5 +115,17 @@ andra_flera <- function(df, ids, andringar) {
                stringsAsFactors = FALSE)
   }
   rownames(andr) <- NULL
-  list(df = ny, andringar = andr)
+  list(df = ny, andringar = andr, utkast = utkast)
+}
+
+# Meddelandet när valda utkast behöll sitt visas (andra_flera()$utkast). Tomt annars.
+.utkast_kvar_text <- function(df, utkast) {
+  if (!length(utkast)) return(character(0))
+  vem <- if (length(utkast) == 1) {
+    titel <- df$titel[match(utkast, df$id)]
+    sprintf("%s är ett utkast, så Visas ändras inte för den.", if (is.na(titel)) utkast else titel)
+  } else {
+    sprintf("%d av kartorna är utkast, så Visas ändras inte för dem.", length(utkast))
+  }
+  paste(vem, "Ett utkast får Visas ja eller nej när det publiceras från kartans egen sida.")
 }

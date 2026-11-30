@@ -31,7 +31,7 @@
   let tillagda = $state<KatalogKolumn[]>([]);
   let upptagen = $state<'forhandsvisar' | 'sparar' | null>(null);
   let fel = $state<string | null>(null);
-  let forhandsvisning = $state<{ skickat: Record<string, string>; andringar: Andring[] } | null>(null);
+  let forhandsvisning = $state<{ skickat: Record<string, string>; andringar: Andring[]; meddelanden: string[] } | null>(null);
   let sparat = $state<{ antal: number; meddelanden: string[] } | null>(null);
   let allaKartor = $state(false);
 
@@ -93,8 +93,8 @@
     forhandsvisning = null;
     const skickas = { ...ifyllda };
     try {
-      const svar = await andra<{ andringar: Andring[] }>('POST', '/api/flera/forhandsvisa', { ids, andringar: skickas });
-      forhandsvisning = { skickat: skickas, andringar: svar.andringar ?? [] };
+      const svar = await andra<{ andringar: Andring[]; meddelanden?: string[] }>('POST', '/api/flera/forhandsvisa', { ids, andringar: skickas });
+      forhandsvisning = { skickat: skickas, andringar: svar.andringar ?? [], meddelanden: svar.meddelanden ?? [] };
       await tick();
       document.getElementById('flera-forhandsvisning')?.focus();
     } catch (e) {
@@ -244,8 +244,13 @@
               <p class="under">Ändrade uppgifter ger ingen ny version av kartfilen.</p>
             {:else}
               <h2 id="flera-forhandsvisning" tabindex="-1">Förhandsvisning: inga ändringar</h2>
-              <p class="under">Ingen karta skulle ändras. De har redan de här värdena.</p>
+              <p class="under">
+                {forhandsvisning.meddelanden.length > 0 ? 'Ingen karta skulle ändras.' : 'Ingen karta skulle ändras. De har redan de här värdena.'}
+              </p>
             {/if}
+            {#each forhandsvisning.meddelanden as m (m)}
+              <p class="notis">{m}</p>
+            {/each}
           </div>
           {#if forhandsvisning.andringar.length > 0}
             <table>

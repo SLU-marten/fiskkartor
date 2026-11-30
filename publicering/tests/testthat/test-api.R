@@ -618,6 +618,30 @@ test_that("POST /api/flera/sammanfatta, /api/flera/forhandsvisa och /api/flera/s
   expect_match(s$json$fel, "en karta i taget", fixed = TRUE)
 })
 
+test_that("POST /api/flera lämnar utkast som utkast och säger det", {
+  m <- api_miljo()
+  df <- las_katalog(m$katalog)
+  df$visas[df$id == GADDA] <- NA
+  df$utkast[df$id == GADDA] <- TRUE
+  skriv_katalog(df, m$katalog)
+  andr <- list(visas = "nej")
+  s <- anropa(m, "POST", "/api/flera/forhandsvisa", list(ids = c(TORSK, GADDA), andringar = andr))
+  expect_equal(s$status, 200L)
+  expect_equal(vapply(s$json$andringar, `[[`, "", "id"), TORSK)
+  expect_match(s$json$meddelanden[[1]], "är ett utkast, så Visas ändras inte", fixed = TRUE)
+
+  s <- anropa(m, "POST", "/api/flera/spara", list(ids = c(TORSK, GADDA), andringar = andr))
+  expect_equal(s$status, 200L)
+  expect_true(any(grepl("är ett utkast", unlist(s$json$meddelanden), fixed = TRUE)))
+  efter <- las_katalog(m$katalog)
+  expect_identical(efter$utkast[efter$id == GADDA], TRUE)
+  expect_identical(efter$visas[efter$id == TORSK], FALSE)
+
+  s <- anropa(m, "POST", "/api/flera/forhandsvisa", list(ids = c(TORSK, GADDA), andringar = list(visas = "utkast")))
+  expect_equal(s$status, 400L)
+  expect_match(s$json$fel, "ja eller nej", fixed = TRUE)
+})
+
 test_that("POST /api/publicera publicerar, och ger 409 medan ett andrande jobb pågår", {
   m <- api_miljo()
   g <- anropa(m, "GET", paste0("/api/kartor/", GADDA))$json

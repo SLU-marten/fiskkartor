@@ -133,6 +133,26 @@ test('förhandsvisning utan skillnader och fel från servern', async ({ page }) 
   await expect(page.getByRole('button', { name: /Spara ändringar/ })).toHaveCount(0);
 });
 
+test('utkast behåller Visas, och förhandsvisningen säger det', async ({ page }) => {
+  const text = 'Torsk nummer 2 är ett utkast, så Visas ändras inte för den. Ett utkast får Visas ja eller nej när det publiceras från kartans egen sida.';
+  await oppna(page, {
+    'POST /api/flera/forhandsvisa': { andringar: [{ id: 'karta-1', falt: 'visas', fore: 'ja', efter: 'nej' }], meddelanden: [text] },
+  });
+  await page.getByLabel('Visas på webbplatsen').selectOption('nej');
+  await page.getByRole('button', { name: 'Förhandsvisa ändringar' }).click();
+  await expect(page.getByRole('heading', { level: 2, name: /Förhandsvisning: 1 ändring/ })).toBeVisible();
+  await expect(page.getByText(text)).toBeVisible();
+  expect(await granska(page)).toEqual([]);
+
+  // Bara utkast valda: ingen ändring, och texten säger inte att kartorna redan har värdet.
+  r!.satt('POST /api/flera/forhandsvisa', { andringar: [], meddelanden: [text] });
+  await page.getByLabel('Visas på webbplatsen').selectOption('ja');
+  await page.getByRole('button', { name: 'Förhandsvisa ändringar' }).click();
+  await expect(page.getByText('Ingen karta skulle ändras.')).toBeVisible();
+  await expect(page.getByText('De har redan de här värdena.')).toHaveCount(0);
+  await expect(page.getByText(text)).toBeVisible();
+});
+
 test('titel, id och filer finns inte bland fälten', async ({ page }) => {
   await oppna(page);
   const namn = ['Titel', 'Id', 'Klassad fil', 'Kontinuerlig fil'];

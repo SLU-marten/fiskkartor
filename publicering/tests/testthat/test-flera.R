@@ -43,3 +43,27 @@ test_that("andra_flera vägrar titel och filer", {
   expect_error(andra_flera(df, c("a", "b"), list(fil_klassad = "x.tif")),
                "Fältet fil_klassad kan bara ändras en karta i taget", fixed = TRUE)
 })
+
+test_that("andra_flera ändrar inte visas för utkast", {
+  df <- rbind(testrad(id = "a", visas = FALSE), testrad(id = "b", visas = NA))
+  df$utkast <- c(FALSE, TRUE)
+  r <- andra_flera(df, c("a", "b"), list(visas = "ja"))
+  expect_identical(r$df$visas, c(TRUE, NA))
+  expect_identical(r$df$utkast, c(FALSE, TRUE))
+  expect_equal(r$andringar$id, "a")
+  expect_equal(r$utkast, "b")
+})
+
+test_that("andra_flera ändrar andra fält i utkast", {
+  df <- rbind(testrad(id = "a"), testrad(id = "b", visas = NA))
+  df$utkast <- c(FALSE, TRUE)
+  r <- andra_flera(df, c("a", "b"), list(citering = "Ny"))
+  expect_equal(r$df$citering, c("Ny", "Ny"))
+  expect_identical(r$df$utkast, c(FALSE, TRUE))
+  expect_identical(r$utkast, character(0))
+})
+
+test_that("andra_flera vägrar visas = utkast", {
+  df <- rbind(testrad(id = "a"), testrad(id = "b"))
+  expect_error(andra_flera(df, c("a", "b"), list(visas = "utkast")), "ja eller nej", fixed = TRUE)
+})
