@@ -1,5 +1,6 @@
 // Gränssnittets grund: inställningar, sidhuvudet, Skicka-dialogen och API-anropen.
 import { expect, test } from '@playwright/test';
+import { KATALOG_KOLUMNER, type KartRad, type Rad, type Status } from '../../src/redigera/api';
 import { foljd, granska, jobb, jobbForlopp, lage, startaRedigering, svar, type Redigering } from './hjalp';
 
 let r: Redigering | undefined;
@@ -117,6 +118,36 @@ test('Skicka visar vad som skickas och förloppet', async ({ page }) => {
   await dialog.getByRole('button', { name: 'Stäng' }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByRole('button', { name: 'Skicka till webbplatsen' })).toBeFocused();
+});
+
+test('kartlistan läses om när Skicka är klart i dialogen', async ({ page }) => {
+  // Hittat av testet mot den riktiga servern (hela.spec.ts): efter Skicka stod den skickade kartan kvar som
+  // "Inte skickad" i listan bakom dialogen, fast servern redan sa "Publicerad".
+  const rad = Object.fromEntries(KATALOG_KOLUMNER.map((k) => [k, null])) as Rad;
+  Object.assign(rad, { id: 'torsk-test', titel: 'Torsk, vuxen, NMK 2020', visas: 'ja' });
+  const kartrad = (status: Status): KartRad => ({ rad, status, fel: [], version: 1 });
+  let skickat = false;
+  r = await startaRedigering(page, {
+    'GET /api/lage': lage({ ejSkickade: 1 }),
+    'GET /api/kartor': () => ({ kartor: [kartrad(skickat ? 'publicerad' : 'inte_skickad')], jobb: null }),
+    'GET /api/skicka': SKICKAS,
+    'POST /api/skicka': { jobb: 'j1' },
+    'GET /api/jobb/j1': () => {
+      skickat = true;
+      return jobb('klar', { id: 'j1', andel: 1, meddelande: 'Klart' });
+    },
+  });
+  await page.goto(r.adress);
+  const raden = page.locator('tbody tr').filter({ hasText: 'Torsk, vuxen, NMK 2020' });
+  await expect(raden).toContainText('Inte skickad');
+  const lasningar = r.fragor('GET', '/api/kartor').length;
+  await page.getByRole('button', { name: 'Skicka till webbplatsen' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Skicka till webbplatsen' });
+  await dialog.getByRole('button', { name: 'Skicka', exact: true }).click();
+  await expect(dialog.getByRole('status')).toHaveText('Klart');
+  await expect.poll(() => r!.fragor('GET', '/api/kartor').length).toBe(lasningar + 1);
+  await dialog.getByRole('button', { name: 'Stäng' }).click();
+  await expect(raden).toContainText('Publicerad');
 });
 
 test('Avbryt i förloppet anropar POST /api/jobb/:id/avbryt', async ({ page }) => {

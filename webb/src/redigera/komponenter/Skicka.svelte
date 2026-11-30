@@ -58,6 +58,9 @@
       aktion = typ;
       lagestate.foljd = jobb;
       const slut = await korning.starta(jobb);
+      // Ett slut på jobbet (också fel eller avbrutet, då en del kan ha skickats) ändrar kartornas status:
+      // kartlistan bakom dialogen läses om. Stängdes dialogen under jobbet gör sidans jobbrad det i stället.
+      if (slut && slut.tillstand !== 'pagar') lagestate.klara++;
       if (slut?.tillstand === 'klar') {
         if (typ === 'borja_om') sparadFil = (slut.resultat as BorjaOmResultat | null) ?? { fil: null };
         await laddaLage();
