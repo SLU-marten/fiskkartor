@@ -1,7 +1,6 @@
 <script lang="ts">
   // Skalet: sidhuvudet, meddelandena från verktyget och den vy som hashen väljer. Kartlistan, ny karta, en
-  // karta, ny omgång och ändra flera finns; vyn för arter läggs till i vyer/ av de senare stegen;
-  // tills dess visar skalet bara rubriken. Före första inställningen visas inställningarna oavsett hash.
+  // karta, ny omgång, ändra flera och arter finns. Före första inställningen visas inställningarna oavsett hash.
   // Kartvyn skapas på nytt för varje ny hash ({#key rutt}); när en ny karta sparas byter vyn adressen
   // med history.replaceState, utan hashchange, så att den inte läses om. Lämnar man kartvyn eller
   // Skicka-dialogen (eller en omgång) medan ett jobb pågår tar sidans jobbrad över det (folj), och när ett jobb som sidan
@@ -16,6 +15,7 @@
   import { lank, tolkaRutt, type Vy } from './rutt';
   import { PUBLICERINGSTEXT } from './text';
   import Installningar from './vyer/Installningar.svelte';
+  import Arter from './vyer/Arter.svelte';
   import Flera from './vyer/Flera.svelte';
   import KartaVy from './vyer/Karta.svelte';
   import Kartor from './vyer/Kartor.svelte';
@@ -131,6 +131,8 @@
       {#key rutt}
         <Flera ids={[...new Set((rutt.q.get('ids') ?? '').split(',').filter(Boolean))]} />
       {/key}
+    {:else if rutt.vy === 'arter'}
+      <Arter />
     {:else}
       <h1>{RUBRIKER[rutt.vy]}</h1>
     {/if}
