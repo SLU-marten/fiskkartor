@@ -3,6 +3,7 @@
 // samma art), värdena ur en uppladdad Exceltabell och sist det man har skrivit på raden. Ett senare lager
 // vinner. Här finns också kontrollen per rad, id som krockar, parningen av Excelrader, namnen i
 // tabellen, utfallet efter Publicera och en kö som begränsar hur många anrop som körs samtidigt.
+import type { Klass } from '../lib/katalog';
 import type { Filfakta, Forslag, KatalogKolumn, Rad, Status } from './api';
 import { ARTENS_FALT, franArten, mappAv, skapaId, tolkaFel, tolkaKlasser, tomRad, uppraknat, vanligast, type FelPost } from './kartrad';
 
@@ -262,6 +263,39 @@ export function fyllFranExcel(rader: Omgangsrad[], tabell: Rad[]): { rader: Omga
   return { rader: ut, ifyllda: ifyllda.size, okanda };
 }
 
+/**
+ * Raderna som försvinner ur omgången när filerna `filer` väljs och som har något som går förlorat: egna
+ * uppgifter, värden ur en tabell eller ett sparat utkast. Förslagen görs om och räknas inte.
+ */
+export function bortvalda(rader: Omgangsrad[], filer: string[]): Omgangsrad[] {
+  const kvar = new Set(filer.map(filnyckel));
+  return rader.filter(
+    (r) => !kvar.has(filnyckel(r.fil)) && (Object.keys(r.egna).length > 0 || Object.keys(r.excel).length > 0 || r.grund !== null),
+  );
+}
+
+/**
+ * Omgången efter att publiceringen har lämnats till sidan: raderna (och utfallen) för filerna i
+ * `publiceras` tas bort, eftersom sidans jobbrad visar hur det gick för dem. Övriga står kvar.
+ */
+export function ejPublicerade(rader: Omgangsrad[], utfall: Utfall[], publiceras: ReadonlySet<string>): { rader: Omgangsrad[]; utfall: Utfall[] } {
+  const kvar = (fil: string) => !publiceras.has(filnyckel(fil));
+  return { rader: rader.filter((r) => kvar(r.fil)), utfall: utfall.filter((u) => kvar(u.fil)) };
+}
+
+/** Filernas värden (sorterade, utan dubbletter) för raderna som använder de gemensamma klasserna. */
+export function gemensammaVarden(rader: { varden: number[] | null; egnaKlasser: boolean }[]): number[] {
+  const ut = new Set<number>();
+  for (const r of rader) if (!r.egnaKlasser) for (const v of r.varden ?? []) ut.add(v);
+  return [...ut].sort((a, b) => a - b);
+}
+
+/** Värdena som saknar namn i klasserna (en rad utan namn, eller ingen rad alls). */
+export function obenamnda(klasser: Klass[] | null, varden: number[]): number[] {
+  if (!klasser) return [];
+  return varden.filter((v) => !klasser.some((k) => k.varde === v && k.namn.trim()));
+}
+
 /** Namnen i tabellen: filens namn i NFC, eller hela sökvägen när två filer har samma namn. */
 export function visningsnamn(filer: string[]): string[] {
   const namn = filer.map((f) => filnyckel(f).split('/').pop()!);
@@ -275,12 +309,13 @@ export type Utfall = {
   fil: string;
   /** Kartans titel (eller filens namn) när den sparades. */
   namn: string;
-  typ: 'publicerad' | 'utkast' | 'sparad' | 'inte_publicerad' | 'inte_sparad';
+  typ: 'publicerad' | 'publiceras' | 'utkast' | 'sparad' | 'inte_publicerad' | 'inte_sparad';
   text: string;
 };
 
 const UTFALLSORD: [Utfall['typ'], string, string][] = [
   ['publicerad', 'är publicerad', 'är publicerade'],
+  ['publiceras', 'publiceras', 'publiceras'],
   ['utkast', 'är sparad som utkast', 'är sparade som utkast'],
   ['sparad', 'är sparad', 'är sparade'],
   ['inte_publicerad', 'är sparad men inte publicerad', 'är sparade men inte publicerade'],

@@ -15,6 +15,8 @@
     /** Förloppet medan kartorna sparas, och publiceringsjobbet medan det pågår. */
     sparjobb: Jobb | null;
     publjobb: Jobb | null;
+    /** Varför Publicera väntar på de gemensamma klasserna, eller null. */
+    klassfel?: string | null;
     utfall: Utfall[] | null;
     varningar: string[];
     onspara: () => void;
@@ -22,7 +24,7 @@
     onavbryt: () => void;
     onny: () => void;
   };
-  let { antal, vantande, upptagen, sparjobb, publjobb, utfall, varningar, onspara, onpublicera, onavbryt, onny }: Props = $props();
+  let { antal, vantande, upptagen, sparjobb, publjobb, klassfel = null, utfall, varningar, onspara, onpublicera, onavbryt, onny }: Props = $props();
 
   const id = $props.id();
   const redo = $derived(antal.klar + antal.varning);
@@ -63,13 +65,15 @@
     </ul>
     <div class="knappar">
       <button type="button" class="knapp" disabled={upptagen} onclick={onspara}>Spara utkast</button>
-      <button type="button" class="knapp primar" disabled={upptagen || vantande > 0 || redo === 0} aria-describedby="{id}-hjalp" onclick={onpublicera}
+      <button type="button" class="knapp primar" disabled={upptagen || vantande > 0 || redo === 0 || !!klassfel} aria-describedby="{id}-hjalp" onclick={onpublicera}
         >Publicera {kartor(redo)}</button
       >
     </div>
   </div>
   <p class="under" id="{id}-hjalp" role="status">
-    {#if vantande > 0 && !upptagen}
+    {#if klassfel && !upptagen}
+      {klassfel}
+    {:else if vantande > 0 && !upptagen}
       Väntar på kontrollen av {kartor(vantande)} …
     {:else if antal.fel === 1}
       Kartan med fel väntar som utkast tills den är rättad.
@@ -180,6 +184,9 @@
   .utfall ul {
     padding-left: 1.2rem;
     overflow-wrap: anywhere;
+  }
+  .utfall li.publiceras {
+    color: var(--dampad);
   }
   .utfall li.inte_sparad,
   .utfall li.inte_publicerad {

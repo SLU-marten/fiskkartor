@@ -98,7 +98,8 @@ JOBBTYPER <- list(
 
   forhandsvisning = .forhandsvisning,
 
-  # Resultatet är { [fil]: url }, med null för en fil som inte gick att göra en miniatyr av.
+  # Resultatet är { [fil]: url }, med null för en fil som inte gick att göra en miniatyr av. Efter
+  # varje fil ger förloppet de miniatyrer som är klara (bara de), så att de kan visas direkt.
   miniatyrer = function(arg, framsteg) {
     rel <- .textlista(arg$rel)
     abs <- .textlista(arg$abs)
@@ -108,6 +109,7 @@ JOBBTYPER <- list(
       framsteg((i - 1) / length(rel), sprintf("Gör miniatyr %d av %d", i, length(rel)))
       url <- tryCatch(.miniatyr(abs[i], cachemapp), error = function(e) NULL)
       if (!is.null(url)) ut[[i]] <- url
+      framsteg(i / length(rel), sprintf("%d av %d miniatyrer är klara", i, length(rel)), ut[seq_len(i)])
     }
     ut
   },

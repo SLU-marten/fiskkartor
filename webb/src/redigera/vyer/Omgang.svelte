@@ -13,8 +13,12 @@
   // Omgången ligger på modulnivå (omgang.svelte.ts), så den finns kvar om man går till en annan vy och
   // tillbaka. Medan kartorna sparas och publiceras är uppgifterna låsta. Raderna ersätts aldrig av det
   // servern svarar (bara grunden, statusen och versionen), så en ändring under tiden står kvar. Lämnar man
-  // vyn medan publiceringen pågår tar sidans jobbrad över jobbet (`overlamna`), och omgången är då slut.
-  import { onDestroy, tick } from 'svelte';
+  // vyn medan publiceringen pågår tar sidans jobbrad över jobbet (`overlamna`); raderna som publiceras
+  // lämnar då omgången, och de andra står kvar med sitt utfall. De gemensamma klasserna får en rad utan
+  // namn för varje värde i filerna som saknar klass, och Publicera väntar tills värdet har fått ett namn.
+  // Väljer man andra filer behålls raderna för filerna som är kvar; försvinner en rad med egna uppgifter
+  // eller ett sparat utkast frågar verktyget först.
+  import { onDestroy, tick, untrack } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
   import { anvandSilhuetter, silhuettFor, type Silhuett } from '../../lib/arter';
   import type { Klass } from '../../lib/katalog';
@@ -34,7 +38,8 @@
   } from '../api';
   import { Fillage } from '../fillage.svelte';
   import { Jobbkorning } from '../jobb.svelte';
-  import { klasstext, mappAv, skrivKlasser, tolkaKlasser, tomRad } from '../kartrad';
+  import { klasstext, mappAv, medVarden, skrivKlasser, tolkaKlasser, tomRad, uppraknat } from '../kartrad';
+  import Bekrafta from '../komponenter/Bekrafta.svelte';
   import Filbladdrare from '../komponenter/Filbladdrare.svelte';
   import Formular from '../komponenter/Formular.svelte';
   import Jobbrad from '../komponenter/Jobbrad.svelte';
@@ -49,16 +54,21 @@
     Ko,
     artensUppgifter,
     bedom,
+    bortvalda,
+    ejPublicerade,
     filnyckel,
     franForslag,
     fyllFranExcel,
     gemensammaForslag,
+    gemensammaVarden,
     idFel,
     kartor,
     nyRad,
+    obenamnda,
     rakna,
     sammanstall,
     visningsnamn,
+    type Omgangsrad,
     type Radvy,
     type Utfall,
   } from '../omgang';
@@ -260,6 +270,30 @@
     }));
   });
   const antal = $derived(rakna(vyer.map((v) => v.bedomning)));
+
+  // Filernas värden för raderna som använder de gemensamma klasserna. Ett värde utan klass får en rad
+  // utan namn bland de gemensamma klasserna (aldrig ett påhittat namn), och Publicera väntar tills det
+  // har fått ett namn.
+  const anvandaVarden = $derived(
+    gemensammaVarden(
+      vyer.map((v) => ({
+        varden: omgang.fakta.get(v.nyckel)?.fakta?.varden ?? null,
+        egnaKlasser: v.kalla.klasser === 'excel' || v.kalla.klasser === 'egen',
+      })),
+    ),
+  );
+  $effect(() => {
+    const varden = anvandaVarden;
+    untrack(() => {
+      const k = omgang.gemKlasser;
+      if (!k || !varden.length) return;
+      const ny = medVarden(k, varden);
+      if (ny !== k) omgang.gemKlasser = ny;
+    });
+  });
+  const utanNamn = $derived(obenamnda(omgang.gemKlasser, anvandaVarden));
+  const vardena = (v: number[]) => `${v.length === 1 ? 'värdet' : 'värdena'} ${uppraknat(v.map(String))}`;
+  const klassfel = $derived(utanNamn.length ? `Skriv vad ${vardena(utanNamn)} betyder under Gemensamt för alla innan kartorna publiceras.` : null);
   const vantande = $derived(vyer.filter((v) => omgang.kontroll.get(v.nyckel)?.text !== jsonFor(v.rad) || !omgang.fakta.has(v.nyckel)).length);
 
   function andraRad(n: string, f: KatalogKolumn, v: string | null) {
@@ -321,9 +355,24 @@
   // ---- Stegen ----------------------------------------------------------------------------------------
   let bladdrare = $state(false);
   let valdes = false;
+  // Filerna som valdes i bläddraren, när några rader med egna uppgifter skulle försvinna: verktyget frågar först.
+  let fragaBort = $state<{ filer: string[]; bort: Omgangsrad[] } | null>(null);
+  function begarFiler(filer: string[]) {
+    const bort = bortvalda(omgang.rader, filer);
+    if (bort.length) fragaBort = { filer, bort };
+    else void valjFiler(filer);
+  }
+  async function svaraBort(taBort: boolean) {
+    const fraga = fragaBort;
+    fragaBort = null;
+    if (taBort && fraga) await valjFiler(fraga.filer);
+    await tick();
+    document.getElementById(taBort ? 'h-steg2' : 'omgang-andra-filer')?.focus();
+  }
   async function stangBladdrare() {
     bladdrare = false;
     await tick();
+    if (fragaBort) return;
     if (valdes) document.getElementById('h-steg2')?.focus();
     else document.getElementById(omgang.steg === 1 ? 'omgang-valj' : 'omgang-andra-filer')?.focus();
     valdes = false;
@@ -368,6 +417,25 @@
       : null,
   );
   const text = (e: unknown) => (e instanceof ApiFel ? e.message : 'okänt fel');
+  // Raderna (filnycklar) som har lämnats till publiceringsjobbet.
+  let publiceras = new Set<string>();
+
+  /**
+   * Sidans jobbrad tar över publiceringen. Raderna som publiceras lämnar omgången (jobbraden visar hur
+   * det gick för dem); övriga står kvar med sitt utfall, så att inget som inte gick att spara försvinner.
+   */
+  function lamnaOver(jobb: string) {
+    overlamna?.(jobb);
+    const kvar = ejPublicerade(omgang.rader, omgang.utfall ?? [], publiceras);
+    if (!kvar.rader.length) {
+      omgang.nollstall();
+      return;
+    }
+    omgang.rader = kvar.rader;
+    omgang.utfall = kvar.utfall.length ? kvar.utfall : null;
+    if (omgang.vald && publiceras.has(omgang.vald)) omgang.vald = null;
+    omgang.arbete = null;
+  }
 
   async function uppdateraStatus() {
     try {
@@ -425,7 +493,7 @@
           varningar.push(...(svar.meddelanden ?? []));
           if (redo) {
             klara.push({ id: svar.rad.id ?? ut.id, i });
-            post('inte_publicerad', 'sparad, men inte publicerad');
+            post('publiceras', 'sparad, publiceras …');
           } else if (visas === 'utkast') post('utkast', `sparad som utkast${att}`);
           else post('sparad', `sparad${att}`);
         } catch (e) {
@@ -437,12 +505,14 @@
         const ej = (orsak: string) => {
           for (const k of klara) utfall[k.i] = { ...utfall[k.i], typ: 'inte_publicerad', text: `sparad, men inte publicerad: ${orsak}` };
         };
+        // Utfallet hittills (sparade, utkast och rader som inte gick att spara) står kvar om vyn lämnas.
+        publiceras = new Set(klara.map((k) => filnyckel(lista[k.i].r.fil)));
+        omgang.utfall = utfall.filter(Boolean);
         try {
           const { jobb } = await andra<JobbSvar>('POST', '/api/publicera', { ids: klara.map((k) => k.id) });
-          // Lämnades vyn medan anropet väntade tar sidan över jobbet, och omgången är slut.
+          // Lämnades vyn medan anropet väntade tar sidan över jobbet.
           if (publicering.avslutad) {
-            overlamna?.(jobb);
-            omgang.nollstall();
+            lamnaOver(jobb);
             return;
           }
           lagestate.foljd = jobb;
@@ -492,8 +562,7 @@
     kontrollko.tom();
     for (const f of fillagen.values()) f.avsluta();
     if (pagaende) {
-      overlamna?.(pagaende);
-      omgang.nollstall();
+      lamnaOver(pagaende);
     } else if (!omgang.arbete && omgang.utfall?.length && omgang.utfall.every((u) => u.typ === 'publicerad')) {
       omgang.nollstall();
     }
@@ -569,7 +638,12 @@
       <dl>
         {#each GEMVISNING as [f, etikett] (f)}
           {@const v = gemVarde(f)}
-          <div><dt>{etikett}</dt><dd class:tom={!v}>{v ?? 'Inte ifyllt'}</dd></div>
+          <div>
+            <dt>{etikett}</dt>
+            <dd class:tom={!v}>
+              {v ?? 'Inte ifyllt'}{#if f === 'klasser' && utanNamn.length}<span class="saknar">{vardena(utanNamn).replace(/^v/, 'V')} saknar namn.</span>{/if}
+            </dd>
+          </div>
         {/each}
       </dl>
     </div>
@@ -609,7 +683,7 @@
     {#if omgang.arbete}
       <p class="notis">
         Uppgifterna är låsta medan kartorna {omgang.arbete === 'sparar' ? 'sparas' : 'publiceras'}.{omgang.arbete === 'publicerar'
-          ? ' Det kan ta några minuter. Du kan lämna sidan; förloppet visas då överst.'
+          ? ' Det kan ta några minuter. Du kan lämna sidan; förloppet visas då överst, och kartorna som inte publiceras finns kvar här.'
           : ''}
       </p>
     {/if}
@@ -649,6 +723,7 @@
     {upptagen}
     {sparjobb}
     publjobb={publicering.pagar ? publicering.jobb : null}
+    {klassfel}
     utfall={omgang.utfall}
     {varningar}
     onspara={() => korAlla(false)}
@@ -662,12 +737,26 @@
   <Filbladdrare
     rubrik="Välj de klassade filerna"
     flera
+    forval={omgang.rader.map((r) => r.fil)}
     start={omgang.rader.length ? mappAv(omgang.rader[0].fil) : ''}
     onvalj={(f) => {
       valdes = true;
-      void valjFiler(f);
+      begarFiler(f);
     }}
     onstang={stangBladdrare}
+  />
+{/if}
+
+{#if fragaBort}
+  {@const n = fragaBort.bort.length}
+  <Bekrafta
+    rubrik="Ta bort {kartor(n)} ur omgången?"
+    text="Det du har fyllt i för {n === 1 ? 'kartan' : 'kartorna'} försvinner ur omgången. Ett sparat utkast finns kvar i kartlistan."
+    lista={visningsnamn(fragaBort.bort.map((r) => r.fil))}
+    ja="Ta bort ur omgången"
+    nej="Behåll omgången som den är"
+    onja={() => svaraBort(true)}
+    onnej={() => svaraBort(false)}
   />
 {/if}
 
@@ -769,6 +858,10 @@
   }
   .gem dd.tom {
     color: var(--dampad);
+  }
+  .saknar {
+    display: block;
+    color: var(--fel);
   }
   .excelrad {
     display: flex;

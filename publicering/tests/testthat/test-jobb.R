@@ -45,6 +45,48 @@ test_that("kor_jobb skriver förlopp och resultat", {
   expect_equal(as.integer(readLines(file.path(mapp, j$id, "pid"))), Sys.getpid())
 })
 
+test_that("framsteg kan ge ett delresultat, som står kvar tills nästa och ersätts av slutresultatet", {
+  mapp <- tempfile("jobb"); on.exit(unlink(mapp, recursive = TRUE))
+  sett <- list()
+  id <- NULL
+  med_typer(list(prov = function(arg, framsteg) {
+    framsteg(0.2, "början")
+    sett$fore <<- jobb_lage(id, mapp)
+    framsteg(0.5, "halvvägs", list(a = "klar"))
+    sett$del <<- jobb_lage(id, mapp)
+    framsteg(0.7, "vidare")
+    sett$kvar <<- jobb_lage(id, mapp)
+    list(a = "klar", b = "klar")
+  }))
+  j <- starta_utan_process("prov", list(), mapp)
+  id <- j$id
+  kor_jobb(j$fil)
+  expect_null(sett$fore$resultat)
+  expect_equal(sett$del$tillstand, "pagar")
+  expect_equal(sett$del$resultat, list(a = "klar"))
+  expect_equal(sett$kvar$meddelande, "vidare")
+  expect_equal(sett$kvar$resultat, list(a = "klar"))
+  expect_equal(jobb_lage(j$id, mapp)$resultat, list(a = "klar", b = "klar"))
+})
+
+test_that("miniatyrjobbet ger de färdiga miniatyrerna i förloppet, en i taget", {
+  steg <- list()
+  testthat::local_mocked_bindings(.miniatyr = function(fil, cachemapp) if (nzchar(fil)) paste0("/miniatyr/", fil, ".png") else NULL)
+  framsteg <- function(andel, text = "", resultat = NULL) {
+    if (!is.null(resultat)) steg[[length(steg) + 1]] <<- resultat
+  }
+  ut <- JOBBTYPER$miniatyrer(list(rel = list("a.tif", "saknas.tif", "c.tif"), abs = list("a", "", "c"), cachemapp = tempdir()),
+                             framsteg)
+  expect_length(steg, 3)
+  expect_equal(names(steg[[1]]), "a.tif")
+  expect_equal(steg[[1]][["a.tif"]], "/miniatyr/a.png")
+  # En miniatyr som inte gick att göra är också klar (null).
+  expect_equal(names(steg[[2]]), c("a.tif", "saknas.tif"))
+  expect_null(steg[[2]][["saknas.tif"]])
+  expect_equal(names(steg[[3]]), c("a.tif", "saknas.tif", "c.tif"))
+  expect_equal(ut, steg[[3]])
+})
+
 test_that("kor_jobb fångar fel", {
   mapp <- tempfile("jobb"); on.exit(unlink(mapp, recursive = TRUE))
   med_typer(list(trasig = function(arg, framsteg) stop("Något gick snett")))

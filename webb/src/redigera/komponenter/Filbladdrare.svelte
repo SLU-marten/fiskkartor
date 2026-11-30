@@ -4,8 +4,9 @@
   // är relativa till filrot och byggs av namnen precis som servern listade dem (en disk från macOS kan
   // ha NFD-namn), så att servern hittar rätt fil; de visas i NFC. Utan `flera` väljer ett klick på en
   // fil den; med `flera` kryssar man i filer, också i flera mappar, och väljer dem med "Välj N filer".
+  // `forval` är filerna som redan är valda (till exempel omgångens filer): de är ikryssade från början.
   // Fokus går till rubriken när dialogen öppnas och till mappens namn när en mapp har lästs.
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import { ApiFel, hamta, type FilerSvar } from '../api';
   import { storlek } from '../kartrad';
@@ -15,11 +16,13 @@
     /** Mappen att börja i, relativ till filrot. Tom: den översta. Finns den inte börjar bläddraren överst. */
     start?: string;
     flera?: boolean;
+    /** Filer som är ikryssade från början (med `flera`), exakt som servern listade dem. */
+    forval?: string[];
     onvalj: (filer: string[]) => void;
     /** När dialogen har stängts (vald fil, Avbryt eller Escape). */
     onstang: () => void;
   };
-  let { rubrik, start = '', flera = false, onvalj, onstang }: Props = $props();
+  let { rubrik, start = '', flera = false, forval = [], onvalj, onstang }: Props = $props();
 
   let dialog: HTMLDialogElement;
   let rubrikEl: HTMLHeadingElement;
@@ -30,7 +33,7 @@
   let lista = $state<FilerSvar | null>(null);
   let fel = $state<{ text: string; mapp: string } | null>(null);
   let laddar = $state(false);
-  const valda = new SvelteSet<string>();
+  const valda = new SvelteSet<string>(untrack(() => forval));
   let fraga = 0;
 
   const visa = (t: string) => t.normalize('NFC');

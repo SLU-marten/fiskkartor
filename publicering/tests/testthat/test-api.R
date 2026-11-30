@@ -877,3 +877,26 @@ test_that("inställningar med ett flyttat repo ger ett svenskt fel, och Lage sä
   expect_equal(l$status, 200L)
   expect_true(text %in% unlist(l$json$meddelanden))
 })
+
+test_that("GET /api/jobb visar miniatyrerna som är klara medan jobbet pågår", {
+  m <- api_miljo()
+  sett <- list()
+  testthat::local_mocked_bindings(.miniatyr = function(fil, cachemapp) {
+    id <- basename(list.dirs(file.path(m$cachemapp, "jobb"), recursive = FALSE))
+    sett[[length(sett) + 1]] <<- anropa(m, "GET", paste0("/api/jobb/", id))$json
+    if (nzchar(fil)) "/miniatyr/0123456789abcdef.png" else NULL
+  })
+  nfd <- stringi::stri_trans_nfd(MILJO_GADDA)
+  s <- anropa(m, "POST", "/api/miniatyrer", list(filer = I(c(MILJO_TORSK, "saknas.tif", nfd))))
+  j <- jobbet(m, s)
+  expect_equal(j$tillstand, "klar")
+  expect_length(sett, 3)
+  expect_equal(sett[[1]]$tillstand, "pagar")
+  expect_null(sett[[1]]$resultat)
+  # Medan den tredje görs finns de två första, och bara de.
+  expect_equal(sett[[3]]$tillstand, "pagar")
+  expect_equal(names(sett[[3]]$resultat), c(MILJO_TORSK, "saknas.tif"))
+  expect_equal(sett[[3]]$resultat[[MILJO_TORSK]], "/miniatyr/0123456789abcdef.png")
+  expect_null(sett[[3]]$resultat[["saknas.tif"]])
+  expect_equal(names(j$resultat), c(MILJO_TORSK, "saknas.tif", nfd))
+})

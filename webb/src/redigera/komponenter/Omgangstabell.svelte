@@ -4,7 +4,8 @@
   // Torsk_vuxen.tif"), så att varje rads fält går att skilja åt. Ett förslag ur filnamnet beskrivs för
   // skärmläsare; ett värde ur Exceltabellen märks "Från Excel". Kontrollen är text med ikon, och för
   // skärmläsare börjar den med "Varning:" eller "Att rätta:". Under titeln står om en kontinuerlig fil
-  // hittades. Tabellen ändrar inget själv: ändringar går till `onandra`.
+  // hittades. En miniatyr som inte är klar än visar "Skapas …", en som inte gick att göra "Ingen bild".
+  // Tabellen ändrar inget själv: ändringar går till `onandra`.
   import Artikon from '../../komponenter/Artikon.svelte';
   import type { KatalogKolumn } from '../api';
   import { filnyckel, type Radvy } from '../omgang';
@@ -60,6 +61,8 @@
               <img src={v.miniatyr} alt="" width="72" height="54" loading="lazy" decoding="async" />
             {:else if v.miniatyr === null}
               <span class="ingen">Ingen bild</span>
+            {:else}
+              <span class="ingen">Skapas …</span>
             {/if}
           </button>
         </td>

@@ -71,7 +71,8 @@ const FAKTA: Filfakta = {
   epsg: 3006, crs: 'SWEREF99 TM', upplosning: 25, bredd: 200, hojd: 200, varden: [5, 10], min: 5, max: 10, nodata: 255,
   bytes: 38_000_000, webbBytes: 7_000_000, kontroll: [{ typ: 'ok', text: 'Koordinatsystemet är SWEREF99 TM (EPSG:3006)' }],
 };
-const faktaFor = (f: string): Filfakta => (f.includes('Lyrtorsk') ? { ...FAKTA, varden: [3, 5, 10], min: 3 } : FAKTA);
+// Lyrtorsk har ett fel i filen, så att en rad i omgången har något att rätta.
+const faktaFor = (f: string): Filfakta => (f.includes('Lyrtorsk') ? { ...FAKTA, kontroll: [{ typ: 'fel', text: 'Rastret saknar koordinatsystem' }] } : FAKTA);
 
 const KRAVDA = ['id', 'titel', 'projekt', 'kalla', 'citering', 'ar', 'licens', 'kontakt', 'sprak', 'farg'] as const;
 // Som validera_rad(): "<id>: <kolumn> saknas".
@@ -86,7 +87,7 @@ const MINI = (n: number) => `/miniatyr/${String(n).padStart(16, '0')}.png`;
 const klar = (id: string, typ: string, resultat: unknown): Jobb => ({ id, typ, tillstand: 'klar', andel: 1, meddelande: 'Klart', resultat });
 
 /** Låtsas-API:et. Filfakta och miniatyrer är jobb; kontrollen och förslagen svarar direkt. */
-function api(filer: string[] = [...FYRA, GADDA]): Svar {
+function api(filer: string[] = [...FYRA, GADDA], fakta: (fil: string) => Filfakta = faktaFor): Svar {
   const faktajobb = new Map<string, string>();
   return {
     'GET /api/kartor': { kartor: ANDRA, jobb: null },
@@ -102,7 +103,7 @@ function api(filer: string[] = [...FYRA, GADDA]): Svar {
     'GET /api/jobb/:id': (f: Fraga) => {
       const id = f.sokvag.split('/').pop()!;
       const fil_ = faktajobb.get(id);
-      return fil_ ? klar(id, 'filfakta', faktaFor(fil_)) : svar(404, { fel: `Okänt jobb ${id}` });
+      return fil_ ? klar(id, 'filfakta', fakta(fil_)) : svar(404, { fel: `Okänt jobb ${id}` });
     },
     'POST /api/miniatyrer': { jobb: 'mini' },
     ...jobbForlopp('mini', [
@@ -120,9 +121,9 @@ function api(filer: string[] = [...FYRA, GADDA]): Svar {
   };
 }
 
-async function oppna(page: Page, extra: Svar = {}, filer?: string[]) {
+async function oppna(page: Page, extra: Svar = {}, filer?: string[], fakta?: (fil: string) => Filfakta) {
   await cartoTom(page);
-  r = await startaRedigering(page, { ...api(filer), ...extra }, { forhandsvisning: mapp });
+  r = await startaRedigering(page, { ...api(filer, fakta), ...extra }, { forhandsvisning: mapp });
   await page.goto(r.adress + '#/omgang');
   await expect(page.getByRole('heading', { level: 1, name: 'Ny omgång' })).toBeVisible();
 }
@@ -269,7 +270,7 @@ test('en rad per karta med miniatyr, förslag och kontroll', async ({ page }) =>
   await expect(kontroll(page, TORSK)).toHaveText('Klar');
   await expect(kontroll(page, BLAVITLING)).toHaveText('Varning: Arten saknar silhuett. Lägg till');
   await expect(kontroll(page, BLAVITLING).getByRole('link', { name: 'Lägg till' })).toHaveAttribute('href', '#/arter');
-  await expect(kontroll(page, LYRTORSK)).toHaveText('Att rätta: Värdet 3 finns inte bland klasserna');
+  await expect(kontroll(page, LYRTORSK)).toHaveText('Att rätta: Rastret saknar koordinatsystem');
   await expect(fot(page)).toContainText('3 klara');
   await expect(fot(page)).toContainText('1 med varning');
   await expect(fot(page)).toContainText('1 att rätta');
@@ -364,7 +365,7 @@ test('vald rad visas större med alla uppgifter', async ({ page }) => {
   await expect(iVald(page, 'Kontroll')).toContainText('Arten saknar silhuett.');
   await page.getByRole('button', { name: 'Nästa fil' }).click();
   await expect(vald(page).getByRole('heading', { level: 2 })).toHaveText(TITEL(LYRTORSK));
-  await expect(iVald(page, 'Kontroll')).toContainText('Värdet 3 finns inte bland klasserna');
+  await expect(iVald(page, 'Kontroll')).toContainText('Rastret saknar koordinatsystem');
   await expect(page.getByRole('button', { name: 'Nästa fil' })).toBeDisabled();
   await page.getByRole('button', { name: 'Föregående fil' }).click();
   await page.getByRole('button', { name: 'Föregående fil' }).click();
@@ -441,7 +442,7 @@ test('Publicera N kartor publicerar bara de klara', async ({ page }) => {
     `${TITEL(TORSK)}: publicerad`,
     `${TITEL(KOLJA)}: publicerad`,
     `${TITEL(BLAVITLING)}: publicerad`,
-    `${TITEL(LYRTORSK)}: sparad som utkast. Att rätta: Värdet 3 finns inte bland klasserna`,
+    `${TITEL(LYRTORSK)}: sparad som utkast. Att rätta: Rastret saknar koordinatsystem`,
   ]);
 
   // Alla rader sparas som nya rader; de klara med visas ja och den med fel som utkast.
@@ -496,7 +497,7 @@ test('ett fel på en rad stoppar inte de andra', async ({ page }) => {
     `${TITEL(TORSK)}: publicerad`,
     `${TITEL(KOLJA)}: gick inte att spara: ${upptaget}`,
     `${TITEL(BLAVITLING)}: sparad, men inte publicerad: Rastret saknar koordinatsystem`,
-    `${TITEL(LYRTORSK)}: sparad som utkast. Att rätta: Värdet 3 finns inte bland klasserna`,
+    `${TITEL(LYRTORSK)}: sparad som utkast. Att rätta: Rastret saknar koordinatsystem`,
   ]);
   expect(r!.fragor('PUT')).toHaveLength(4);
   expect(r!.fragor('POST', '/api/publicera')[0].json).toEqual({ ids: [ID(TORSK), ID(BLAVITLING)] });
@@ -570,6 +571,147 @@ test('att lämna vyn medan kartorna sparas lämnar publiceringen till sidan', as
   expect(r!.fragor('POST', '/api/publicera')).toHaveLength(1);
   await page.goto(r!.adress + '#/omgang');
   await expect(steg(page).nth(0)).toHaveAttribute('aria-current', 'step');
+});
+
+test('att lämna vyn under Publicera behåller raderna som inte publiceras', async ({ page }) => {
+  const upptaget = `Det finns redan en karta med id:t ${ID(KOLJA)}.`;
+  let fragor = 0;
+  await oppna(page, {
+    'PUT /api/kartor/:id': (f: Fraga) => (f.json.rad.fil_klassad === sokvag(KOLJA) ? svar(409, { fel: upptaget }) : ekoSpara(f)),
+    'POST /api/publicera': { jobb: 'p2' },
+    'GET /api/jobb/p2': () => {
+      fragor++;
+      if (fragor < 6) return { id: 'p2', typ: 'publicera', tillstand: 'pagar', andel: 0.3, meddelande: 'Publicerar', resultat: null };
+      return klar('p2', 'publicera', [{ id: ID(TORSK), status: 'publicerad', meddelande: '' }]);
+    },
+  });
+  await valjFiler(page, [TORSK, KOLJA]);
+  await gemensamt(page);
+  await page.getByLabel(`Art för ${KOLJA}`).fill('Kolja (egen)');
+  await fot(page).getByRole('button', { name: 'Publicera 2 kartor' }).click();
+  await expect(fot(page).getByRole('progressbar', { name: 'Publicerar' })).toBeVisible();
+  await page.getByRole('navigation', { name: 'Redigering' }).getByRole('link', { name: 'Kartor' }).click();
+  const skal = page.getByRole('region', { name: 'Pågående arbete' });
+  await expect(skal).toContainText(`${ID(TORSK)}: publicerad`, { timeout: 10_000 });
+
+  // Raden som inte gick att spara finns kvar i omgången, med det man skrev och varför.
+  await page.goto(r!.adress + '#/omgang');
+  await expect(page.getByRole('heading', { level: 1, name: 'Ny omgång: 1 fil' })).toBeVisible();
+  await expect(page.locator('tbody tr')).toHaveCount(1);
+  await expect(page.getByLabel(`Art för ${KOLJA}`)).toHaveValue('Kolja (egen)');
+  const utfall = fot(page).getByRole('status').filter({ hasText: 'gick inte att spara' });
+  await expect(utfall.getByRole('listitem')).toHaveText([`${TITEL(KOLJA)}: gick inte att spara: ${upptaget}`]);
+  await expect(page.locator('[inert] table')).toHaveCount(0);
+});
+
+test('Välj andra filer behåller raderna och frågar innan något försvinner', async ({ page }) => {
+  await oppna(page);
+  await valjFiler(page, [TORSK, KOLJA]);
+  await gemensamt(page);
+  await page.getByLabel(TORSK, { exact: true }).fill('Torsk min titel');
+  const gem = () => page.getByRole('region', { name: /^Gemensamt för alla/ });
+  const bladdra = async () => {
+    await gem().getByRole('button', { name: 'Ändra' }).click();
+    await page.getByRole('button', { name: 'Välj andra filer' }).click();
+    return page.getByRole('dialog', { name: 'Välj de klassade filerna' });
+  };
+
+  // Bläddraren börjar i filernas mapp, med de valda filerna ikryssade.
+  let dialog = await bladdra();
+  await expect(dialog.getByRole('checkbox', { name: /^Torsk_vuxen/ })).toBeChecked();
+  await expect(dialog.getByRole('checkbox', { name: /^Kolja_vuxen/ })).toBeChecked();
+  await expect(dialog.getByRole('checkbox', { name: /^Blavitling/ })).not.toBeChecked();
+  await dialog.getByRole('checkbox', { name: /^Blavitling/ }).check();
+  await dialog.getByRole('button', { name: 'Välj 3 filer' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Ny omgång: 3 filer' })).toBeVisible();
+  await page.getByRole('button', { name: 'Fortsätt' }).click();
+  await expect(page.getByLabel(TORSK, { exact: true })).toHaveValue('Torsk min titel');
+  await expect(page.getByLabel(BLAVITLING, { exact: true })).toHaveValue(TITEL(BLAVITLING));
+  expect(r!.fragor('POST', '/api/forslag').map((f) => f.json.filer)).toEqual([[sokvag(TORSK), sokvag(KOLJA)], [sokvag(BLAVITLING)]]);
+
+  // Torsk har en egen titel: verktyget frågar innan raden tas bort.
+  dialog = await bladdra();
+  await dialog.getByRole('checkbox', { name: /^Torsk_vuxen/ }).uncheck();
+  await dialog.getByRole('button', { name: 'Välj 2 filer' }).click();
+  const fraga = page.getByRole('alertdialog', { name: 'Ta bort 1 karta ur omgången?' });
+  await expect(fraga).toContainText(TORSK);
+  expect(await granska(page)).toEqual([]);
+  await fraga.getByRole('button', { name: 'Behåll omgången som den är' }).click();
+  await expect(fraga).toHaveCount(0);
+  await expect(page.getByRole('heading', { level: 1, name: 'Ny omgång: 3 filer' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Välj andra filer' })).toBeFocused();
+
+  // Kolja har bara förslag och tas bort utan fråga; Torsk tas bort när man svarar ja.
+  await page.getByRole('button', { name: 'Välj andra filer' }).click();
+  dialog = page.getByRole('dialog', { name: 'Välj de klassade filerna' });
+  await dialog.getByRole('checkbox', { name: /^Torsk_vuxen/ }).uncheck();
+  await dialog.getByRole('checkbox', { name: /^Kolja_vuxen/ }).uncheck();
+  await dialog.getByRole('button', { name: 'Välj 1 fil' }).click();
+  await page.getByRole('alertdialog', { name: 'Ta bort 1 karta ur omgången?' }).getByRole('button', { name: 'Ta bort ur omgången' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Ny omgång: 1 fil' })).toBeVisible();
+  await page.getByRole('button', { name: 'Fortsätt' }).click();
+  await expect(page.locator('tbody tr')).toHaveCount(1);
+  await expect(page.getByLabel(BLAVITLING, { exact: true })).toBeVisible();
+});
+
+test('de gemensamma klasserna får filernas värden, och ett värde utan namn stoppar Publicera', async ({ page }) => {
+  const MED_NOLL: Filfakta = { ...FAKTA, varden: [0, 5, 10], min: 0 };
+  await oppna(page, {}, undefined, (f) => (f.includes('Torsk') ? MED_NOLL : FAKTA));
+  await valjFiler(page, [TORSK, KOLJA]);
+  // Värdet 0 finns i en av filerna: det läggs till utan namn bland de gemensamma klasserna.
+  const noll = page.getByLabel('Betydelse för värdet 0');
+  await expect(noll).toHaveValue('');
+  await expect(noll).toHaveAttribute('aria-invalid', 'true');
+  await expect(noll).toHaveAccessibleDescription(/Skriv vad värdet 0 betyder/);
+  await expect(page.getByLabel('Betydelse för värdet 5')).toHaveValue('Viktigt');
+  await gemensamt(page);
+
+  await expect(kontroll(page, TORSK)).toHaveText('Att rätta: Värdet 0 finns inte bland klasserna');
+  await expect(kontroll(page, KOLJA)).toHaveText('Klar');
+  const knapp = fot(page).getByRole('button', { name: 'Publicera 1 karta' });
+  await expect(knapp).toBeDisabled();
+  await expect(knapp).toHaveAccessibleDescription('Skriv vad värdet 0 betyder under Gemensamt för alla innan kartorna publiceras.');
+  const gem = page.getByRole('region', { name: 'Gemensamt för alla 2 kartor' });
+  await expect(gem).toContainText('Värdet 0 saknar namn');
+
+  // Ett namn för 0 gäller alla kartor.
+  await gem.getByRole('button', { name: 'Ändra' }).click();
+  await noll.fill('Ej viktigt område');
+  await page.getByRole('button', { name: 'Fortsätt' }).click();
+  await expect(kontroll(page, TORSK)).toHaveText('Klar');
+  await expect(fot(page).getByRole('button', { name: 'Publicera 2 kartor' })).toBeEnabled();
+  await expect.poll(() => r!.fragor('POST', '/api/kontrollera').filter((f) => f.json.rad.klasser === '0=Ej viktigt område;5=Viktigt;10=Mycket viktigt').length).toBe(2);
+});
+
+test('miniatyrerna dyker upp en i taget medan jobbet pågår', async ({ page }) => {
+  let klara = 0;
+  const filer = [TORSK, KOLJA, LYRTORSK];
+  // Som jobbet miniatyrer: bara de miniatyrer som är klara, med null för en som inte gick att göra.
+  const res = (n: number) => Object.fromEntries(filer.slice(0, n).map((f) => [sokvag(f), f === LYRTORSK ? null : MINI(FYRA.indexOf(f))]));
+  await oppna(page, {
+    'GET /api/jobb/mini': () =>
+      klara < 3
+        ? { id: 'mini', typ: 'miniatyrer', tillstand: 'pagar', andel: klara / 3, meddelande: `${klara} av 3 miniatyrer är klara`, resultat: klara ? res(klara) : null }
+        : klar('mini', 'miniatyrer', res(3)),
+  });
+  await valjFiler(page, filer);
+  await gemensamt(page);
+  await expect(raden(page, TORSK)).toContainText('Skapas …');
+  await expect(raden(page, KOLJA)).toContainText('Skapas …');
+  await expect(page.getByRole('progressbar', { name: 'Gör miniatyrerna' })).toBeVisible();
+
+  klara = 1;
+  await expect(raden(page, TORSK).locator('img')).toHaveAttribute('src', MINI(0));
+  await expect(raden(page, KOLJA)).toContainText('Skapas …');
+  klara = 2;
+  await expect(raden(page, KOLJA).locator('img')).toHaveAttribute('src', MINI(1));
+  await expect(raden(page, LYRTORSK)).toContainText('Skapas …');
+  await expect(page.getByRole('progressbar', { name: 'Gör miniatyrerna' })).toBeVisible();
+  klara = 3;
+  await expect(raden(page, LYRTORSK)).toContainText('Ingen bild');
+  await expect(raden(page, LYRTORSK)).not.toContainText('Skapas');
+  await expect(page.getByRole('progressbar', { name: 'Gör miniatyrerna' })).toHaveCount(0);
+  expect(r!.fragor('POST', '/api/miniatyrer')).toHaveLength(1);
 });
 
 test('omgången finns kvar när man går till Arter och tillbaka', async ({ page }) => {
@@ -668,7 +810,7 @@ test('axe utan anmärkningar', async ({ page }) => {
   expect(await granska(page)).toEqual([]);
   await gemensamt(page);
   expect(await granska(page)).toEqual([]);
-  await expect(kontroll(page, LYRTORSK)).toHaveText('Att rätta: Värdet 3 finns inte bland klasserna');
+  await expect(kontroll(page, LYRTORSK)).toHaveText('Att rätta: Rastret saknar koordinatsystem');
   await raden(page, KOLJA).getByRole('button', { name: `Visa ${KOLJA} större` }).click();
   await vantaKarta(page);
   const val = page.waitForEvent('filechooser');

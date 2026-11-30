@@ -9,6 +9,10 @@ import {
   Ko,
   artensUppgifter,
   bedom,
+  bortvalda,
+  ejPublicerade,
+  gemensammaVarden,
+  obenamnda,
   filnyckel,
   franForslag,
   fyllFranExcel,
@@ -229,6 +233,63 @@ describe('sammanfatta', () => {
     expect(sammanfatta([u('publicerad'), u('sparad'), u('sparad'), u('inte_publicerad')])).toBe(
       '1 karta är publicerad. 2 kartor är sparade. 1 karta är sparad men inte publicerad.',
     );
+  });
+});
+
+describe('sammanfatta medan publiceringen pågår', () => {
+  it('kartor som publiceras räknas för sig', () => {
+    const u = (typ: 'publiceras' | 'inte_sparad') => ({ fil: 'a', namn: 'a', typ, text: '' });
+    expect(sammanfatta([u('publiceras'), u('publiceras'), u('inte_sparad')])).toBe('2 kartor publiceras. 1 karta gick inte att spara.');
+  });
+});
+
+describe('ejPublicerade', () => {
+  it('tar bort raderna som lämnades till publiceringen och behåller de andra med sitt utfall', () => {
+    const rader = [nyRad('a.tif'), { ...nyRad(NFD), egna: { titel: 'Gädda' } }, nyRad('c.tif')];
+    const utfall = [
+      { fil: 'a.tif', namn: 'A', typ: 'publiceras' as const, text: 'publiceras' },
+      { fil: NFD, namn: 'Gädda', typ: 'inte_sparad' as const, text: 'gick inte att spara: upptaget' },
+      { fil: 'c.tif', namn: 'C', typ: 'utkast' as const, text: 'sparad som utkast' },
+    ];
+    const ut = ejPublicerade(rader, utfall, new Set(['a.tif']));
+    expect(ut.rader.map((r) => r.fil)).toEqual([NFD, 'c.tif']);
+    expect(ut.rader[0].egna).toEqual({ titel: 'Gädda' });
+    expect(ut.utfall.map((x) => x.typ)).toEqual(['inte_sparad', 'utkast']);
+  });
+});
+
+describe('bortvalda', () => {
+  it('rader som försvinner ur omgången och har egna uppgifter, en tabell eller ett sparat utkast', () => {
+    const rader = [
+      { ...nyRad('a.tif'), egna: { titel: 'Egen' } },
+      { ...nyRad('b.tif'), forslag: { titel: 'Bara förslag' } },
+      { ...nyRad('c.tif'), grund: rad({ id: 'c' }) },
+      { ...nyRad('d.tif'), excel: { citering: 'X' } },
+      { ...nyRad(NFD), egna: { art: 'Gädda' } },
+    ];
+    expect(bortvalda(rader, [NFD.normalize('NFC')]).map((r) => r.fil)).toEqual(['a.tif', 'c.tif', 'd.tif']);
+    expect(bortvalda(rader, ['a.tif', 'c.tif', 'd.tif', NFD])).toEqual([]);
+  });
+});
+
+describe('gemensammaVarden och obenamnda', () => {
+  it('filernas värden för rader med de gemensamma klasserna, och de värden som saknar namn', () => {
+    expect(
+      gemensammaVarden([
+        { varden: [5, 10, 0], egnaKlasser: false },
+        { varden: [3], egnaKlasser: true },
+        { varden: null, egnaKlasser: false },
+        { varden: [1, 5], egnaKlasser: false },
+      ]),
+    ).toEqual([0, 1, 5, 10]);
+    const klasser = [
+      { varde: 0, namn: '', farg: true },
+      { varde: 1, namn: ' ', farg: true },
+      { varde: 5, namn: 'Viktigt', farg: true },
+      { varde: 7, namn: '', farg: true },
+    ];
+    expect(obenamnda(klasser, [0, 1, 5, 10])).toEqual([0, 1, 10]);
+    expect(obenamnda(null, [0])).toEqual([]);
   });
 });
 

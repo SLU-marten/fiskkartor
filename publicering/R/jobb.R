@@ -172,9 +172,13 @@ kor_jobb <- function(fil) {
     .skriv_status_forsok(dir, typ, "avbrutet", NULL, "Avbrutet", forsok = 40)
     return(invisible(NULL))
   }
-  framsteg <- function(andel = NULL, text = "") {
+  # `resultat`: ett delresultat (till exempel de miniatyrer som är klara). Det står kvar i status.json
+  # tills ett nytt delresultat eller slutresultatet ersätter det.
+  delresultat <- NULL
+  framsteg <- function(andel = NULL, text = "", resultat = NULL) {
     if (file.exists(file.path(dir, "avbryt"))) stop("avbrutet", call. = FALSE)
-    .skriv_status_forsok(dir, typ, "pagar", andel, text)  # förloppet är bästa möjliga
+    if (!is.null(resultat)) delresultat <<- resultat
+    .skriv_status_forsok(dir, typ, "pagar", andel, text, delresultat)  # förloppet är bästa möjliga
     invisible(NULL)
   }
   tryCatch({
