@@ -1,7 +1,8 @@
 <script lang="ts">
   // Resultatet av "Börja om från deras version" (jobbet borja_om): mappen med kopiorna av de egna
-  // ändringarna och filerna i den, eller att inget behövde sparas. Visas i Skicka-dialogen och i sidans
-  // jobbrad när dialogen stängdes under jobbet.
+  // ändringarna och filerna i den, eller att inget behövde sparas. Med en Excelfil står också vad man gör
+  // med den: nya kartor läses in igen i Ny omgång, ändringar i befintliga kartor görs om för hand (verktyget
+  // läser inte in dem). Visas i Skicka-dialogen och i sidans jobbrad när dialogen stängdes under jobbet.
   import type { BorjaOmResultat } from '../api';
 
   type Props = { resultat: BorjaOmResultat };
@@ -18,6 +19,12 @@
         <li><code>{namn(k)}</code></li>
       {/each}
     </ul>
+    {#if resultat.fil}
+      <p>
+        Nya kartor läser du in igen med <strong>Fyll i från Excel</strong> i Ny omgång. Ändringar i befintliga kartor gör du om i kartan, eller med
+        <strong>Ändra fält</strong>, med Excelfilen som underlag.
+      </p>
+    {/if}
   {:else}
     <p>Inga egna ändringar behövde sparas.</p>
   {/if}
@@ -28,8 +35,11 @@
     margin: 0;
   }
   ul {
-    margin: 0.25rem 0 0;
+    margin: 0.25rem 0 0.5rem;
     padding-left: 1.25rem;
+  }
+  strong {
+    font-weight: 500;
   }
   code {
     overflow-wrap: anywhere;

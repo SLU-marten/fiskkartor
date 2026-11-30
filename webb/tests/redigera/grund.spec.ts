@@ -15,6 +15,8 @@ const ANDRAS_DATA = 'Någon annan har skickat till grenen data sedan dataträdet
 const EGEN_MAPP = 'C:/Users/m/mina-andringar';
 const EGEN_XLSX = `${EGEN_MAPP}/mina-andringar-2026-11-30-1412.xlsx`;
 const INGET_SPARAT = { fil: null, mapp: null, kopior: [] as string[] };
+const OM_EXCELFILEN =
+  'Nya kartor läser du in igen med Fyll i från Excel i Ny omgång. Ändringar i befintliga kartor gör du om i kartan, eller med Ändra fält, med Excelfilen som underlag.';
 
 const SKICKAS = {
   kartor: [
@@ -243,6 +245,9 @@ test('Skicka med ett hinder: knappen Skicka är avstängd och "Börja om från d
   await expect(sparat).toContainText(`Dina egna ändringar är sparade i mappen ${EGEN_MAPP}:`);
   await expect(sparat.getByRole('listitem')).toHaveText(['mina-andringar-2026-11-30-1412.xlsx']);
   await expect(dialog.getByText('Inga egna ändringar behövde sparas.')).toHaveCount(0);
+  // Vad man gör med Excelfilen: nya kartor läses in igen, ändringar i befintliga kartor görs om.
+  await expect(sparat).toContainText(OM_EXCELFILEN);
+  expect(await granska(page)).toEqual([]);
   expect(r.fragor('POST', '/api/borja-om')).toHaveLength(1);
 });
 
@@ -260,6 +265,7 @@ test('Börja om som bara sparade silhuetter visar mappen och filerna', async ({ 
   await expect(sparat).toContainText(`Dina egna ändringar är sparade i mappen ${EGEN_MAPP}:`);
   await expect(sparat.getByRole('listitem')).toHaveText(['silhuetter-2026-11-30-1412.json', 'monster-meny-2026-11-30-1412.svg']);
   await expect(page.getByText('Inga egna ändringar behövde sparas.')).toHaveCount(0);
+  await expect(sparat).not.toContainText('Fyll i från Excel');
 });
 
 test('Börja om utan egna ändringar säger det', async ({ page }) => {
@@ -436,6 +442,7 @@ test('stängs dialogen under Börja om visar sidans jobbrad resultatet', async (
   const sparat = page.getByRole('region', { name: 'Pågående arbete' }).getByRole('status').filter({ hasText: 'Dina egna ändringar är sparade' });
   await expect(sparat).toContainText(`Dina egna ändringar är sparade i mappen ${EGEN_MAPP}:`);
   await expect(sparat.getByRole('listitem')).toHaveText(['mina-andringar-2026-11-30-1412.xlsx']);
+  await expect(sparat).toContainText(OM_EXCELFILEN);
 });
 
 test('stängs dialogen medan POST /api/borja-om väntar tar sidan över jobbet, en gång', async ({ page }) => {

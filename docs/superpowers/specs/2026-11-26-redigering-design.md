@@ -206,10 +206,14 @@ En person i taget räcker, men verktyget ska aldrig tappa någons ändringar.
   så en kollegas textändring kan skrivas över. Det rättas i paketet.
 - **Katalogen på `main`:** har `main` ändrats sedan man hämtade, skickas ingenting.
 - **Då erbjuder verktyget "Börja om från deras version":**
-  - de egna ändringarna sparas i en Excelfil vid sidan om (`mina-andringar-<datum>.xlsx`, samma
-    kolumner som katalogen);
+  - de egna ändringarna sparas vid sidan om, i mappen `mina-andringar` bredvid dataträdet: de nya och
+    ändrade raderna i en Excelfil (`mina-andringar-<datum>.xlsx`, samma kolumner som katalogen) och
+    ändrade silhuettfiler. Verktyget visar mappen och filerna;
   - katalogen och dataträdet hämtas på nytt;
-  - de egna raderna kan sedan läsas in igen med "Fyll i från Excel" och publiceras.
+  - **nya** kartor läses sedan in igen med "Fyll i från Excel" i Ny omgång och publiceras. Ändringar i
+    **befintliga** kartor görs om i kartan (eller med Ändra fält, vyn Ändra flera) med Excelfilen som
+    underlag; verktyget läser inte in dem igen av sig självt (det byggs inte nu). Texten efter Börja om
+    säger det.
 - Verktyget uppmuntrar att man skickar när man är klar för dagen, så att krockar blir sällsynta.
 
 ### Vyerna (enligt skisserna)

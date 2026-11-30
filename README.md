@@ -102,8 +102,9 @@ Har någon annan skickat sedan du började säger dialogen det, och Skicka går 
 
 **Börja om från deras version** sparar kopior av dina egna ändringar (de ändrade raderna i en Excelfil och
 ändrade silhuetter) i mappen `mina-andringar` bredvid dataträdet, byter namn på ditt gamla dataträd
-(`…-gammal-<tid>`) och hämtar deras version. Verktyget visar mappen och filerna. Öppna Excelfilen och gör
-ändringarna igen i verktyget. Säger verktyget vid starten "Dina egna ändringar krockar med det som hämtades
+(`…-gammal-<tid>`) och hämtar deras version. Verktyget visar mappen och filerna. Nya kartor läser du sedan
+in igen med **Fyll i från Excel** i **Ny omgång**. Ändringar i befintliga kartor gör du om i kartan, eller med
+**Ändra fält**, med Excelfilen som underlag. Säger verktyget vid starten "Dina egna ändringar krockar med det som hämtades
 från main. Börja om från deras version under Skicka till webbplatsen." gör du likadant.
 
 Att skicka, börja om och hämta dataträdet går inte att avbryta, eftersom Git kan gå klart ändå.
