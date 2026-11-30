@@ -22,22 +22,39 @@
   digest::digest(paste(rel, hashar, sep = " ", collapse = "\n"), algo = "sha256", serialize = FALSE)
 }
 
-.fiskkartor_installerat <- function() nzchar(find.package("fiskkartor", quiet = TRUE)[1])
+.fiskkartor_installerat <- function(paket = "fiskkartor") length(find.package(paket, quiet = TRUE)) > 0
 
-# Sant om paketet saknas, eller om koden i repot skiljer sig från den som installerades senast.
+# Stampeln har tre rader: paketets hash, biblioteket paketet installerades i och R-versionen. En ny
+# R-version har ett eget, tomt bibliotek och ska ge en ny installation trots att hashen stämmer.
+.stampel_nu <- function(kalla, bibliotek) {
+  c(.paketets_hash(kalla), normalizePath(bibliotek, winslash = "/", mustWork = FALSE),
+    paste(R.version$major, R.version$minor, sep = "."))
+}
+
+# Sant om paketet saknas, eller om koden i repot, biblioteket eller R-versionen skiljer sig från det
+# som installerades senast.
 .behover_installeras <- function(kalla = "publicering", stamp = .installationsstamp(),
-                                 installerat = .fiskkartor_installerat()) {
+                                 installerat = .fiskkartor_installerat(), bibliotek = .libPaths()[1]) {
   if (!isTRUE(installerat) || !file.exists(stamp)) return(TRUE)
-  sparad <- trimws(readLines(stamp, n = 1, warn = FALSE))
-  !identical(sparad, .paketets_hash(kalla))
+  sparad <- trimws(readLines(stamp, warn = FALSE))
+  !identical(sparad, .stampel_nu(kalla, bibliotek))
 }
 
 # Anropas efter en lyckad installation.
-.spara_installerad <- function(kalla = "publicering", stamp = .installationsstamp()) {
+.spara_installerad <- function(kalla = "publicering", stamp = .installationsstamp(),
+                               bibliotek = .libPaths()[1]) {
   dir.create(dirname(stamp), recursive = TRUE, showWarnings = FALSE)
-  writeLines(.paketets_hash(kalla), stamp)
+  writeLines(.stampel_nu(kalla, bibliotek), stamp)
   invisible(stamp)
 }
+
+# En avbruten installation lämnar 00LOCK-<mapp> kvar i biblioteket, och då vägrar R installera igen.
+.ta_bort_last <- function(bibliotek, mapp = "publicering") {
+  last <- file.path(bibliotek, paste0("00LOCK-", mapp))
+  dir.exists(last) && unlink(last, recursive = TRUE) == 0
+}
+
+.bibliotek_skrivbart <- function(bibliotek) file.access(bibliotek, 2) == 0
 
 # CRAN-paket ur Depends och Imports i DESCRIPTION som inte är installerade.
 .saknade_paket <- function(kalla = "publicering",

@@ -69,3 +69,42 @@ test_that("saknade_paket listar CRAN-beroenden som inte finns", {
   expect_equal(.saknade_paket(kalla, finns = function(p) p == "sf"), "terra")
   expect_equal(.saknade_paket(kalla, finns = function(p) TRUE), character())
 })
+
+test_that("standardkontrollen av installerat paket ser skillnad på paket som finns och saknas", {
+  expect_false(.fiskkartor_installerat("finnsinteettpaketalls"))
+  expect_true(.fiskkartor_installerat("stats"))
+  # Utan paket ska behover_installeras vara sant även när hashen stämmer (ny R-version, tomt bibliotek).
+  kalla <- kopiera_paket()
+  stamp <- withr::local_tempfile(fileext = ".txt")
+  .spara_installerad(kalla, stamp = stamp)
+  expect_true(.behover_installeras(kalla, stamp = stamp, installerat = .fiskkartor_installerat("finnsinteettpaketalls")))
+})
+
+test_that("stampeln gäller ett bibliotek och en R-version", {
+  kalla <- kopiera_paket()
+  stamp <- withr::local_tempfile(fileext = ".txt")
+  lib1 <- withr::local_tempdir(); lib2 <- withr::local_tempdir()
+  .spara_installerad(kalla, stamp = stamp, bibliotek = lib1)
+  expect_false(.behover_installeras(kalla, stamp = stamp, installerat = TRUE, bibliotek = lib1))
+  expect_true(.behover_installeras(kalla, stamp = stamp, installerat = TRUE, bibliotek = lib2))
+  # Samma hash och bibliotek men stampeln från en annan R-version.
+  rader <- readLines(stamp)
+  writeLines(c(rader[1:2], "3.0.0"), stamp)
+  expect_true(.behover_installeras(kalla, stamp = stamp, installerat = TRUE, bibliotek = lib1))
+})
+
+test_that("ta_bort_last tar bort en kvarlämnad 00LOCK-mapp", {
+  lib <- withr::local_tempdir()
+  expect_false(.ta_bort_last(lib))
+  dir.create(file.path(lib, "00LOCK-publicering", "fiskkartor"), recursive = TRUE)
+  expect_true(.ta_bort_last(lib))
+  expect_false(dir.exists(file.path(lib, "00LOCK-publicering")))
+})
+
+test_that("bibliotek_skrivbart ser skillnad på skrivbar och skrivskyddad mapp", {
+  skip_if(Sys.info()[["user"]] == "root", "root kan skriva överallt")
+  lib <- withr::local_tempdir()
+  expect_true(.bibliotek_skrivbart(lib))
+  Sys.chmod(lib, "555"); on.exit(Sys.chmod(lib, "755"), add = TRUE)
+  expect_false(.bibliotek_skrivbart(lib))
+})

@@ -6,6 +6,13 @@ chcp 65001 >nul
 setlocal
 cd /d "%~dp0"
 
+rem Kopierad till skrivbordet? Då hittas inte startskriptet.
+if not exist "%~dp0verktyg\starta-redigering.R" (
+  echo Startfilen måste ligga i mappen fiskkartor. Skapa en genväg till den i stället.
+  pause
+  exit /b 1
+)
+
 rem R ligger sallan i PATH. FISKKARTOR_R_ROT byter mapparna som genomsoks (anvands av testet i CI).
 set "FK_ROT1=%ProgramFiles%\R"
 set "FK_ROT2=%LOCALAPPDATA%\Programs\R"
@@ -25,7 +32,7 @@ if not defined RSCRIPT (
 if /i "%~1"=="--kontroll" echo %RSCRIPT%& exit /b 0
 
 "%RSCRIPT%" "%~dp0verktyg\starta-redigering.R"
-if errorlevel 1 (
+if %errorlevel% neq 0 (
   echo.
   echo Något gick fel. Läs meddelandena ovan, rätta felet och dubbelklicka på filen igen.
   pause

@@ -31,7 +31,10 @@ bibliotek <- .libPaths()[1]
 # räknas som nej.
 fraga_ja <- function(text) {
   cat(text, " (j/n): ", sep = "")
-  svar <- tryCatch(readLines(file("stdin"), n = 1, warn = FALSE), error = function(e) character())
+  flush(stdout())
+  inmatning <- file("stdin")
+  on.exit(close(inmatning))
+  svar <- tryCatch(readLines(inmatning, n = 1, warn = FALSE), error = function(e) character())
   length(svar) == 1 && grepl("^\\s*(j|ja|y|yes)\\s*$", svar, ignore.case = TRUE)
 }
 
@@ -60,16 +63,23 @@ if (length(saknas) > 0) {
   }
 }
 
-if (.behover_installeras(kalla)) {
+if (.behover_installeras(kalla, bibliotek = bibliotek)) {
+  if (!.bibliotek_skrivbart(bibliotek)) {
+    fel_och_sluta("Det går inte att skriva i R:s paketmapp ", bibliotek, ". Be en administratör om hjälp ",
+                  "eller installera R för bara dig själv.")
+  }
+  if (.ta_bort_last(bibliotek)) {
+    cat("En tidigare installation avbröts. Städar upp och försöker igen.\n")
+  }
   cat("Installerar redigeringsverktyget (det tar en stund) ...\n")
   # Ingen kompilerad kod, så Rtools behövs inte.
   status <- system2(file.path(R.home("bin"), "R"),
-                    c("CMD", "INSTALL", "--no-multiarch", "--no-test-load",
+                    c("CMD", "INSTALL", "--no-multiarch",
                       shQuote(paste0("--library=", bibliotek)), shQuote(kalla)))
   if (!identical(status, 0L)) {
     fel_och_sluta("Installationen av redigeringsverktyget misslyckades (se meddelandena ovan).")
   }
-  .spara_installerad(kalla)
+  .spara_installerad(kalla, bibliotek = bibliotek)
 }
 
 tryCatch(

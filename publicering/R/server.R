@@ -358,7 +358,7 @@ redigera <- function(port = NULL, oppna = interactive(), installningsfil = .inst
   server <- httpuv::startServer("127.0.0.1", port, skapa_app(lage))
   on.exit(httpuv::stopServer(server), add = TRUE)
   adress <- sprintf("http://127.0.0.1:%d/?nyckel=%s", port, lage$nyckel)
-  message("Redigeringsverktyget körs på ", adress, "\nTryck Esc eller Ctrl+C för att stänga.")
+  message("Redigeringsverktyget körs på ", adress, "\nStäng fönstret eller tryck Ctrl+C för att avsluta.")
   if (isTRUE(oppna)) utils::browseURL(adress)
   tryCatch(while (TRUE) httpuv::service(250), interrupt = function(i) NULL)
   message("Redigeringsverktyget är stängt.")

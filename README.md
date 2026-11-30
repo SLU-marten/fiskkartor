@@ -43,3 +43,6 @@ starten (och varje gång koden har ändrats) installerar verktyget sig själv, o
 frågar det om det får hämta det från CRAN. Rtools behövs inte. Om något går fel står en förklaring i
 fönstret, som stannar kvar tills du trycker på en tangent. Stäng verktyget med Ctrl+C eller genom att
 stänga fönstret.
+
+Vill du ha startfilen på skrivbordet? Skapa en genväg till den (kopiera den inte): den fungerar bara
+i mappen fiskkartor.
