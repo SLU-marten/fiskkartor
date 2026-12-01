@@ -70,6 +70,7 @@ tagen ur `Content-Type` eller ur filens första byte (PNG `89 50 4E 47` → `.pn
 | `GET /api/lage` | `Lage` |
 | `PUT /api/installningar` `{repo, filrot, data}` | `Lage` |
 | `POST /api/valj-mapp` `{falt, start, repo}` | `{ sokvag: string \| null }` (öppnar datorns mappdialog; null om man avbryter; 400 där det inte finns någon) |
+| `POST /api/valj-filer` `{flera, start, rubrik}` | `{ filer: string[], ovriga: string[] }` (öppnar datorns filfönster för `.tif`/`.tiff`; hela sökvägar, nätverksenheter som `//server/resurs`; `ovriga` är namnen på andra filer som valdes; 400 där det inte finns något) |
 | `GET /api/kartor` | `{ kartor: KartRad[] }` |
 | `GET /api/kartor/:id` | `KartRad & { publicerad: Karta \| null }` |
 | `PUT /api/kartor/:id` `{ rad: Rad, grund: Rad \| null }` | `KartRad` (409 om raden har ändrats i Excel sedan `grund`) |

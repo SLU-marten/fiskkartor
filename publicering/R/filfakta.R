@@ -88,7 +88,7 @@ filfakta <- function(fil, cachemapp = NULL) {
   rad <- function(typ, text) list(typ = typ, text = .stor_bokstav(text))
   svar <- list(epsg = NULL, crs = "", upplosning = NULL, bredd = NULL, hojd = NULL, varden = NULL,
                min = NULL, max = NULL, nodata = NULL, bytes = bytes, webbBytes = round(0.2 * bytes),
-               kontroll = lapply(fel, function(t) rad("fel", t)))
+               finns = file.exists(fil), kontroll = lapply(fel, function(t) rad("fel", t)))
   r <- if (file.exists(fil)) tryCatch(suppressWarnings(terra::rast(fil)), error = function(e) NULL) else NULL
   if (is.null(r)) return(svar)
 

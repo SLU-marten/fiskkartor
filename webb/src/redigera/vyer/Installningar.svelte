@@ -1,6 +1,9 @@
 <script lang="ts">
-  // Första gången (och via #/installningar): var klonen, källfilerna och dataträdet ligger. Sparas med
-  // PUT /api/installningar, som kontrollerar mapparna och svarar med det nya läget.
+  // Första gången (och via #/installningar): var klonen och dataträdet ligger, och mappen för källfiler.
+  // Sparas med PUT /api/installningar, som kontrollerar mapparna och svarar med det nya läget. Med
+  // datorns filfönster (Windows, macOS) väljs rasterfiler var som helst, och mappen för källfiler behövs
+  // bara för äldre kartor vars filer katalogen anger relativt till den: rutan visas då bara när den redan
+  // har ett värde, så att den går att tömma. Utan filfönster väljs filerna i den mappen.
   import { ApiFel, andra, type Lage, type ValjMappSvar } from '../api';
   import { sattLage } from '../lage.svelte';
 
@@ -15,6 +18,8 @@
   let filrot = $state(lage?.installningar?.filrot ?? '');
   // svelte-ignore state_referenced_locally
   let data = $state(lage?.installningar?.data ?? '');
+  // svelte-ignore state_referenced_locally
+  const visaFilrot = !lage?.mappdialog || !!lage?.installningar?.filrot;
   let fel = $state<string | null>(null);
   let sparar = $state(false);
   type Falt = 'repo' | 'filrot' | 'data';
@@ -76,18 +81,25 @@
       Mappen där du klonat fiskkartor från GitHub. Den ska innehålla katalog/katalog.xlsx.
     </p>
   </div>
-  <div class="falt">
-    <label for="inst-filrot">Källfiler</label>
-    <div class="inmatning">
-      <input id="inst-filrot" type="text" required autocomplete="off" spellcheck="false" bind:value={filrot} aria-describedby="inst-filrot-hjalp" />
-      {#if lage?.mappdialog}
-        <button type="button" class="knapp" aria-label="Bläddra efter mappen med källfiler" disabled={valjer !== null || sparar} onclick={() => void bladdra('filrot')}>Bläddra …</button>
-      {/if}
+  {#if visaFilrot}
+    <div class="falt">
+      <label for="inst-filrot">Källfiler{lage?.mappdialog ? ' (behövs oftast inte)' : ''}</label>
+      <div class="inmatning">
+        <input id="inst-filrot" type="text" autocomplete="off" spellcheck="false" bind:value={filrot} aria-describedby="inst-filrot-hjalp" />
+        {#if lage?.mappdialog}
+          <button type="button" class="knapp" aria-label="Bläddra efter mappen med källfiler" disabled={valjer !== null || sparar} onclick={() => void bladdra('filrot')}>Bläddra …</button>
+        {/if}
+      </div>
+      <p class="hjalp" id="inst-filrot-hjalp">
+        {#if lage?.mappdialog}
+          Nya rasterfiler väljer du var som helst när du lägger till en karta. Mappen behövs bara för äldre kartor vars filer katalogen anger inuti den. Du kan
+          tömma rutan.
+        {:else}
+          Mappen på den gemensamma disken där kartornas rasterfiler (.tif) ligger. Du väljer filer i den mappen när du lägger till en karta.
+        {/if}
+      </p>
     </div>
-    <p class="hjalp" id="inst-filrot-hjalp">
-      Mappen på den gemensamma disken där kartornas rasterfiler (.tif) ligger. Du väljer filer i den mappen när du lägger till en karta.
-    </p>
-  </div>
+  {/if}
   <div class="falt">
     <label for="inst-data">Dataträd</label>
     <div class="inmatning">

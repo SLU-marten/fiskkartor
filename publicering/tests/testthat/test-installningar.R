@@ -24,8 +24,21 @@ test_that("spara_installningar felar för repo utan katalog eller filrot som sak
   expect_error(spara_installningar(tomt, d, fil = fil), "katalog/katalog.xlsx", fixed = TRUE)
   repo <- file.path(d, "repo")
   skriv_fil(repo, "katalog/katalog.xlsx")
-  expect_error(spara_installningar(repo, file.path(d, "finns-inte"), fil = fil), "filrot|Filmappen")
+  expect_error(spara_installningar(repo, file.path(d, "finns-inte"), fil = fil), "finns-inte finns inte", fixed = TRUE)
   expect_false(file.exists(fil))
+})
+
+test_that("mappen för källfiler får vara tom", {
+  d <- withr::local_tempdir()
+  repo <- file.path(d, "repo")
+  skriv_fil(repo, "katalog/katalog.xlsx")
+  fil <- file.path(d, "i.json")
+  inst <- spara_installningar(repo, "", fil = fil)
+  expect_identical(inst$filrot, "")
+  expect_identical(spara_installningar(repo, NA_character_, fil = fil)$filrot, "")
+  # En äldre fil utan filrot läses också.
+  jsonlite::write_json(list(repo = repo, data = ""), fil, auto_unbox = TRUE)
+  expect_identical(las_installningar(fil)$filrot, "")
 })
 
 test_that("dataträdet får inte ligga i repot", {

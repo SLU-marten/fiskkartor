@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { KATALOG_KOLUMNER, type Filfakta, type Forslag, type KartRad, type Rad, type Status } from '../../src/redigera/api';
 import type { Karta } from '../../src/lib/katalog';
 import { cartoTom, vantaKarta } from '../hjalp';
-import { foljd, granska, jobbForlopp, startaRedigering, svar, type Fraga, type Redigering, type Svar } from './hjalp';
+import { foljd, granska, jobbForlopp, lage, startaRedigering, svar, type Fraga, type Redigering, type Svar } from './hjalp';
 
 const FIXTURER = resolve(dirname(fileURLToPath(import.meta.url)), '../fixtures');
 
@@ -749,4 +749,72 @@ test('axe utan anmärkningar', async ({ page }) => {
   await page.getByRole('button', { name: 'Byt fil' }).click();
   await expect(page.getByRole('dialog')).toBeVisible();
   expect(await granska(page)).toEqual([]);
+});
+
+// ---- Datorns filfönster (Windows och macOS) -------------------------------------------------------
+
+const PA_SERVERN = '//slu.se/fiskkartor/NMK Yngel/Torsk_uppvaxt_ostkusten_2025.tif';
+
+test('med datorns filfönster väljs filen var som helst, utan filbläddraren', async ({ page }) => {
+  await oppna(page, '#/ny', {
+    'GET /api/lage': lage({ mappdialog: true, installningar: { repo: 'C:/fiskkartor', filrot: '', data: 'C:/fiskkartor-data' } }),
+    'POST /api/valj-filer': foljd(
+      async () => {
+        await new Promise((k) => setTimeout(k, 300));
+        return { filer: [PA_SERVERN], ovriga: [] };
+      },
+      { filer: [], ovriga: ['bild.png'] },
+      { filer: [], ovriga: [] },
+    ),
+  });
+  await expect(filen(page)).toContainText('Välj den klassade filen, på din dator eller på servern.');
+  await page.getByRole('button', { name: 'Välj fil', exact: true }).click();
+  // Medan filfönstret är öppet säger rutan var det är.
+  const ruta = page.getByRole('dialog', { name: 'Välj den klassade filen' });
+  await expect(ruta).toContainText('Välj filen i fönstret som öppnades');
+  await expect(ruta).toHaveCount(0);
+  await expect(filen(page)).toContainText('Torsk_uppvaxt_ostkusten_2025.tif');
+  await expect(filen(page)).toContainText(PA_SERVERN);
+  expect(r!.fragor('POST', '/api/valj-filer')[0].json).toEqual({ rubrik: 'Välj den klassade filen', flera: false, start: null });
+  expect(r!.fragor('POST', '/api/filfakta')[0].json).toEqual({ fil: PA_SERVERN });
+  expect(r!.fragor('POST', '/api/forslag')[0].json).toEqual({ filer: [PA_SERVERN] });
+  await expect(page.getByLabel('Titel')).toHaveValue('Torsk uppväxt ostkusten');
+
+  // Byt fil börjar i filens mapp. En fil som inte är .tif sägs, och filen står kvar.
+  await page.getByRole('button', { name: 'Byt fil', exact: true }).click();
+  await expect(ruta.getByRole('alert')).toHaveText('bild.png är inte en .tif- eller .tiff-fil. Välj en rasterfil.');
+  expect(r!.fragor('POST', '/api/valj-filer')[1].json).toEqual({ rubrik: 'Välj den klassade filen', flera: false, start: '//slu.se/fiskkartor/NMK Yngel' });
+  expect(await granska(page)).toEqual([]);
+  // Välj igen öppnar fönstret på nytt; avbryter man där stängs rutan.
+  await ruta.getByRole('button', { name: 'Välj igen' }).click();
+  await expect(ruta).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Byt fil', exact: true })).toBeFocused();
+  await expect(filen(page)).toContainText(PA_SERVERN);
+  expect(r!.fragor('GET', '/api/filer')).toEqual([]);
+});
+
+test('filfönstret som inte går att öppna ger ett fel och Avbryt', async ({ page }) => {
+  await oppna(page, '#/ny', {
+    'GET /api/lage': lage({ mappdialog: true }),
+    'POST /api/valj-filer': svar(500, { fel: 'Filfönstret gick inte att öppna: trasig' }),
+  });
+  await page.getByRole('button', { name: 'Välj fil', exact: true }).click();
+  const ruta = page.getByRole('dialog', { name: 'Välj den klassade filen' });
+  await expect(ruta.getByRole('alert')).toHaveText('Filfönstret gick inte att öppna: trasig');
+  await ruta.getByRole('button', { name: 'Avbryt' }).click();
+  await expect(ruta).toHaveCount(0);
+  await expect(filen(page)).toContainText('Ingen fil är vald');
+});
+
+test('en publicerad karta vars original inte hittas säger att det inte gör något', async ({ page }) => {
+  await oppna(page, KARTA_ADRESS, {
+    'GET /api/kartor/:id': KARTA_SVAR,
+    ...FAKTA_2021,
+    ...jobbForlopp('fakta-torsk', [{ tillstand: 'klar', typ: 'filfakta', andel: 1, resultat: { ...FAKTA, finns: false, kontroll: [{ typ: 'fel', text: 'Hittar inte filen' }] } }]),
+  });
+  await expect(page.getByRole('heading', { level: 1, name: 'Torsk uppväxt ostkusten' })).toBeVisible();
+  await expect(page.locator('#original-saknas')).toContainText('Originalfilen hittas inte på den här datorn. Det gör inget');
+  await valjFil(page, 'Byt fil', [], /^Torsk_uppvaxt_ostkusten_2025\.tif/);
+  await expect(page.locator('#original-saknas')).toHaveCount(0);
+  await expect(page.getByText('Kartan får en ny version (v2)')).toBeVisible();
 });

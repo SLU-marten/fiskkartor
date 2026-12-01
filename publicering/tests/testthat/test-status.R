@@ -38,11 +38,28 @@ test_that("status dold för en dold rad utan filer som aldrig publicerats", {
   expect_length(res$fel[[1]], 0)
 })
 
-test_that("status kontrolleras när filrot saknas", {
+test_that("status kontrolleras när källfilens hash inte är beräknad än", {
   m <- statusmiljo()
-  expect_equal(status_av(m, filrot = NA_character_, hashar = character(0)), "kontrolleras")
-  m$hashar[] <- NA_character_
-  expect_equal(status_av(m), "kontrolleras")
+  expect_equal(status_av(m, hashar = character(0)), "kontrolleras")
+})
+
+test_that("en publicerad karta vars original inte hittas är publicerad, inte kontrolleras eller fel", {
+  m <- statusmiljo()
+  res <- karta_status(m$df, m$lokalt, m$webb, character(0), NA_character_)
+  expect_equal(res$status, "publicerad")
+  expect_length(res$fel[[1]], 0)
+  m$df$titel <- "En ny titel"
+  expect_equal(status_av(m, filrot = NA_character_, hashar = character(0)), "andrad")
+  # En karta som inte är publicerad behöver sin fil.
+  res <- karta_status(m$df, list(), list(), character(0), NA_character_)
+  expect_equal(res$status, "fel")
+  expect_match(res$fel[[1]], "hittar inte filen", all = FALSE)
+})
+
+test_that("en ny kontinuerlig fil som inte hittas ger andrad för en publicerad karta", {
+  m <- statusmiljo()
+  m$df$fil_kontinuerlig <- "/finns/inte/kontinuerlig.tif"
+  expect_equal(status_av(m), "andrad")
 })
 
 test_that("status andrad för ny text", {

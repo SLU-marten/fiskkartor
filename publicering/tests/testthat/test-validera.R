@@ -65,18 +65,57 @@ test_that("validera_rad rapporterar ett utkasts fel", {
   expect_match(validera_rad(rad, tempdir()), "citering saknas", all = FALSE)
 })
 
-test_that("en sökväg utanför filrot underkänns utan att filen letas upp", {
+test_that("en sökväg med .. underkänns utan att filen letas upp", {
   rot <- testfilrot()
   writeLines("x", file.path(dirname(rot), "utanfor.tif"))
-  for (p in c("../utanfor.tif", "a/../../utanfor.tif", "/etc/passwd", "C:/x.tif", "C:x.tif", "a\\..\\..\\x.tif",
-              "//server/delad/x.tif", "\\\\server\\delad\\x.tif")) {
+  for (p in c("../utanfor.tif", "a/../../utanfor.tif", "a\\..\\..\\x.tif", "C:/a/../x.tif", "//server/delad/../x.tif")) {
     fel <- validera_rad(testrad(fil_klassad = p), rot)
-    expect_true(any(grepl(sprintf("fil_klassad: sökvägen %s ligger utanför filmappen", p), fel, fixed = TRUE)),
-                info = p)
+    expect_true(any(grepl(sprintf("fil_klassad: sökvägen %s får inte innehålla '..'", p), fel, fixed = TRUE)), info = p)
     expect_false(any(grepl("hittar inte filen", fel, fixed = TRUE)), info = p)
     fel <- validera_rad(testrad(fil_kontinuerlig = p), rot)
     expect_true(any(grepl("fil_kontinuerlig: sökvägen", fel, fixed = TRUE)), info = p)
   }
   expect_identical(validera_rad(testrad(fil_klassad = "./Torsk större än 20 cm_uppväxt.tif"), rot), character(0))
   expect_true(.sakert_relativ("NMK Trål/a..b.tif"))
+})
+
+test_that("en hel sökväg till en .tif var som helst godtas, och annat än .tif underkänns", {
+  rot <- testfilrot()
+  annan <- file.path(withr::local_tempdir(), "Server", "Torsk lek.tif")
+  dir.create(dirname(annan))
+  file.copy(testraster(c(5, 10)), annan)
+  expect_identical(validera_rad(testrad(fil_klassad = annan), rot), character(0))
+  expect_identical(validera_rad(testrad(fil_klassad = annan), NA_character_), character(0))
+  expect_identical(validera_rad(testrad(fil_klassad = gsub("/", "\\\\", annan)), ""), character(0))
+  fel <- validera_rad(testrad(fil_klassad = sub("\\.tif$", ".png", annan)), rot)
+  expect_true(any(grepl("är inte en .tif- eller .tiff-fil", fel, fixed = TRUE)))
+  fel <- validera_rad(testrad(fil_klassad = file.path(dirname(annan), "Saknas.tif")), rot)
+  expect_true(any(grepl(paste("hittar inte filen", file.path(dirname(annan), "Saknas.tif")), fel, fixed = TRUE)))
+})
+
+test_that("en relativ sökväg utan filrot hittas inte, och saknas_ok godtar en fil som saknas", {
+  fel <- validera_rad(testrad(), NA_character_)
+  expect_true(any(grepl("hittar inte filen Torsk", fel, fixed = TRUE)))
+  expect_identical(validera_rad(testrad(), NA_character_, saknas_ok = TRUE), character(0))
+  expect_identical(validera_rad(testrad(fil_klassad = "/finns/inte.tif"), testfilrot(), saknas_ok = TRUE), character(0))
+  # .. och fel filtyp underkänns ändå.
+  expect_true(length(validera_rad(testrad(fil_klassad = "../x.tif"), testfilrot(), saknas_ok = TRUE)) > 0)
+  expect_true(length(validera_rad(testrad(fil_klassad = "x.png"), testfilrot(), saknas_ok = TRUE)) > 0)
+})
+
+test_that(".kallsokvag hittar NFD-namn också under en hel sökväg", {
+  rot <- normalizePath(withr::local_tempdir(), winslash = "/")
+  dir.create(file.path(rot, stringi::stri_trans_nfd("Trål")))
+  fil <- file.path(rot, stringi::stri_trans_nfd("Trål"), stringi::stri_trans_nfd("Gädda.tif"))
+  writeLines("x", fil)
+  hittad <- .kallsokvag(NA_character_, file.path(rot, "Trål", "Gädda.tif"))
+  expect_true(file.exists(hittad))
+  expect_true(.kalla_finns(hittad))
+  expect_false(.kalla_finns(rot))
+  expect_identical(.kallsokvag(NA_character_, "relativ.tif"), NA_character_)
+  expect_identical(.kallsokvag(rot, NA_character_), NA_character_)
+  expect_true(.ar_absolut("C:\\a\\b.tif"))
+  expect_true(.ar_absolut("//server/delad/b.tif"))
+  expect_false(.ar_absolut("C:b.tif"))
+  expect_false(.ar_absolut("NMK Trål/b.tif"))
 })

@@ -199,6 +199,48 @@ test_that("nya klassnamn uppdaterar texten utan ny version", {
   expect_identical(post(m)[[1]]$versioner[[1]]$klassad$klasser[[3]]$namn, "Mycket viktigt område")
 })
 
+test_that("en publicerad karta publiceras utan sina original när bara texten ändras", {
+  m <- publiceringsmiljo()
+  pub(m)
+  unlink(file.path(m$rot, "källor"), recursive = TRUE)
+  andra_rad(m, "a-1", titel = "Torsk, lekområden", klasser = "0=Ej viktigt;5=Viktigt;10=Mycket viktigt")
+  res <- pub(m)
+  expect_identical(res$status, "uppdaterad")
+  expect_identical(res$version, 1L)
+  expect_identical(post(m)[[1]]$titel, "Torsk, lekområden")
+  # Utan källmapp alls (filrot NA) går det också.
+  andra_rad(m, "a-1", titel = "Torsk, lek")
+  expect_identical(publicera("a-1", m$katalog, NA_character_, m$mal, idag = IDAG)$status, "uppdaterad")
+})
+
+test_that("nya klassvärden, en ny kontinuerlig fil eller en ny version kräver originalet", {
+  m <- publiceringsmiljo()
+  pub(m)
+  unlink(file.path(m$rot, "källor"), recursive = TRUE)
+  andra_rad(m, "a-1", klasser = "0=Ej viktigt område;5=Viktigt")
+  expect_error(pub(m), "nya klassvärden eller färgval behöver originalfilen", fixed = TRUE)
+
+  m <- publiceringsmiljo()
+  andra_rad(m, "a-1", fil_kontinuerlig = NA_character_)
+  pub(m)
+  andra_rad(m, "a-1", fil_kontinuerlig = "källor/saknas.tif")
+  expect_error(pub(m), "en ny version behöver originalfilen, men hittar inte", fixed = TRUE)
+  expect_identical(post(m)[[1]]$aktuellVersion, 1L)
+})
+
+test_that("en karta med källfiler på hela sökvägar utanför filrot publiceras och får ny version", {
+  m <- publiceringsmiljo()
+  server <- normalizePath(withr::local_tempdir(), winslash = "/")
+  file.copy(file.path(m$rot, "källor", c("Torsk lek_klassad.tif", "Torsk lek_kontinuerlig.tif")), server)
+  andra_rad(m, "a-1", fil_klassad = file.path(server, "Torsk lek_klassad.tif"),
+            fil_kontinuerlig = file.path(server, "Torsk lek_kontinuerlig.tif"))
+  res <- publicera("a-1", m$katalog, NA_character_, m$mal, idag = IDAG)
+  expect_identical(res$status, "publicerad")
+  expect_true(file.exists(kartmapp(m, "v1", "visning.tif")))
+  file.copy(testraster(c(0, 10, 10)), file.path(server, "Torsk lek_klassad.tif"), overwrite = TRUE)
+  expect_identical(publicera("a-1", m$katalog, NA_character_, m$mal, idag = IDAG)$version, 2L)
+})
+
 test_that("en NFD-källfil publiceras", {
   m <- publiceringsmiljo()
   gammal <- file.path(m$rot, "källor", "Torsk lek_klassad.tif")

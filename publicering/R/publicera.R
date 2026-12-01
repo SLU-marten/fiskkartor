@@ -147,12 +147,22 @@ mal_lokal <- function(mapp) list(typ = "lokal", mapp = mapp)
     return(svar("dold", gammal$aktuellVersion, andrad = TRUE))
   }
 
-  fel <- validera_rad(rad, filrot)
+  # En publicerad karta kan publiceras utan sina original (till exempel ändrad text): de behövs bara för
+  # en ny version, och då stoppar .kraver_original() med ett tydligt fel.
+  fel <- validera_rad(rad, filrot, saknas_ok = !is.null(gammal))
   if (length(fel)) stop(paste(c(sprintf("Kan inte publicera %s:", id), fel), collapse = "\n"), call. = FALSE)
   klasser <- tolka_klasser(rad$klasser, rad$ofargade_klasser)
-  kallor <- c(klassad = .hitta_fil(filrot, rad$fil_klassad),
-              kontinuerlig = if (is.na(rad$fil_kontinuerlig)) NA_character_ else .hitta_fil(filrot, rad$fil_kontinuerlig))
-  sha <- vapply(kallor, function(f) if (is.na(f)) NA_character_ else digest::digest(file = f, algo = "sha256"), "")
+  kallor <- c(klassad = .kallsokvag(filrot, rad$fil_klassad),
+              kontinuerlig = if (is.na(rad$fil_kontinuerlig)) NA_character_ else .kallsokvag(filrot, rad$fil_kontinuerlig))
+  finns <- vapply(kallor, .kalla_finns, TRUE)
+  sha <- vapply(names(kallor), function(r) if (finns[[r]]) digest::digest(file = kallor[[r]], algo = "sha256") else NA_character_, "")
+  kraver_original <- function(varfor) {
+    saknade <- names(kallor)[!is.na(c(rad$fil_klassad, rad$fil_kontinuerlig)) & !finns]
+    if (!length(saknade)) return(invisible(NULL))
+    filer <- vapply(saknade, function(r) { f <- rad[[paste0("fil_", r)]]; if (is.na(kallor[[r]])) f else kallor[[r]] }, "")
+    stop(sprintf("%s: %s behöver originalfilen, men hittar inte %s. Välj filen på nytt på kartans sida.",
+                 id, varfor, paste(filer, collapse = " eller ")), call. = FALSE)
+  }
 
   # Kartmappen följer den första publiceringen, så att länkar och filer ligger still om projektet byter namn.
   kartmapp <- if (is.null(gammal)) paste("kartor", skapa_id(rad$projekt), id, sep = "/") else dirname(gammal$metadata)
@@ -170,6 +180,11 @@ mal_lokal <- function(mapp) list(typ = "lokal", mapp = mapp)
     akt <- versioner[[i]]
     akt_sha <- c(akt$klassad$kallaSha256,
                  if (is.null(akt$kontinuerlig)) NA_character_ else akt$kontinuerlig$kallaSha256)
+    # Ett original som inte hittas räknas som oförändrat: de publicerade filerna används. En fil som inte
+    # var publicerad förut (till exempel en ny kontinuerlig fil) behöver däremot sitt original.
+    saknas <- !is.na(c(rad$fil_klassad, rad$fil_kontinuerlig)) & !finns
+    if (any(saknas & is.na(akt_sha))) kraver_original("en ny version")
+    sha[saknas] <- akt_sha[saknas]
     # Ett äldre filformat ger en ny version även om källan är oförändrad (publicerade filer skrivs aldrig om).
     if (identical(unname(sha), akt_sha) && .version_format(akt) >= .cog_format()) {
       ny_version <- FALSE
@@ -180,6 +195,7 @@ mal_lokal <- function(mapp) list(typ = "lokal", mapp = mapp)
         identical(vapply(fore, function(k) as.integer(k$varde), 1L), klasser$varde) &&
         identical(vapply(fore, function(k) isTRUE(k$farg), TRUE), klasser$farg)
       if (!samma_varden) {
+        if (!finns[["klassad"]]) kraver_original("nya klassvärden eller färgval")
         fel <- validera_raster(kallor[["klassad"]], "klassad", klasser)
         if (length(fel)) {
           stop(paste(c(sprintf("Kan inte publicera %s med de nya klasserna:", id), fel), collapse = "\n"),
@@ -192,6 +208,7 @@ mal_lokal <- function(mapp) list(typ = "lokal", mapp = mapp)
   }
 
   if (ny_version) {
+    kraver_original(if (is.null(gammal)) "en ny karta" else "en ny version")
     n <- if (length(nummer)) max(nummer) + 1L else 1L
     versioner <- c(versioner, list(.skriv_version(n, rad, kartmapp, kallor, klasser, mal, idag)))
     status <- "publicerad"

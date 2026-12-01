@@ -40,7 +40,7 @@
   import { Jobbkorning } from '../jobb.svelte';
   import { klasstext, mappAv, medVarden, skrivKlasser, tolkaKlasser, tomRad, uppraknat } from '../kartrad';
   import Bekrafta from '../komponenter/Bekrafta.svelte';
-  import Filbladdrare from '../komponenter/Filbladdrare.svelte';
+  import Filval from '../komponenter/Filval.svelte';
   import Formular from '../komponenter/Formular.svelte';
   import Jobbrad from '../komponenter/Jobbrad.svelte';
   import Omgangsfot from '../komponenter/Omgangsfot.svelte';
@@ -353,7 +353,10 @@
   });
 
   // ---- Stegen ----------------------------------------------------------------------------------------
-  let bladdrare = $state(false);
+  // Filvalet som är öppet: välja filerna (ersätter omgångens) eller lägga till filer. Datorns filfönster
+  // väljer bara filer i en mapp i taget, så filer i andra mappar läggs till efteråt.
+  let bladdrare = $state<'valj' | 'laggTill' | null>(null);
+  const filfonster = $derived(!!lagestate.lage?.mappdialog);
   let valdes = false;
   // Filerna som valdes i bläddraren, när några rader med egna uppgifter skulle försvinna: verktyget frågar först.
   let fragaBort = $state<{ filer: string[]; bort: Omgangsrad[] } | null>(null);
@@ -370,11 +373,12 @@
     document.getElementById(taBort ? 'h-steg2' : 'omgang-andra-filer')?.focus();
   }
   async function stangBladdrare() {
-    bladdrare = false;
+    const vilken = bladdrare;
+    bladdrare = null;
     await tick();
     if (fragaBort) return;
     if (valdes) document.getElementById('h-steg2')?.focus();
-    else document.getElementById(omgang.steg === 1 ? 'omgang-valj' : 'omgang-andra-filer')?.focus();
+    else document.getElementById(omgang.steg === 1 ? 'omgang-valj' : vilken === 'laggTill' ? 'omgang-lagg-till' : 'omgang-andra-filer')?.focus();
     valdes = false;
   }
   async function gaTill(steg: 2 | 3, fokus: string) {
@@ -601,8 +605,15 @@
 {#if omgang.steg === 1}
   <section class="ruta borja" aria-labelledby="h-steg1">
     <h2 id="h-steg1">Välj filer</h2>
-    <p>Välj de klassade filerna för omgången på den gemensamma disken. Du kan välja flera filer, också i olika mappar, eller alla filer i en mapp.</p>
-    <div><button type="button" class="knapp primar" id="omgang-valj" onclick={() => (bladdrare = true)}>Välj filer</button></div>
+    {#if filfonster}
+      <p>
+        Välj de klassade filerna för omgången, på din dator eller på servern. Du kan välja flera filer i samma mapp. Filer i andra mappar lägger du till i nästa
+        steg.
+      </p>
+    {:else}
+      <p>Välj de klassade filerna för omgången på den gemensamma disken. Du kan välja flera filer, också i olika mappar, eller alla filer i en mapp.</p>
+    {/if}
+    <div><button type="button" class="knapp primar" id="omgang-valj" onclick={() => (bladdrare = 'valj')}>Välj filer</button></div>
   </section>
 {:else if omgang.steg === 2}
   <section class="ruta gemform" aria-labelledby="h-steg2">
@@ -627,7 +638,10 @@
       onklasser={andraGemKlasser}
     />
     <div class="knappar">
-      <button type="button" class="knapp" id="omgang-andra-filer" onclick={() => (bladdrare = true)}>Välj andra filer</button>
+      {#if filfonster}
+        <button type="button" class="knapp" id="omgang-lagg-till" onclick={() => (bladdrare = 'laggTill')}>Lägg till filer</button>
+      {/if}
+      <button type="button" class="knapp" id="omgang-andra-filer" onclick={() => (bladdrare = 'valj')}>Välj andra filer</button>
       <button type="button" class="knapp primar" onclick={() => gaTill(3, 'h-per')}>Fortsätt</button>
     </div>
   </section>
@@ -734,9 +748,10 @@
 {/if}
 
 {#if bladdrare}
-  <Filbladdrare
-    rubrik="Välj de klassade filerna"
+  <Filval
+    rubrik={bladdrare === 'laggTill' ? 'Lägg till klassade filer' : 'Välj de klassade filerna'}
     flera
+    laggTill={bladdrare === 'laggTill'}
     forval={omgang.rader.map((r) => r.fil)}
     start={omgang.rader.length ? mappAv(omgang.rader[0].fil) : ''}
     onvalj={(f) => {

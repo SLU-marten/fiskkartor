@@ -31,6 +31,8 @@ export type Lage = {
 };
 // POST /api/valj-mapp: sokvag är null när man avbröt dialogen.
 export type ValjMappSvar = { sokvag: string | null };
+/** POST /api/valj-filer: de valda .tif-filernas sökvägar (tom när man avbröt) och namnen på andra filer som hoppades över. */
+export type ValjFilerSvar = { filer: string[]; ovriga: string[] };
 export type Kontroll = { typ: 'ok' | 'varning' | 'fel'; text: string };
 // upplosning, bredd, hojd, min och max är null när filen inte gick att läsa eller saknar värden (varden är då []).
 export type Filfakta = {
@@ -45,6 +47,8 @@ export type Filfakta = {
   nodata: number | null;
   bytes: number;
   webbBytes: number;
+  /** Falskt när filen inte hittas (till exempel originalet till en publicerad karta på en annan dator). */
+  finns?: boolean;
   kontroll: Kontroll[];
 };
 export type Forslag = {

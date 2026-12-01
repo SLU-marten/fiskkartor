@@ -155,7 +155,7 @@
   inst <- las_installningar(lage$installningsfil)
   medd <- lage$startmeddelanden
   if (!is.null(inst)) medd <- c(medd, .repo_fel(inst))
-  if (!is.null(inst) && !.filrot_nas(inst)) {
+  if (!is.null(inst) && nzchar(inst$filrot) && !.filrot_nas(inst)) {
     medd <- c(medd, sprintf("Den gemensamma disken (%s) går inte att nå.", inst$filrot))
   }
   list(installningar = inst, meddelanden = I(as.character(medd)),
@@ -248,18 +248,32 @@
   df
 }
 
-# Källfilernas sökvägar i en rad från gränssnittet: 400 för en absolut sökväg, en enhetsbokstav, en
-# UNC-sökväg eller "..". Nås filrot prövas också var sökvägen hamnar (symlänkar); nås den inte går
-# ett utkast ändå att spara.
+# Källfilernas sökvägar i en rad från gränssnittet: 400 för en sökväg med ".." och för en fil som inte är
+# .tif eller .tiff. Hela sökvägar (valda i filfönstret, var som helst) och sökvägar relativa till filrot
+# godtas; att filen finns kontrollerar validera_rad().
 .kontrollera_kallfiler <- function(inst, rad) {
   for (k in c("fil_klassad", "fil_kontinuerlig")) {
     f <- rad[[k]][[1]]
     if (is.na(f)) next
-    utanfor <- !.sakert_relativ(f) ||
-      (.filrot_nas(inst) && inherits(tryCatch(.rotad_fil(inst$filrot, f), fiskkartor_http = function(e) e), "error"))
-    if (utanfor) .http_fel(400, .utanfor_filrot_text(k, f))
+    if (!.sakert_relativ(f)) .http_fel(400, .utanfor_filrot_text(k, f))
+    if (!.ar_tif(f)) .http_fel(400, .inte_tif_text(k, f))
   }
   invisible(rad)
+}
+
+# En källfil som gränssnittet vill läsa (fakta, förhandsvisning, miniatyr): en absolut sökväg till en
+# .tif/.tiff (vald i filfönstret), eller en sökväg relativ till filrot. Ger sökvägen när filen finns,
+# annars NA; 400 för "..", för en annan filtyp eller (relativt) för en sökväg som pekar ut ur filrot.
+.las_kallfil <- function(inst, f) {
+  f <- gsub("\\\\", "/", enc2utf8(f))
+  if (!.sakert_relativ(f)) .http_fel(400, "Sökvägen får inte innehålla '..'.")
+  if (.ar_absolut(f)) {
+    if (!.ar_tif(f)) .http_fel(400, "Bara .tif- och .tiff-filer kan läsas.")
+    s <- .kallsokvag(NA_character_, f)
+    return(if (.kalla_finns(s)) normalizePath(s, winslash = "/") else NA_character_)
+  }
+  if (!nzchar(inst$filrot)) return(NA_character_)
+  .rotad_fil(inst$filrot, f)
 }
 
 # `version`: kartans aktuella version i dataträdets katalog.json (aktuellVersion), null när kartan inte
@@ -297,25 +311,19 @@
   lage$hashjobb
 }
 
-# Status för raderna i df: hashar bara ur cachen, och jobbet hasha för det som saknas. När filrot
-# inte nås blir kartor med filer "kontrolleras". Ger list(status, lokalt, jobb).
+# Status för raderna i df: hashar bara ur cachen, och jobbet hasha för det som saknas. Källfiler som inte
+# hittas hashas inte (en publicerad karta räknas då som oförändrad). Ger list(status, lokalt, jobb).
 .kartstatus <- function(lage, inst, df) {
-  nas <- .filrot_nas(inst)
   lokalt <- if (nzchar(inst$data)) .las_kartor(mal_lokal(inst$data)) else list()
-  hashar <- character(0)
-  jobb <- NULL
-  if (nas) {
-    # Sökvägar utanför filrot (validera_rad() ger dem fel) letas aldrig upp och hashas aldrig.
-    rel <- c(df$fil_klassad, df$fil_kontinuerlig)
-    rel <- unique(rel[!is.na(rel)])
-    rel <- rel[vapply(rel, .sakert_relativ, TRUE)]
-    filer <- vapply(rel, function(r) .hitta_fil(inst$filrot, r), "", USE.NAMES = FALSE)
-    rot <- normalizePath(inst$filrot, winslash = "/")
-    filer <- filer[vapply(filer, function(f) !file.exists(f) || .ar_inom(rot, normalizePath(f, winslash = "/")), TRUE)]
-    hashar <- kallhash(filer, cache = .cachefil(lage$cachemapp), bara_cache = TRUE)
-    jobb <- .starta_hasha(lage, filer[is.na(hashar) & file.exists(filer)])
-  }
-  status <- karta_status(df, lokalt, .grundposter(inst), hashar, if (nas) inst$filrot else NA_character_)
+  filrot <- if (nzchar(inst$filrot)) inst$filrot else NA_character_
+  rel <- c(df$fil_klassad, df$fil_kontinuerlig)
+  rel <- unique(rel[!is.na(rel)])
+  rel <- rel[vapply(rel, .sakert_relativ, TRUE) & .ar_tif(rel)]
+  filer <- unique(vapply(rel, function(r) .kallsokvag(filrot, r), "", USE.NAMES = FALSE))
+  filer <- filer[vapply(filer, .kalla_finns, TRUE)]
+  hashar <- kallhash(filer, cache = .cachefil(lage$cachemapp), bara_cache = TRUE)
+  jobb <- .starta_hasha(lage, filer[is.na(hashar)])
+  status <- karta_status(df, lokalt, .grundposter(inst), hashar[!is.na(hashar)], filrot)
   list(status = status, lokalt = lokalt, jobb = jobb)
 }
 
@@ -344,7 +352,8 @@
   k <- .las_json(req)
   repo <- .text_ur(k$repo)
   filrot <- .text_ur(k$filrot)
-  if (is.na(repo) || is.na(filrot)) .http_fel(400, "Ange repomappen och filmappen.")
+  if (is.na(repo)) .http_fel(400, "Ange repomappen.")
+  if (is.na(filrot)) filrot <- ""
   data <- .text_ur(k$data)
   if (is.na(data)) .http_fel(400, "Ange en mapp för dataträdet.")
   tryCatch(spara_installningar(repo, filrot, data, fil = lage$installningsfil),
@@ -385,6 +394,34 @@
   if (is.null(kan)) kan <- tryCatch(git_lage(inst$repo)$kan_pusha, error = function(e) NA)
   .kontrollera_github(lage, inst, kan)
   .lage_json(lage)
+}
+
+# Öppnar datorns filfönster för rasterfiler (.tif/.tiff), med en eller flera filer. `start` är en vald fil
+# eller mapp att börja i. Svarar med de valda .tif-filernas sökvägar (tom lista om man avbröt) och i
+# `ovriga` namnen på andra filer som valdes (de hoppas över).
+.api_valj_filer <- function(req, lage, delar) {
+  inst <- .inst(lage)
+  if (!isTRUE(.mappdialog_finns())) .http_fel(400, "Filfönstret finns bara på Windows och macOS.")
+  k <- .las_json(req)
+  flera <- isTRUE(as.logical(unlist(k$flera)))
+  start <- .text_ur(k$start)
+  if (!is.na(start)) {
+    start <- gsub("\\\\", "/", start)
+    if (!.ar_absolut(start) && nzchar(inst$filrot)) start <- file.path(inst$filrot, start)
+    if (!dir.exists(start)) start <- dirname(start)
+  }
+  if (is.na(start) || !dir.exists(start)) {
+    start <- c(lage$filmapp, if (nzchar(inst$filrot)) inst$filrot)
+    start <- c(start[dir.exists(start)], NA_character_)[[1]]
+  }
+  rubrik <- .text_ur(k$rubrik)
+  if (is.na(rubrik)) rubrik <- if (flera) "Välj rasterfilerna" else "Välj rasterfilen"
+  filer <- tryCatch(valj_filer(start, rubrik, flera),
+                    error = function(e) .http_fel(500, paste("Filfönstret gick inte att öppna:", conditionMessage(e))))
+  filer <- stringi::stri_trans_nfc(enc2utf8(as.character(filer)))
+  tif <- .ar_tif(filer)
+  if (length(filer)) lage$filmapp <- dirname(filer[[1]])
+  list(filer = I(filer[tif]), ovriga = I(basename(filer[!tif])))
 }
 
 # Öppnar datorns mappdialog för ett av fälten i Inställningar. `start` är det som står i rutan; är den
@@ -449,11 +486,25 @@
 
 .api_kontrollera <- function(req, lage, delar) {
   inst <- .inst(lage)
-  list(fel = I(validera_rad(.kontrollera_kallfiler(inst, .rad_in(.las_json(req)$rad)), inst$filrot)))
+  rad <- .kontrollera_kallfiler(inst, .rad_in(.las_json(req)$rad))
+  list(fel = I(validera_rad(rad, inst$filrot, saknas_ok = .samma_publicerade_filer(inst, rad))))
+}
+
+# Sant när raden är en publicerad karta och har samma källfiler som i katalogen: då behövs inte
+# originalen (webbplatsen använder de publicerade filerna). En nyvald fil måste däremot finnas.
+.samma_publicerade_filer <- function(inst, rad) {
+  id <- rad$id[[1]]
+  if (!nzchar(inst$data) || is.na(id) || !id %in% names(.las_kartor(mal_lokal(inst$data)))) return(FALSE)
+  df <- las_katalog(.katalogfil(inst))
+  i <- match(id, df$id)
+  if (is.na(i)) return(FALSE)
+  nfc <- function(x) if (is.na(x)) NA_character_ else stringi::stri_trans_nfc(gsub("\\\\", "/", x))
+  all(vapply(c("fil_klassad", "fil_kontinuerlig"), function(k) identical(nfc(df[[k]][[i]]), nfc(rad[[k]][[1]])), TRUE))
 }
 
 .api_filer <- function(req, lage, delar) {
   inst <- .inst(lage)
+  if (!nzchar(inst$filrot)) .http_fel(400, "Ingen mapp för källfiler är vald. Välj den under Inställningar.")
   if (!.filrot_nas(inst)) .http_fel(400, sprintf("Den gemensamma disken (%s) går inte att nå.", inst$filrot))
   rot <- normalizePath(inst$filrot, winslash = "/")
   rel <- .fraga(req, "mapp")
@@ -480,8 +531,8 @@
   fil <- .text_ur(.las_json(req)$fil)
   if (is.na(fil)) .http_fel(400, "Ange en fil.")
   # En fil som saknas ger en fel-rad i faktarutan, inte ett fel i anropet.
-  abs <- .rotad_fil(inst$filrot, fil)
-  if (is.na(abs)) abs <- .inom_filrot(inst$filrot, fil)
+  abs <- .las_kallfil(inst, fil)
+  if (is.na(abs)) abs <- if (.ar_absolut(fil) || !nzchar(inst$filrot)) gsub("\\\\", "/", fil) else .inom_filrot(inst$filrot, fil)
   list(jobb = starta_jobb("filfakta", list(fil = abs, cachemapp = lage$cachemapp), mapp = .jobbmapp_i(lage)))
 }
 
@@ -499,7 +550,7 @@
   skala <- .text_ur(k$skalaKalla)
   if (!is.na(skala) && !skala %in% c("1", "1000")) .http_fel(400, "skalaKalla måste vara 1 eller 1000.")
   if (is.na(fil)) .http_fel(400, "Ange en fil.")
-  abs <- .rotad_fil(inst$filrot, fil)
+  abs <- .las_kallfil(inst, fil)
   if (is.na(abs)) .http_fel(404, sprintf("Hittar inte filen %s.", fil))
   arg <- list(fil = abs, roll = roll, klasser = klasser, ofargadeKlasser = ofargade, skalaKalla = skala,
               cachemapp = lage$cachemapp)
@@ -510,7 +561,7 @@
   inst <- .inst(lage)
   filer <- .textlista(.las_json(req)$filer)
   abs <- vapply(filer, function(f) {
-    a <- .rotad_fil(inst$filrot, f)
+    a <- tryCatch(.las_kallfil(inst, f), fiskkartor_http = function(e) NA_character_)
     if (is.na(a)) "" else a
   }, "", USE.NAMES = FALSE)
   arg <- list(rel = I(filer), abs = I(abs), cachemapp = lage$cachemapp)
@@ -529,6 +580,8 @@
   df <- las_katalog(.katalogfil(inst))
   arter <- unique(c(df$art[!is.na(df$art)], .silhuettnamn(inst)))
   alla <- if (.filrot_nas(inst)) stringi::stri_trans_nfc(enc2utf8(lista_tif(inst$filrot))) else character(0)
+  absoluta <- filer[vapply(filer, .ar_absolut, TRUE)]
+  if (length(absoluta)) alla <- unique(c(alla, stringi::stri_trans_nfc(enc2utf8(.tif_nara(absoluta)))))
   upptagna <- c(df$fil_klassad, df$fil_kontinuerlig, filer)
   upptagna <- upptagna[!is.na(upptagna)]
   list(forslag = lapply(filer, function(f) {
@@ -537,6 +590,19 @@
          livsstadium = s$livsstadium, omrade = s$omrade, ar = s$ar,
          kontinuerlig = I(para_kontinuerlig(f, alla, upptagna)))
   }))
+}
+
+# .tif-filer nära filer valda i filfönstret: i samma mapp och i föräldramappens undermappar (en nivå), så
+# att en kontinuerlig fil med samma namn i en grannmapp hittas utan att hela servern genomsöks.
+.tif_nara <- function(filer) {
+  mappar <- unique(dirname(gsub("\\\\", "/", filer)))
+  mappar <- unique(c(mappar, unlist(lapply(unique(dirname(mappar)), function(m) {
+    if (dir.exists(m)) list.dirs(m, full.names = TRUE, recursive = FALSE) else character(0)
+  }))))
+  ut <- unlist(lapply(mappar, function(m) {
+    if (dir.exists(m)) list.files(m, pattern = "\\.tiff?$", full.names = TRUE, ignore.case = TRUE) else character(0)
+  }))
+  gsub("\\\\", "/", ut)
 }
 
 .api_excel <- function(req, lage, delar) {
@@ -710,6 +776,7 @@
     .rutt("GET", "^/api/lage$", function(req, lage, delar) .lage_json(lage)),
     .rutt("PUT", "^/api/installningar$", .api_installningar),
     .rutt("POST", "^/api/valj-mapp$", .api_valj_mapp),
+    .rutt("POST", "^/api/valj-filer$", .api_valj_filer),
     .rutt("POST", "^/api/logga-in$", .api_logga_in),
     .rutt("POST", "^/api/kontrollera-github$", .api_kontrollera_github),
     .rutt("GET", "^/api/kartor$", .api_kartor),
