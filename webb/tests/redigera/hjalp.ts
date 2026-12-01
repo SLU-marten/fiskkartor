@@ -19,17 +19,24 @@
 // 'GET /api/filer?mapp=NMK Trål' matchar både kodade och NFD-skrivna anrop.
 //
 // Nycklarna är "METOD /sökväg". ":namn" i sökvägen matchar ett led, och en nyckel med ?fråga matchar
-// bara den frågan. Exakta nycklar går före mönster. GET /api/lage, GET /api/kartor (tom lista), GET /api/silhuetter och GET /api/kallfiler
-// (inga äldre källfiler) får ett standardsvar (lage()) om testet inte anger något. Ett anrop utan svar ger 404, precis som servern, och syns i r.omatchade.
+// bara den frågan. Exakta nycklar går före mönster. GET /api/lage (lage()), GET /api/kartor (tom lista), GET /api/silhuetter (repots
+// silhuetter) och GET /api/kallfiler (inga äldre källfiler) får ett standardsvar om testet inte anger något. Ett anrop utan svar ger 404, precis som servern, och syns i r.omatchade.
 // Som servern svarar låtsas-API:et 403 på ändrande anrop utan X-Fiskkartor (r.utanHuvud).
 import type { Page, Route } from '@playwright/test';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deflateSync } from 'node:zlib';
+import { readFileSync } from 'node:fs';
 import { startaRangeServer } from '../range-server';
 import type { Jobb, Lage } from '../../src/redigera/api';
 
 export { granska } from '../hjalp';
+
+// Repots silhuetter, som servern ger med GET /api/silhuetter. Bygget av verktyget har inga inbyggda.
+const SILHUETTER = JSON.parse(readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../../src/assets/arter/silhuetter.json'), 'utf8')) as Record<
+  string,
+  unknown
+>;
 
 // En grå PNG (w × h) med en mörk ellips på vit bakgrund, som en bild från Artfakta. Ingen riktig bild
 // ligger i repot.
@@ -180,7 +187,7 @@ export async function startaRedigering(page: Page, svaren: Svar = {}, alternativ
     Object.entries({
       'GET /api/lage': lage(),
       'GET /api/kartor': { kartor: [], jobb: null },
-      'GET /api/silhuetter': {},
+      'GET /api/silhuetter': SILHUETTER,
       'GET /api/kallfiler': { antal: 0, hittas: 0, mapp: '' },
       ...svaren,
     }),

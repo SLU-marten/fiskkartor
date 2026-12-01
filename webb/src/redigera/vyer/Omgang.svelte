@@ -349,11 +349,8 @@
     void silhuetter;
     const n = andraRader.filter((r) => r.art?.trim().toLocaleLowerCase('sv') === art).length;
     const liknande = liknandeArt(art);
-    const bild = silhuettFor(art)
-      ? 'Silhuett finns.'
-      : liknande
-        ? `Silhuett saknas. Menar du ${liknande}? Den har en silhuett.`
-        : 'Silhuett saknas: lägg till den under Arter.';
+    const tips = liknande ? ` Menar du ${liknande}? Den har en silhuett.` : '';
+    const bild = silhuettFor(art) ? `Silhuett finns.${tips}` : liknande ? `Silhuett saknas.${tips}` : 'Silhuett saknas: lägg till den under Arter.';
     return n ? `Finns i ${n} ${n === 1 ? 'karta' : 'kartor'}. ${bild}` : `Ny art. ${bild}`;
   });
   const artforslag = $derived.by(() => {

@@ -152,10 +152,10 @@
 
   const grupp = $derived<ArtGrupp | null>(art ? { nyckel: art.namn, namn: art.namn, latin: art.latin, art: art.namn, kartor: [] } : null);
   const visaIkoner = $derived(!!art && (art.silhuett || !!ny));
-  // Ett namn utan silhuett som bara skiljer sig med å, ä, ö från en art som har en ("Sikloja").
+  // Ett namn utan å, ä, ö som bara skiljer sig där från en art med silhuett ("Sikloja" och "Siklöja").
   const liknande = $derived.by(() => {
     void ver;
-    return art && !art.silhuett ? liknandeArt(art.namn) : null;
+    return art ? liknandeArt(art.namn) : null;
   });
   const KONTROLLPREFIX = { ok: 'Ok', varning: 'Varning', fel: 'Fel' } as const;
 </script>
@@ -227,10 +227,10 @@
           <div><dt>Vetenskapligt namn</dt><dd>{art.latin ?? '–'}</dd></div>
         </dl>
 
-        {#if !art.silhuett && liknande}
+        {#if liknande}
           <p class="notis" id="art-liknande">
-            {liknande} har redan en silhuett. Är det samma art är namnet stavat utan å, ä eller ö: ändra Art till {liknande} på kartans sida, så används
-            silhuetten och arten blir inte två arter på webbplatsen.
+            {liknande} finns också, med silhuett. Är det samma art är namnet stavat utan å, ä eller ö: ändra Art till {liknande} på kartans sida, så blir
+            det inte två arter på webbplatsen.
           </p>
         {/if}
         {#if !art.silhuett}

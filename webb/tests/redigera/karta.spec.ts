@@ -441,7 +441,8 @@ const FAKTA_2021 = {
 };
 
 test('en art som är skriven utan å, ä, ö får ett förslag på arten med silhuett', async ({ page }) => {
-  await oppna(page);
+  const s = { w: 100, h: 40, d: 'M0 0 L100 10 L90 40 L0 30Z' };
+  await oppna(page, '#/ny', { 'GET /api/silhuetter': { Siklöja: s, Torsk: s } });
   const art = page.getByLabel('Art', { exact: true });
   await art.fill('Sikloja');
   await expect(art).toHaveAccessibleDescription(/Silhuett saknas\. Menar du Siklöja\? Den har en silhuett\./);
