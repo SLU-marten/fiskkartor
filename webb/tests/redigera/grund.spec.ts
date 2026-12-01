@@ -1,7 +1,7 @@
 // Gränssnittets grund: inställningar, sidhuvudet, Skicka-dialogen och API-anropen.
 import { expect, test } from '@playwright/test';
 import { KATALOG_KOLUMNER, type KartRad, type Rad, type Status } from '../../src/redigera/api';
-import { foljd, granska, jobb, jobbForlopp, lage, startaRedigering, svar, type Redigering } from './hjalp';
+import { foljd, granska, jobb, jobbForlopp, lage, startaRedigering, svar, type Fraga, type Redigering } from './hjalp';
 
 let r: Redigering | undefined;
 test.afterEach(async () => {
@@ -499,7 +499,7 @@ test('Bläddra öppnar datorns mappdialog och fyller i den valda mappen', async 
 test('med datorns filfönster behövs ingen mapp för källfiler', async ({ page }) => {
   r = await startaRedigering(page, {
     'GET /api/lage': lage({ installningar: null, mappdialog: true, startrepo: 'C:/fiskkartor' }),
-    'PUT /api/installningar': (f) => lage({ mappdialog: true, installningar: { repo: f.json.repo, filrot: f.json.filrot, data: f.json.data } }),
+    'PUT /api/installningar': (f: Fraga) => lage({ mappdialog: true, installningar: { repo: f.json.repo, filrot: f.json.filrot, data: f.json.data } }),
   });
   await page.goto(r.adress);
   await expect(page.getByLabel(/^Källfiler/)).toHaveCount(0);
