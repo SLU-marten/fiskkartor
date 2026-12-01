@@ -692,6 +692,74 @@ test_that("jobb-id kontrolleras före filsystemet, och avbryt", {
   expect_equal(s$json$id, id)
 })
 
+test_that("de publicerade kartfilerna serveras från dataträdet under /data/, med Range och bara de filerna", {
+  m <- api_miljo()
+  post <- Filter(function(k) identical(k$id, TORSK), jsonlite::read_json(file.path(m$data, "katalog", "katalog.json"))$kartor)[[1]]
+  fil <- post$versioner[[1]]$klassad$fil
+  expect_match(fil, "^kartor/.+/v1/visning\\.tif$")
+  s <- anropa(m, "GET", paste0("/data/", fil))
+  expect_equal(s$status, 200L)
+  expect_identical(s$body, readBin(file.path(m$data, fil), "raw", file.size(file.path(m$data, fil))))
+  svar <- local({
+    req <- new.env()
+    req$REQUEST_METHOD <- "GET"
+    req$PATH_INFO <- paste0("/data/", fil)
+    req$HTTP_HOST <- "127.0.0.1:5555"
+    req$HTTP_COOKIE <- "fiskkartor=hemlig"
+    req$HTTP_RANGE <- "bytes=0-15"
+    skapa_app(m$lage)$call(req)
+  })
+  expect_equal(svar$status, 206L)
+  expect_identical(svar$body, readBin(file.path(m$data, fil), "raw", 16))
+  # Bara kartornas COG:ar, inom dataträdet, och bara med kakan.
+  expect_equal(anropa(m, "GET", "/data/katalog/katalog.json")$status, 404L)
+  expect_equal(anropa(m, "GET", paste0("/data/", dirname(fil), "/metadata.json"))$status, 404L)
+  expect_equal(anropa(m, "GET", paste0("/data/", sub("v1/", "v1/../v1/", fil)))$status, 404L)
+  expect_equal(anropa(m, "GET", paste0("/data/", sub("v1", "v9", fil)))$status, 404L)
+  utan <- local({
+    req <- new.env()
+    req$REQUEST_METHOD <- "GET"
+    req$PATH_INFO <- paste0("/data/", fil)
+    req$HTTP_HOST <- "127.0.0.1:5555"
+    skapa_app(m$lage)$call(req)
+  })
+  expect_equal(utan$status, 403L)
+  expect_match(utan$headers[["Content-Type"]], "json")
+})
+
+test_that("GET /api/kallfiler räknar de äldre kartornas källfiler under filrot", {
+  m <- api_miljo()
+  s <- anropa(m, "GET", "/api/kallfiler")
+  expect_equal(s$status, 200L)
+  expect_equal(s$json, list(antal = 2L, hittas = 2L, mapp = ""))
+  jsonlite::write_json(list(repo = m$repo, filrot = "", data = m$data), m$installningsfil, auto_unbox = TRUE)
+  expect_equal(anropa(m, "GET", "/api/kallfiler")$json, list(antal = 2L, hittas = 0L, mapp = ""))
+})
+
+test_that("källfilernas gemensamma mapp, och en vald mapp inuti den blir mappen ovanför", {
+  rel <- c("Data not in app/data/data/rst/PBS/Abborre.tif", "Data not in app/data/rst/NMK Trål/r/Gädda.tif",
+           "Data not in app/data/data/rst/NMK Trål/Torsk.tif")
+  expect_equal(.gemensamma_mappar(rel), c("Data not in app", "data"))
+  expect_equal(.gemensamma_mappar(c(rel, "annan/x.tif")), character(0))
+  expect_equal(.gemensamma_mappar("x.tif"), character(0))
+  expect_equal(.gemensamma_mappar(character(0)), character(0))
+  df <- data.frame(fil_klassad = c(rel[1], "C:\\Kartor\\a.tif", NA, "../ut.tif"),
+                   fil_kontinuerlig = c(rel[2], NA, NA, NA), stringsAsFactors = FALSE)
+  expect_equal(.relativa_kallfiler(df), rel[1:2])
+
+  rot <- withr::local_tempdir()
+  vk <- file.path(normalizePath(rot, winslash = "/"), "Vindkraft lst")
+  dir.create(file.path(vk, "Data not in app", "data", "rst"), recursive = TRUE)
+  gem <- c("Data not in app", "data")
+  expect_equal(.filrot_for_kallfiler(vk, gem), vk)
+  expect_equal(.filrot_for_kallfiler(file.path(vk, "Data not in app"), gem), vk)
+  expect_equal(.filrot_for_kallfiler(paste0(file.path(vk, "Data not in app", "data"), "/"), gem), vk)
+  expect_equal(.filrot_for_kallfiler(file.path(vk, "Data not in app", "data", "rst"), gem),
+               file.path(vk, "Data not in app", "data", "rst"))
+  expect_equal(.filrot_for_kallfiler(file.path(vk, "Data not in app"), character(0)), file.path(vk, "Data not in app"))
+  expect_equal(.filrot_for_kallfiler("", gem), "")
+})
+
 test_that("GET /api/lage när filrot saknas", {
   m <- api_miljo()
   borta <- file.path(m$rot, "disken-saknas")

@@ -93,6 +93,9 @@ export type JobbSvar = { jobb: string };
 export type BorjaOmResultat = { fil: string | null; mapp: string | null; kopior: string[] };
 export type FilerSvar = { mappar: string[]; filer: { namn: string; bytes: number }[] };
 export type ForhandsvisningResultat = { url: string; fil: string; epsg: number; hash: string };
+// GET /api/kallfiler: källfiler som katalogen anger relativt till mappen för källfiler (äldre kartor), hur
+// många av dem som hittas där och den första mappen de ligger i (till exempel "Data not in app"), eller "".
+export type KallfilerSvar = { antal: number; hittas: number; mapp: string };
 export type MiniatyrResultat = Record<string, string | null>;
 export type PubliceraResultat = { id: string; status: string; meddelande: string }[];
 export type ArtSvar = { arter: { namn: string; latin: string; antal: number; silhuett: boolean }[] };

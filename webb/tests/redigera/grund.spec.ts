@@ -518,6 +518,50 @@ test('en sparad mapp för källfiler visas, behövs oftast inte och går att tö
   await expect(filrot).toHaveAccessibleDescription(/Nya rasterfiler väljer du var som helst/);
 });
 
+test('äldre kartors källfiler: rutan visas och säger vilken mapp som ska väljas', async ({ page }) => {
+  const inst = { repo: 'C:/fiskkartor', filrot: '', data: 'C:/fiskkartor-data' };
+  r = await startaRedigering(page, {
+    'GET /api/lage': lage({ mappdialog: true, installningar: inst }),
+    'GET /api/kallfiler': { antal: 142, hittas: 0, mapp: 'Data not in app' },
+    'POST /api/valj-mapp': { sokvag: 'D:/Vindkraft lst' },
+    'PUT /api/installningar': (f: Fraga) => lage({ mappdialog: true, installningar: { repo: f.json.repo, filrot: f.json.filrot, data: f.json.data } }),
+  });
+  await page.goto(r.adress + '#/installningar');
+  const filrot = page.getByLabel('Källfiler för äldre kartor');
+  await expect(filrot).toHaveValue('');
+  await expect(filrot).toHaveAccessibleDescription(
+    /142 originalfiler till äldre kartor ligger i en mapp som heter Data not in app\. Välj mappen som innehåller Data not in app, så kan verktyget visa originalen\. Utan den visas de publicerade kartorna/,
+  );
+  await expect(page.locator('#inst-filrot-hittas')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Bläddra efter mappen med källfiler' }).click();
+  await expect(filrot).toHaveValue('D:/Vindkraft lst');
+  await page.getByRole('button', { name: 'Spara inställningarna' }).click();
+  await expect.poll(() => r!.fragor('PUT', '/api/installningar').length).toBe(1);
+  expect(r.fragor('PUT', '/api/installningar')[0].json).toEqual({ ...inst, filrot: 'D:/Vindkraft lst' });
+  expect(r.omatchade).toEqual([]);
+});
+
+test('äldre kartors källfiler: hur många som hittas i den sparade mappen', async ({ page }) => {
+  r = await startaRedigering(page, {
+    'GET /api/lage': lage({ mappdialog: true }),
+    'GET /api/kallfiler': { antal: 142, hittas: 0, mapp: 'Data not in app' },
+  });
+  await page.goto(r.adress + '#/installningar');
+  const filrot = page.getByLabel('Källfiler för äldre kartor');
+  await expect(filrot).toHaveValue('N:/kartor');
+  await expect(page.locator('#inst-filrot-hittas')).toHaveText('Ingen av de 142 originalfilerna hittas i mappen. Välj mappen som innehåller Data not in app.');
+  await expect(filrot).toHaveAccessibleDescription(/Ingen av de 142 originalfilerna hittas i mappen/);
+});
+
+test('äldre kartors källfiler: alla hittas i den sparade mappen', async ({ page }) => {
+  r = await startaRedigering(page, {
+    'GET /api/lage': lage({ mappdialog: true }),
+    'GET /api/kallfiler': { antal: 142, hittas: 142, mapp: 'Data not in app' },
+  });
+  await page.goto(r.adress + '#/installningar');
+  await expect(page.locator('#inst-filrot-hittas')).toHaveText('Alla 142 originalfiler hittas i mappen.');
+});
+
 test('Logga in med ett annat konto öppnar GitHubs inloggning och läser läget efteråt', async ({ page }) => {
   const nekad = 'Git är inloggat på GitHub som redisland11, som inte får skicka till fiskkartor.';
   r = await startaRedigering(page, {

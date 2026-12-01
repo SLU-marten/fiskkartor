@@ -43,7 +43,9 @@ Red-AndraFlera och Red-NyArt).
     till skiftläge på Windows;
   - `/forhandsvisning/<hash>/<fil>` godtar bara `<hash>` som 16 hexadecimala tecken och `<fil>` som
     `visning.tif`, `visning_3006.tif`, `radata.tif` eller `radata_3006.tif`; `/miniatyr/<hash>.png`
-    bara 16 hexadecimala tecken. Samma 16 tecken används som mappnamn på disk.
+    bara 16 hexadecimala tecken. Samma 16 tecken används som mappnamn på disk;
+  - `/data/<rel>` serverar bara publicerade kartfiler i dataträdet: `kartor/.../v<n>/` med filnamnen
+    `visning.tif`, `visning_3006.tif`, `radata.tif` eller `radata_3006.tif`, inom `data` (annars 404).
 - **Inställningar:** `tools::R_user_dir("fiskkartor", "config")/installningar.json` med `repo`,
   `filrot` och `data`. Cache i `tools::R_user_dir("fiskkartor", "cache")`.
 - **Utkast:** `visas` = `utkast` i `katalog.xlsx`.
@@ -69,7 +71,8 @@ tagen ur `Content-Type` eller ur filens första byte (PNG `89 50 4E 47` → `.pn
 |---|---|
 | `GET /api/lage` | `Lage` |
 | `GET /api/adress` | `{ adress: string }` (adressen med nyckeln, som knappen Öppna i en annan webbläsare kopierar) |
-| `PUT /api/installningar` `{repo, filrot, data}` | `Lage` |
+| `PUT /api/installningar` `{repo, filrot, data}` | `Lage` (valdes en mapp inuti källfilernas gemensamma mapp, till exempel `.../Vindkraft lst/Data not in app`, sparas mappen ovanför) |
+| `GET /api/kallfiler` | `{ antal, hittas, mapp }`: källfiler som katalogen anger relativt till `filrot` (äldre kartor), hur många som finns där och den första mappen de ligger i (`"Data not in app"`, eller `""`) |
 | `POST /api/valj-mapp` `{falt, start, repo}` | `{ sokvag: string \| null }` (öppnar datorns mappdialog; null om man avbryter; 400 där det inte finns någon) |
 | `POST /api/valj-filer` `{flera, start, rubrik}` | `{ filer: string[], ovriga: string[] }` (öppnar datorns filfönster för `.tif`/`.tiff`; hela sökvägar, nätverksenheter som `//server/resurs`; `ovriga` är namnen på andra filer som valdes; 400 där det inte finns något) |
 | `GET /api/kartor` | `{ kartor: KartRad[] }` |
@@ -80,6 +83,7 @@ tagen ur `Content-Type` eller ur filens första byte (PNG `89 50 4E 47` → `.pn
 | `POST /api/filfakta` `{ fil }` | `{ jobb }`; resultatet är `Filfakta` |
 | `POST /api/forhandsvisning` `{ fil, roll, klasser, ofargadeKlasser, skalaKalla }` | `{ jobb }`; resultatet är `{ url, fil, epsg, hash }`, där `url` slutar på `/` |
 | `GET /forhandsvisning/:nyckel/:fil` | filen, med Range-stöd |
+| `GET /data/kartor/.../v<n>/<fil>` | en publicerad kartfil ur dataträdet, med Range-stöd (förhandsvisningen när originalet saknas: `POST /api/forhandsvisning` ger 404 och kartan är publicerad med samma källfil) |
 | `POST /api/miniatyrer` `{ filer }` | `{ jobb }`; resultatet är `{ [fil]: url }`, PNG under `/miniatyr/` |
 | `POST /api/forslag` `{ filer }` | `{ forslag: Forslag[] }` |
 | `POST /api/excel` (kropp: .xlsx) | `{ rader: Rad[] }` |

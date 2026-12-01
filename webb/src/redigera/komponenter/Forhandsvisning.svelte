@@ -10,10 +10,12 @@
   // - Klassernas färger ritas i webbläsaren, så att kryssa i "Utan färg" syns direkt. En ny COG görs när
   //   filen, rollen, klassernas värden eller skalan ändras (efter en stund, så att inte varje ändring
   //   startar ett jobb). Gjorda förhandsvisningar sparas, så att växla mellan filerna går fort.
+  // - Finns källfilen inte på datorn (404) och kartan är publicerad med samma fil visas den publicerade
+  //   COG:en ur dataträdet (/data/) i stället, utan jobb.
   import { onDestroy, untrack } from 'svelte';
   import Karta from '../../komponenter/Karta.svelte';
   import Legend from '../../komponenter/Legend.svelte';
-  import type { Klass, Roll, Version } from '../../lib/katalog';
+  import type { KartFil, Klass, Roll, Version } from '../../lib/katalog';
   import { ApiFel, andra, type ForhandsvisningResultat, type JobbSvar } from '../api';
   import { Jobbkorning } from '../jobb.svelte';
   import Jobbrad from './Jobbrad.svelte';
@@ -32,15 +34,19 @@
     upplosning: number | null;
     /** Falskt medan något annat måste bli klart först (till exempel klasserna ur filens värden). */
     redo?: boolean;
+    /** Den publicerade filen för samma källfil, som visas när källfilen inte finns på datorn. */
+    publicerad?: { kf: KartFil; upplosning: number } | null;
   };
-  let { fil, roll, klasser, ofargadeKlasser, skalaKalla, klasstabell, enhet, upplosning, redo = true }: Props = $props();
+  let { fil, roll, klasser, ofargadeKlasser, skalaKalla, klasstabell, enhet, upplosning, redo = true, publicerad = null }: Props = $props();
 
   type Vy = { x: number; y: number; upp: number };
-  type Visning = { resultat: ForhandsvisningResultat; roll: Roll; kalla: string; start: Vy | undefined };
+  type Visning = { resultat: ForhandsvisningResultat; roll: Roll; kalla: string; start: Vy | undefined; upplosning?: number };
 
   const korning = new Jobbkorning();
   onDestroy(() => korning.avsluta());
   const gjorda = new Map<string, ForhandsvisningResultat>();
+  // Källfiler (roll|fil i NFC) som servern inte hittade: de frågas inte efter igen.
+  const saknas = new Set<string>();
   let visning = $state<Visning | null>(null);
   let fel = $state<string | null>(null);
   let omgang = 0;
@@ -53,11 +59,19 @@
   // Sökvägen i NFC, så att samma fil i NFD (vald i bläddraren) och NFC (sparad i katalogen) är samma.
   const nyckel = $derived(redo && fil ? JSON.stringify([fil.normalize('NFC'), roll, roll === 'klassad' ? varden : skalaKalla ?? '']) : '');
 
-  function visa(resultat: ForhandsvisningResultat, r: Roll, kalla: string) {
+  function visa(resultat: ForhandsvisningResultat, r: Roll, kalla: string, upp?: number) {
     const kallnyckel = `${r}|${kalla}`;
-    visning = { resultat, roll: r, kalla, start: vyFor === kallnyckel ? vy : undefined };
+    visning = { resultat, roll: r, kalla, start: vyFor === kallnyckel ? vy : undefined, upplosning: upp };
     if (vyFor !== kallnyckel) vy = undefined;
     vyFor = kallnyckel;
+  }
+
+  // Den publicerade kartan ur dataträdet, som servern serverar under /data/.
+  function visaPublicerad(r: Roll, kalla: string): boolean {
+    if (!publicerad) return false;
+    const { kf, upplosning: upp } = publicerad;
+    visa({ url: '/data/', fil: kf.fil, epsg: kf.epsg, hash: kf.hash }, r, kalla, upp);
+    return true;
   }
 
   async function starta(n: string) {
@@ -85,7 +99,13 @@
         fel = `Förhandsvisningen gick inte att göra: ${slut?.meddelande || korning.fel || 'okänt fel'}`;
       }
     } catch (e) {
-      if (nr === omgang) fel = `Förhandsvisningen gick inte att göra: ${e instanceof ApiFel ? e.message : 'okänt fel'}`;
+      if (nr !== omgang) return;
+      const kalla = begart.fil.normalize('NFC');
+      if (e instanceof ApiFel && e.status === 404) {
+        saknas.add(`${begart.roll}|${kalla}`);
+        if (visaPublicerad(begart.roll, kalla)) return;
+      }
+      fel = `Förhandsvisningen gick inte att göra: ${e instanceof ApiFel ? e.message : 'okänt fel'}`;
     }
   }
 
@@ -106,6 +126,7 @@
         visa(gjord, r, f);
         return;
       }
+      if (saknas.has(`${r}|${f}`) && visaPublicerad(r, f)) return;
       // Ny fil eller roll: kartan för den gamla filen tas bort och den nya görs direkt.
       const sammaFil = visning?.kalla === f && visning.roll === r;
       if (!sammaFil) visning = null;
@@ -135,7 +156,7 @@
         kf={{ fil: visning.resultat.fil, epsg: visning.resultat.epsg, hash: visning.resultat.hash }}
         roll={visning.roll}
         klasser={klasstabell}
-        upplosning={upplosning ?? 0}
+        upplosning={visning.upplosning ?? upplosning ?? 0}
         opacitet={1}
         bakgrund="carto"
         cartoNyckel=""

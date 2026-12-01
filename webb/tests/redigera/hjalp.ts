@@ -14,13 +14,13 @@
 //
 // Ett svar får vara en async funktion (för att dröja med svaret). Förhandsvisningsfiler serveras med
 // Range ur en fixturmapp: startaRedigering(page, svar, { forhandsvisning: '<mapp>' }) ger
-// /forhandsvisning/<16 hex>/<fil> ur <mapp>/<16 hex>/<fil> (206 med rätt byte), om inget svar i
-// `svar` matchar sökvägen. Frågor i nycklar jämförs avkodade och NFC-normaliserade, så
+// /forhandsvisning/<16 hex>/<fil> ur <mapp>/<16 hex>/<fil> (206 med rätt byte), och de publicerade
+// filerna /data/kartor/... ur <mapp>/data/kartor/..., om inget svar i `svar` matchar sökvägen. Frågor i nycklar jämförs avkodade och NFC-normaliserade, så
 // 'GET /api/filer?mapp=NMK Trål' matchar både kodade och NFD-skrivna anrop.
 //
 // Nycklarna är "METOD /sökväg". ":namn" i sökvägen matchar ett led, och en nyckel med ?fråga matchar
-// bara den frågan. Exakta nycklar går före mönster. GET /api/lage, GET /api/kartor (tom lista) och GET /api/silhuetter får ett standardsvar (lage()) om
-// testet inte anger något. Ett anrop utan svar ger 404, precis som servern, och syns i r.omatchade.
+// bara den frågan. Exakta nycklar går före mönster. GET /api/lage, GET /api/kartor (tom lista), GET /api/silhuetter och GET /api/kallfiler
+// (inga äldre källfiler) får ett standardsvar (lage()) om testet inte anger något. Ett anrop utan svar ger 404, precis som servern, och syns i r.omatchade.
 // Som servern svarar låtsas-API:et 403 på ändrande anrop utan X-Fiskkartor (r.utanHuvud).
 import type { Page, Route } from '@playwright/test';
 import { dirname, resolve } from 'node:path';
@@ -169,14 +169,22 @@ function normalfraga(q: string): string {
 }
 
 export type Alternativ = {
-  /** Mapp med <16 hex>/<fil> som serveras under /forhandsvisning/ med Range. */
+  /** Mapp med <16 hex>/<fil> (och data/kartor/...) som serveras under /forhandsvisning/ (och /data/) med Range. */
   forhandsvisning?: string;
 };
 
 export async function startaRedigering(page: Page, svaren: Svar = {}, alternativ: Alternativ = {}): Promise<Redigering> {
   const server = await startaRangeServer(BYGGE);
   const filserver = alternativ.forhandsvisning ? await startaRangeServer(alternativ.forhandsvisning) : null;
-  const tabell = new Map<string, Mock>(Object.entries({ 'GET /api/lage': lage(), 'GET /api/kartor': { kartor: [], jobb: null }, 'GET /api/silhuetter': {}, ...svaren }));
+  const tabell = new Map<string, Mock>(
+    Object.entries({
+      'GET /api/lage': lage(),
+      'GET /api/kartor': { kartor: [], jobb: null },
+      'GET /api/silhuetter': {},
+      'GET /api/kallfiler': { antal: 0, hittas: 0, mapp: '' },
+      ...svaren,
+    }),
+  );
   const rakna = new Map<string, number>();
   const loggen: Fraga[] = [];
   const omatchade: Fraga[] = [];
@@ -242,7 +250,7 @@ export async function startaRedigering(page: Page, svaren: Svar = {}, alternativ
     }
     const traff = hitta(f, url.search);
     if (!traff && filserver && f.metod === 'GET') {
-      const m = /^\/forhandsvisning\/([0-9a-f]{16}\/[^/]+)$/.exec(url.pathname);
+      const m = /^\/forhandsvisning\/([0-9a-f]{16}\/[^/]+)$/.exec(url.pathname) ?? /^\/(data\/kartor\/.+\.tif)$/.exec(url.pathname);
       if (m) {
         // Kartan hämtar rutor i förväg. Stängs filservern när testet är slut medan en hämtning pågår
         // avbryts anropet tyst; under testet är ett fel här ett fel i testet.
@@ -267,7 +275,7 @@ export async function startaRedigering(page: Page, svaren: Svar = {}, alternativ
     return json_(200, ut);
   }
 
-  await page.route((u) => /^\/(api|forhandsvisning|miniatyr)\//.test(u.pathname) && u.origin === server.url, besvara);
+  await page.route((u) => /^\/(api|forhandsvisning|miniatyr|data)\//.test(u.pathname) && u.origin === server.url, besvara);
 
   return {
     adress: `${server.url}/redigera.html`,

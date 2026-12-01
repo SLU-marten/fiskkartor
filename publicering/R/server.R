@@ -284,7 +284,7 @@ serva_fil <- function(sokvag, range = NULL, typ = NULL) {
 
 # 403 med sidan ovan för sidor, och JSON (som gränssnittet läser) för API:t och övriga anrop.
 .utan_nyckel_svar <- function(metod, sokvag, text) {
-  if (!(metod %in% c("GET", "HEAD")) || grepl("^/(api|forhandsvisning|miniatyr)(/|$)", sokvag)) {
+  if (!(metod %in% c("GET", "HEAD")) || grepl("^/(api|forhandsvisning|miniatyr|data)(/|$)", sokvag)) {
     return(.fel_svar(403L, text))
   }
   list(status = 403L,
@@ -323,6 +323,20 @@ serva_fil <- function(sokvag, range = NULL, typ = NULL) {
     return(.serva_cachefil(lage, file.path("miniatyrer", paste0(m[2], ".png")), range))
   }
   .fel_svar(404L, "Hittar inte filen.")
+}
+
+# Publicerade kartfiler i dataträdet (/data/kartor/.../vN/visning.tif och de andra COG:arna): för
+# förhandsvisningen av en publicerad karta vars original inte finns på datorn. Bara filnamnen som
+# publicera() skriver, och bara inom dataträdet.
+.datafil_for <- function(lage, sokvag, range) {
+  rel <- sub("^/data/", "", sokvag)
+  inst <- las_installningar(lage$installningsfil)
+  if (is.null(inst) || !nzchar(inst$data) || !dir.exists(inst$data) || !.sakert_relativ(rel) ||
+      !grepl("^kartor/(.+/)?v[0-9]+/(visning|radata)(_3006)?\\.tif$", rel)) {
+    return(.fel_svar(404L, "Hittar inte filen."))
+  }
+  fil <- .rotad_fil(inst$data, rel)
+  if (is.na(fil)) .fel_svar(404L, "Hittar inte filen.") else serva_fil(fil, range)
 }
 
 .hantera <- function(req, lage) {
@@ -371,6 +385,7 @@ serva_fil <- function(sokvag, range = NULL, typ = NULL) {
   # 6. Cachen, sedan gränssnittet
   range <- .rubrik(req, "HTTP_RANGE")
   if (grepl("^/(forhandsvisning|miniatyr)(/|$)", sokvag)) return(.cachefil_for(lage, sokvag, range))
+  if (grepl("^/data(/|$)", sokvag)) return(.datafil_for(lage, sokvag, range))
   if (grepl("^/api(/|$)", sokvag)) return(.fel_svar(404L, sprintf("Hittar inte %s.", sokvag)))
   .ui_fil(lage, sokvag)
 }
