@@ -365,3 +365,29 @@ test_that("borja_om vägrar ett dataträd i repot", {
   expect_identical(git("-C", inst$repo, "rev-parse", "HEAD"), head)
   expect_false(dir.exists(file.path(inst$repo, "mina-andringar")))
 })
+
+test_that("silhuetter.json på en enda lång rad räknas inte som ändrad, också när git:s utskrift delas", {
+  m <- main_repo()
+  silh <- stats::setNames(lapply(1:60, function(i) list(d = strrep("M0 0L1 1", 60), w = i)), paste0("Art", 1:60))
+  json <- as.character(jsonlite::toJSON(silh, auto_unbox = TRUE))
+  expect_gt(nchar(json, "bytes"), 20000)
+  writeLines(json, file.path(m$klon, .SILHUETTJSON))
+  git("-C", m$klon, "commit", "--quiet", "-am", "silhuetter")
+  # Som system2(stdout = TRUE) på Windows: rader som är längre än 8095 byte delas.
+  riktig <- .git_utfall
+  testthat::local_mocked_bindings(.git_utfall = function(...) {
+    r <- riktig(...)
+    r$utskrift <- unlist(lapply(r$utskrift, function(x) {
+      b <- charToRaw(x)
+      if (length(b) <= 8095) return(x)
+      vapply(split(b, ceiling(seq_along(b) / 8095)), rawToChar, "")
+    }))
+    r
+  })
+  expect_identical(.silhuettnamn_som_skiljer(m$klon, "HEAD"), character(0))
+  expect_identical(.silhuettnamn_som_skiljer(m$klon, "origin/main"), names(silh))
+  # En ändrad silhuett syns fortfarande.
+  silh$Art7$w <- 99
+  writeLines(as.character(jsonlite::toJSON(silh, auto_unbox = TRUE)), file.path(m$klon, .SILHUETTJSON))
+  expect_identical(.silhuettnamn_som_skiljer(m$klon, "HEAD"), "Art7")
+})

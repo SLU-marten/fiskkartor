@@ -21,9 +21,9 @@
   on.exit(unlink(arbets, recursive = TRUE, force = TRUE), add = TRUE)
   .git(c("init", "--quiet", arbets))
   .git(c("fetch", "--quiet", "--depth", "1", remote, gren), arbets, natverk = TRUE)
-  r <- .git_utfall(c("show", "FETCH_HEAD:katalog/katalog.json"), arbets)
-  if (!r$ok) return(list())
-  .poster_ur_json(r$utskrift)
+  text <- .git_show_text(arbets, "FETCH_HEAD:katalog/katalog.json")
+  if (is.null(text)) return(list())
+  .poster_ur_json(text)
 }
 
 .data_flyttad_text <- function(gren) {
@@ -122,9 +122,10 @@
   lokal <- file.path(repo, .SILHUETTJSON)
   if (!file.exists(lokal)) return(character(0))
   nu <- tryCatch(jsonlite::read_json(lokal, simplifyVector = FALSE), error = function(e) list())
-  r <- .git_utfall(c("show", paste0(ref, ":", .SILHUETTJSON)), repo)
-  fore <- if (r$ok) tryCatch(jsonlite::fromJSON(paste(r$utskrift, collapse = "\n"), simplifyVector = FALSE),
-                             error = function(e) list()) else list()
+  text <- .git_show_text(repo, paste0(ref, ":", .SILHUETTJSON))
+  fore <- if (is.null(text)) list() else {
+    tryCatch(jsonlite::fromJSON(paste(text, collapse = "\n"), simplifyVector = FALSE), error = function(e) list())
+  }
   namn <- names(nu)
   namn[!vapply(namn, function(n) n %in% names(fore) && identical(nu[[n]], fore[[n]]), TRUE)]
 }
@@ -187,6 +188,16 @@ skicka_allt <- function(inst, framsteg = function(andel, text) NULL) {
 .git_till_fil <- function(repo, ref, till) {
   status <- suppressWarnings(system2("git", shQuote(c("-C", repo, "show", ref)), stdout = till, stderr = FALSE))
   identical(as.integer(status), 0L) && file.exists(till) && file.size(till) > 0
+}
+
+# Texten i `ref` (till exempel "HEAD:fil") som rader, eller NULL när den inte finns. Går via en fil:
+# system2(stdout = TRUE) delar rader som är längre än 8095 byte på Windows, och silhuetter.json är en
+# enda lång rad, så JSON:en gick sönder och alla silhuetter såg ändrade ut.
+.git_show_text <- function(repo, ref) {
+  tmp <- tempfile()
+  on.exit(unlink(tmp), add = TRUE)
+  if (!.git_till_fil(repo, ref, tmp)) return(NULL)
+  readLines(tmp, warn = FALSE, encoding = "UTF-8")
 }
 
 # Raderna i `lokal` som är nya eller skiljer sig från samma id i `grund`.
