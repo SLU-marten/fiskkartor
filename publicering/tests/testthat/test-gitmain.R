@@ -95,6 +95,11 @@ test_that(".tolka_push skiljer behörighet från krock", {
   }
   expect_true(.tolka_push(" ! [rejected]        main -> main (fetch first)", FALSE))
   expect_true(.tolka_push("! [rejected] main -> main (non-fast-forward)", FALSE))
+  # En sökväg med 403 eller denied i namnet (som en slumpad tempmapp) är ingen nekad inloggning.
+  for (mapp in c("C:/Temp/Rtmp1/file1d4038c2/bar", "D:/Permission denied/bar")) {
+    expect_true(.tolka_push(c(sprintf("To %s", mapp), " ! [rejected]        HEAD -> main (fetch first)",
+                              sprintf("error: failed to push some refs to '%s'", mapp)), FALSE))
+  }
   expect_true(.tolka_push("Everything up-to-date", TRUE))
   expect_true(is.na(.tolka_push("fatal: Could not resolve host: github.com", FALSE)))
 })
