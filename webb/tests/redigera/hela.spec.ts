@@ -137,6 +137,13 @@ test('ny karta: en fil med svenska tecken förhandsvisas med Range, sparas som u
     }
   });
 
+  // Bakgrundskartans rutor (OpenStreetMap) begärs med sidans ursprung som Referer, fast servern
+  // annars säger no-referrer.
+  const referer: (string | undefined)[] = [];
+  page.on('request', async (q) => {
+    if (q.url().startsWith('https://tile.openstreetmap.org/')) referer.push((await q.allHeaders()).referer);
+  });
+
   await oppna(page);
   await expect(page.getByRole('heading', { level: 1, name: 'Kartor' })).toBeVisible();
   // Källfilerna hashas först (Kontrolleras), sedan läses listan om. Grunden skrevs vid starten.
@@ -158,6 +165,8 @@ test('ny karta: en fil med svenska tecken förhandsvisas med Range, sparas som u
   // Förhandsvisningen: portalens karta läser COG-filen från servern med Range.
   await vantaKarta(page);
   await expect.poll(() => filsvar.some((s) => s.status === 206 && !!s.range && /^bytes \d+-\d+\/\d+$/.test(s.innehall ?? ''))).toBe(true);
+  await expect.poll(() => referer.length).toBeGreaterThan(0);
+  expect(new Set(referer)).toEqual(new Set([`${new URL(page.url()).origin}/`]));
   expect(filsvar.filter((s) => s.status >= 400)).toEqual([]);
   await expect(page.getByTestId('legend')).toContainText('Mycket viktigt');
 

@@ -15,7 +15,7 @@
   // uppdateras. Lämnar man vyn medan publiceringen pågår tar sidans jobbrad över jobbet (`overlamna`).
   import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
-  import { anvandSilhuetter, silhuettFor, type Silhuett } from '../../lib/arter';
+  import { anvandSilhuetter, liknandeArt, silhuettFor, type Silhuett } from '../../lib/arter';
   import { aktuellVersion, kartfil, type Karta, type KartFil, type Klass, type Roll } from '../../lib/katalog';
   import {
     ApiFel,
@@ -441,8 +441,17 @@
     if (!art) return null;
     void silhuetter;
     const n = andraAn.filter((r) => r.art?.trim().toLocaleLowerCase('sv') === art).length;
-    const bild = silhuettFor(art) ? 'Silhuett finns.' : 'Silhuett saknas: lägg till den under Arter.';
+    const liknande = liknandeArt(art);
+    const bild = silhuettFor(art)
+      ? 'Silhuett finns.'
+      : liknande
+        ? `Silhuett saknas. Menar du ${liknande}? Den har en silhuett.`
+        : 'Silhuett saknas: lägg till den under Arter.';
     return n ? `Finns i ${n} ${n === 1 ? 'karta' : 'kartor'}. ${bild}` : `Ny art. ${bild}`;
+  });
+  const artforslag = $derived.by(() => {
+    void silhuetter;
+    return liknandeArt(rad.art);
   });
   const webbstorlek = (r: Roll) => (utanOriginal(r) ? publiceradeFiler[r]!.bytes : (filer[r].fakta?.webbBytes ?? 0));
   const webbBytes = $derived(webbstorlek('klassad') + (rad.fil_kontinuerlig ? webbstorlek('kontinuerlig') : 0) || null);
@@ -570,6 +579,7 @@
           {projekt}
           {licenser}
           {artinfo}
+          {artforslag}
           klasser={klasstabell}
           {kandidater}
           onandra={andraFalt}

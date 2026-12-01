@@ -7,13 +7,15 @@ import Zoom from 'ol/control/Zoom.js';
 import type WebGLTileLayer from 'ol/layer/WebGLTile.js';
 import { transform, transformExtent } from 'ol/proj.js';
 import { kartUrl, type KartFil, type Klass, type Roll } from '../lib/katalog';
-import { skapaCarto } from './bakgrund';
+import { skapaCarto, skapaOsm } from './bakgrund';
 import { skapaCogLager } from './lager';
 import { registreraProjektioner } from './projektioner';
 import { klassadStil, kontinuerligStil } from './stil';
 
 export type { KartFil };
 export type Bakgrund = 'carto' | 'ingen';
+/** Vilken bakgrundskarta som visas när bakgrunden är på: CARTO (portalen) eller OpenStreetMap (redigeringsverktyget). */
+export type Bakgrundskalla = 'carto' | 'osm';
 export const VY = 'EPSG:3006';
 export const NODATA: Record<Roll, number> = { klassad: 255, kontinuerlig: 65535 };
 
@@ -44,11 +46,11 @@ declare global {
 /** tangentbord: elementet som tar emot tangenterna för att flytta och zooma (det ska ha tabindex). */
 export function skapaKarta(
   mal: HTMLElement,
-  opt: { bakgrund: Bakgrund; cartoNyckel: string; dataUrl: string; tangentbord?: HTMLElement },
+  opt: { bakgrund: Bakgrund; cartoNyckel: string; dataUrl: string; tangentbord?: HTMLElement; bakgrundskalla?: Bakgrundskalla },
 ): Kartan {
   registreraProjektioner();
   const vy = new View({ projection: VY });
-  const carto = skapaCarto(opt.cartoNyckel);
+  const carto = opt.bakgrundskalla === 'osm' ? skapaOsm() : skapaCarto(opt.cartoNyckel);
   carto.setVisible(opt.bakgrund === 'carto');
   const karta = new Map({
     target: mal,

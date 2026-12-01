@@ -2,7 +2,7 @@
   import { onDestroy, onMount } from 'svelte';
   import 'ol/ol.css';
   import Pekarvarde from './Pekarvarde.svelte';
-  import { skapaKarta, type Bakgrund, type KartFil, type Kartan } from '../karta/karta';
+  import { skapaKarta, type Bakgrund, type Bakgrundskalla, type KartFil, type Kartan } from '../karta/karta';
   import type { Klass, Roll } from '../lib/katalog';
   import { kartlage } from '../lib/permalank';
   import type { Sprak } from '../lib/rutt';
@@ -23,8 +23,10 @@
     start?: { x: number; y: number; upp: number };
     onflytt?: (lage: { x: number; y: number; upp: number }) => void;
     onklar?: (kartan: Kartan) => void;
+    /** Bakgrundskartan när bakgrund är 'carto': CARTO (standard) eller OpenStreetMap. Läses bara första gången. */
+    bakgrundskalla?: Bakgrundskalla;
   };
-  let { kf, roll, klasser, upplosning, opacitet, bakgrund, cartoNyckel, dataUrl, lang, start, onflytt, onklar }: Props = $props();
+  let { kf, roll, klasser, upplosning, opacitet, bakgrund, cartoNyckel, dataUrl, lang, start, onflytt, onklar, bakgrundskalla }: Props = $props();
 
   let mal: HTMLDivElement;
   let ram: HTMLDivElement;
@@ -34,7 +36,7 @@
   let visad = '';
 
   onMount(() => {
-    kartan = skapaKarta(mal, { bakgrund, cartoNyckel, dataUrl, tangentbord: ram });
+    kartan = skapaKarta(mal, { bakgrund, cartoNyckel, dataUrl, tangentbord: ram, bakgrundskalla });
     onklar?.(kartan);
     kartan.karta.on('moveend', () => {
       if (kartan) onflytt?.(kartlage(kartan.karta));

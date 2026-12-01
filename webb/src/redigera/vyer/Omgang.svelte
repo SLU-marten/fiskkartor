@@ -20,7 +20,7 @@
   // eller ett sparat utkast frågar verktyget först.
   import { onDestroy, tick, untrack } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
-  import { anvandSilhuetter, silhuettFor, type Silhuett } from '../../lib/arter';
+  import { anvandSilhuetter, liknandeArt, silhuettFor, type Silhuett } from '../../lib/arter';
   import type { Klass } from '../../lib/katalog';
   import {
     ApiFel,
@@ -348,8 +348,17 @@
     if (!art) return null;
     void silhuetter;
     const n = andraRader.filter((r) => r.art?.trim().toLocaleLowerCase('sv') === art).length;
-    const bild = silhuettFor(art) ? 'Silhuett finns.' : 'Silhuett saknas: lägg till den under Arter.';
+    const liknande = liknandeArt(art);
+    const bild = silhuettFor(art)
+      ? 'Silhuett finns.'
+      : liknande
+        ? `Silhuett saknas. Menar du ${liknande}? Den har en silhuett.`
+        : 'Silhuett saknas: lägg till den under Arter.';
     return n ? `Finns i ${n} ${n === 1 ? 'karta' : 'kartor'}. ${bild}` : `Ny art. ${bild}`;
+  });
+  const artforslag = $derived.by(() => {
+    void silhuetter;
+    return liknandeArt(valdVy?.rad.art);
   });
 
   // ---- Stegen ----------------------------------------------------------------------------------------
@@ -782,6 +791,7 @@
     {projekt}
     {licenser}
     {artinfo}
+    {artforslag}
     onandra={(f, v) => andraRad(valdVy.nyckel, f, v)}
     onstang={stangDialog}
   />

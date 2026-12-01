@@ -19,10 +19,12 @@
     projekt: string[];
     licenser: string[];
     artinfo: string | null;
+    /** En art med silhuett som Art bara skiljer sig från med å, ä, ö. */
+    artforslag?: string | null;
     onandra: (falt: KatalogKolumn, varde: string | null) => void;
     onstang: () => void;
   };
-  let { vy, varden, projekt, licenser, artinfo, onandra, onstang }: Props = $props();
+  let { vy, varden, projekt, licenser, artinfo, artforslag = null, onandra, onstang }: Props = $props();
 
   let dialog: HTMLDialogElement;
   let rubrikEl: HTMLHeadingElement;
@@ -88,6 +90,7 @@
     {projekt}
     {licenser}
     {artinfo}
+    {artforslag}
     {klasser}
     kandidater={vy.r.kandidater}
     endast={ENDAST}

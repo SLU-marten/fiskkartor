@@ -31,6 +31,23 @@ export function artnyckel(art: string | null | undefined): string | null {
   return NYCKLAR.get(namn) ?? null;
 }
 
+// Gemener utan accenter och prickar (å, ä, ö -> a, a, o), för att känna igen ett artnamn som skrivits
+// utan svenska tecken.
+const utanTecken = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('sv');
+
+/**
+ * Artnamnet med silhuett som `art` liknar när bara å, ä, ö och skiftläge skiljer ("Sikloja" ->
+ * "Siklöja"), eller null när arten redan har en silhuett eller inget namn liknar den. Bara för förslag
+ * i redigeringsverktyget: artnyckel() gissar aldrig.
+ */
+export function liknandeArt(art: string | null | undefined): string | null {
+  const forsta = (art ?? '').split('/')[0].trim().normalize('NFC');
+  if (!forsta || artnyckel(forsta)) return null;
+  const mal = utanTecken(forsta);
+  const traffar = Object.keys(SILHUETTER).filter((k) => utanTecken(k) === mal);
+  return traffar.length === 1 ? traffar[0] : null;
+}
+
 export function silhuettFor(art: string | null | undefined): Silhuett | null {
   const nyckel = artnyckel(art);
   return nyckel ? SILHUETTER[nyckel] : null;
