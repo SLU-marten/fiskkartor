@@ -86,7 +86,7 @@ test_that("nya kartor skickas även när grunden är lika med grenen", {
 test_that("vad_skickas listar kartor, katalog och silhuetter utan att ändra något", {
   m <- skickamiljo()
   expect_identical(vad_skickas(m$a), list(kartor = list(), katalog = FALSE, silhuetter = character(0),
-                                          hinder = character(0)))
+                                          hinder = character(0), kan_pusha = TRUE))
   lagg_karta(m$a, "ny-1")
   skriv_fil(m$a$repo, "webb/src/assets/arter/silhuetter.json", "{\"Torsk\":{\"w\":1},\"Gädda\":{\"w\":2}}")
   fore_data <- .filer_i(m$a$data)

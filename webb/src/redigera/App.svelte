@@ -8,6 +8,7 @@
   import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { ApiFel, andra, type BorjaOmResultat, type JobbSvar, type Lage, type PubliceraResultat } from './api';
   import { Jobbkorning } from './jobb.svelte';
+  import AnnanWebblasare from './komponenter/AnnanWebblasare.svelte';
   import Jobbrad from './komponenter/Jobbrad.svelte';
   import Huvud from './komponenter/Huvud.svelte';
   import Skicka from './komponenter/Skicka.svelte';
@@ -73,6 +74,13 @@
     } finally {
       loggarIn = false;
     }
+  }
+
+  // Knappen i Skicka-dialogen när GitHub säger nej till inloggningen: dialogen stängs och inloggningen
+  // följs här, som från knappen vid meddelandet.
+  async function loggaInFranSkicka() {
+    await stangSkicka();
+    await loggaIn();
   }
 
   $effect(() => {
@@ -174,10 +182,13 @@
   {#if lage?.installningar}
     <a href={lank('installningar')}>Inställningar</a>
   {/if}
+  {#if lage}
+    <AnnanWebblasare />
+  {/if}
 </footer>
 
 {#if skickaOppen}
-  <Skicka onstang={stangSkicka} overlamna={folj} />
+  <Skicka onstang={stangSkicka} overlamna={folj} onloggain={() => void loggaInFranSkicka()} />
 {/if}
 
 <style>
@@ -218,6 +229,10 @@
     margin-bottom: 1rem;
   }
   footer {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1rem;
     max-width: 1360px;
     margin: 0 auto;
     padding: 0 40px 24px;

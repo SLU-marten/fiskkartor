@@ -52,6 +52,10 @@ i mappen fiskkartor.
 Verktyget kör bara på din dator (adressen börjar med `http://127.0.0.1`). Allt du sparar och publicerar
 ligger kvar på datorn tills du trycker på **Skicka till webbplatsen**.
 
+Verktyget öppnas i datorns standardwebbläsare. Vill du använda en annan webbläsare, tryck på **Öppna i en
+annan webbläsare** längst ner på sidan och klistra in adressen i den andra webbläsaren. Adressfältet räcker
+inte, eftersom verktygets nyckel bara står i adressen som startfilen öppnar.
+
 ### Första gången
 
 Första gången frågar verktyget var repot och dataträdet ligger. Det görs en gång på varje dator, och du
@@ -74,7 +78,9 @@ inte finns på datorn kan ändå ändras och publiceras, eftersom webbplatsen an
   relativa till. Den behövs inte för nya kartor och kan lämnas tom. På Linux, där det inte finns något
   filfönster, väljer du filerna i den här mappen i verktygets egen filbläddrare.
 
-Vid varje start hämtar verktyget det senaste från `main`, så att du ser andras ändringar.
+Vid varje start hämtar verktyget det senaste från `main`, så att du ser andras ändringar. Har ett annat
+program en fil öppen (till exempel Excel med katalogen) byter verktyget ut den så snart programmet är
+stängt; så länge går det inte att skicka.
 
 ### Vyerna
 
@@ -138,7 +144,10 @@ Att skicka, börja om och hämta dataträdet går inte att avbryta, eftersom Git
 | … behöver originalfilen, men hittar inte … | Kartan ska få en ny version eller nya klassvärden, och då behövs originalet. Tryck **Byt fil** på kartans sida och välj filen. |
 | Git är inte inloggat mot GitHub på den här datorn, så du kan inte skicka till webbplatsen. | Tryck på **Logga in på GitHub** och logga in i fönstret som öppnas (det kan ligga bakom webbläsaren). Sedan minns datorn inloggningen. |
 | GitHub svarade inte inom 30 sekunder. | Nätet når inte GitHub (svagt wifi, VPN). Du kan arbeta som vanligt och skicka när nätet fungerar. |
-| Git är inloggat på GitHub som …, som inte får skicka till fiskkartor. | Tryck på **Logga in med ett annat konto** och logga in med ditt eget konto, eller be Mårten lägga till kontot som medarbetare på GitHub-repot. |
+| Git är inloggat på GitHub som …, som inte får skicka till fiskkartor. | Tryck på **Logga in med ett annat konto** (överst på sidan eller i Skicka-dialogen). Inloggningen öppnas i datorns standardwebbläsare och godkänner kontot som är inloggat på GitHub där: logga först ut från GitHub i den webbläsaren, eller byt konto där. Har du inget konto som får skicka, be Mårten lägga till ditt konto som medarbetare på GitHub-repot. |
+| {"fel":"Saknar giltig kaka …"} eller sidan Öppna redigeringsverktyget | Adressen skrevs in för hand eller kopierades från adressfältet. Tryck på **Öppna i en annan webbläsare** i verktyget och klistra in adressen, eller dubbelklicka på startfilen igen. |
+| … har inte bytts ut mot den nya versionen från GitHub, eftersom ett annat program har filen öppen. | Stäng programmet (oftast Excel) och öppna **Skicka till webbplatsen** igen, eller starta om verktyget. |
+| … är ändrad på den här datorn och har också ändrats på GitHub, så main hämtades inte. | Filen är ändrad för hand i repot. Be Mårten om hjälp. |
 | Repot står på grenen …, inte på main. / Andra filer är ändrade: … | Verktyget skickar bara katalogen och silhuetterna från `main`. Byt till `main`, och spara eller släng andra ändringar. |
 | Dataträdet får inte ligga i repot. | Välj en mapp utanför repot under **Inställningar**, till exempel bredvid det. Verktyget hämtar dataträdet dit. |
 | katalog.xlsx har flera blad. | Verktyget sparar bara bladet katalog. Flytta de andra bladen till en egen fil och försök igen. |

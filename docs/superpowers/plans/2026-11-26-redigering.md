@@ -68,6 +68,7 @@ tagen ur `Content-Type` eller ur filens första byte (PNG `89 50 4E 47` → `.pn
 | Anrop | Svar |
 |---|---|
 | `GET /api/lage` | `Lage` |
+| `GET /api/adress` | `{ adress: string }` (adressen med nyckeln, som knappen Öppna i en annan webbläsare kopierar) |
 | `PUT /api/installningar` `{repo, filrot, data}` | `Lage` |
 | `POST /api/valj-mapp` `{falt, start, repo}` | `{ sokvag: string \| null }` (öppnar datorns mappdialog; null om man avbryter; 400 där det inte finns någon) |
 | `POST /api/valj-filer` `{flera, start, rubrik}` | `{ filer: string[], ovriga: string[] }` (öppnar datorns filfönster för `.tif`/`.tiff`; hela sökvägar, nätverksenheter som `//server/resurs`; `ovriga` är namnen på andra filer som valdes; 400 där det inte finns något) |
@@ -115,7 +116,7 @@ type Forslag = { fil: string; titel: string | null; id: string | null; art: stri
                  kontinuerlig: string[] };
 type Andring = { id: string; falt: string; fore: string | null; efter: string | null };
 type Skickas = { kartor: { id: string; titel: string }[]; katalog: boolean; silhuetter: string[];
-                 hinder: string[] };
+                 hinder: string[]; inloggning: 'saknas' | 'nekad' | null };
 type Jobb = { id: string; typ: string; tillstand: 'pagar' | 'klar' | 'fel' | 'avbrutet';
               andel: number | null; meddelande: string; resultat: unknown };
 ```

@@ -8,9 +8,12 @@ fel_och_sluta <- function(...) {
   quit(save = "no", status = 1)
 }
 
-# Repots rot är mappen ovanför verktyg/, vilken mapp skriptet än körs från.
-skriptfil <- sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)[1])
-if (is.na(skriptfil)) fel_och_sluta("Startskriptet måste köras med Rscript.")
+# Repots rot är mappen ovanför verktyg/, vilken mapp skriptet än körs från. Startfilen på Windows läser
+# in skriptet med source() och säger var det ligger i FISKKARTOR_START: med Rscript <fil> håller R filen
+# öppen så länge verktyget kör, och då kan Windows inte byta ut den när verktyget hämtar en ny version.
+skriptfil <- Sys.getenv("FISKKARTOR_START")
+if (!nzchar(skriptfil)) skriptfil <- sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)[1])
+if (is.na(skriptfil) || !file.exists(skriptfil)) fel_och_sluta("Startskriptet måste köras med Rscript.")
 repo <- normalizePath(file.path(dirname(normalizePath(skriptfil, winslash = "/")), ".."),
                       winslash = "/", mustWork = TRUE)
 kalla <- file.path(repo, "publicering")

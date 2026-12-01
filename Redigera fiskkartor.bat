@@ -1,6 +1,6 @@
 @echo off
 rem Dubbelklicka for att starta redigeringsverktyget for fiskkartor.
-rem Filen hittar den senaste Rscript.exe och kor verktyg\starta-redigering.R.
+rem Filen hittar den senaste Rscript.exe och laser in verktyg\starta-redigering.R med source().
 rem Inga goto eller call med etiketter: de kan sluta fungera i en fil med UTF-8 och chcp 65001.
 chcp 65001 >nul
 setlocal
@@ -31,10 +31,18 @@ if not defined RSCRIPT (
 
 if /i "%~1"=="--kontroll" echo %RSCRIPT%& exit /b 0
 
-"%RSCRIPT%" "%~dp0verktyg\starta-redigering.R"
-if %errorlevel% neq 0 (
-  echo.
-  echo Något gick fel. Läs meddelandena ovan, rätta felet och dubbelklicka på filen igen.
-  pause
-  exit /b 1
+rem Skriptet lases in med source(), som stanger filen innan koden kors. Kor Rscript filen direkt halls
+rem den oppen medan verktyget kor, och da kan Windows inte byta ut den nar verktyget hamtar en ny version.
+rem Resten star i ett block som cmd laser in i sin helhet: byts den har filen ut medan verktyget kor,
+rem laser cmd aldrig vidare i den nya filen.
+set "FISKKARTOR_START=%~dp0verktyg\starta-redigering.R"
+(
+  "%RSCRIPT%" -e "source(Sys.getenv('FISKKARTOR_START'), encoding = 'UTF-8')"
+  if errorlevel 1 (
+    echo.
+    echo Något gick fel. Läs meddelandena ovan, rätta felet och dubbelklicka på filen igen.
+    pause
+    exit /b 1
+  )
+  exit /b 0
 )
