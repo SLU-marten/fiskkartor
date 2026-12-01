@@ -16,7 +16,7 @@
   import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
   import { anvandSilhuetter, silhuettFor, type Silhuett } from '../../lib/arter';
-  import type { Karta, Klass, Roll } from '../../lib/katalog';
+  import { aktuellVersion, kartfil, type Karta, type KartFil, type Klass, type Roll } from '../../lib/katalog';
   import {
     ApiFel,
     andra,
@@ -254,6 +254,32 @@
     !!publicerad && !!grund && (!samma(rad.fil_klassad, grund.fil_klassad) || !samma(rad.fil_kontinuerlig, grund.fil_kontinuerlig)),
   );
 
+  // De publicerade filerna (aktuell version) för de roller vars källfil är densamma som i katalogen. När
+  // originalet inte finns på datorn visar förhandsvisningen dem, och fakta och storlek kommer från dem.
+  type PubliceradFil = { kf: KartFil; upplosning: number; epsg: number; bytes: number };
+  const publiceradeFiler = $derived.by((): Record<Roll, PubliceradFil | null> => {
+    const v = publicerad?.versioner?.length ? aktuellVersion(publicerad) : null;
+    const en = (r: Roll): PubliceradFil | null => {
+      const f = v?.[r];
+      const kolumn = r === 'klassad' ? 'fil_klassad' : 'fil_kontinuerlig';
+      if (!f || !grund || !rad[kolumn] || !samma(rad[kolumn], grund[kolumn])) return null;
+      return { kf: kartfil(f), upplosning: f.upplosning, epsg: f.epsg, bytes: f.bytes + (f.vy3006?.bytes ?? 0) };
+    };
+    return { klassad: en('klassad'), kontinuerlig: en('kontinuerlig') };
+  });
+  // Originalet hittas inte, men kartan är publicerad med samma fil: de publicerade filerna räcker.
+  const utanOriginal = (r: Roll) => filer[r].fakta?.finns === false && !!publiceradeFiler[r];
+  const saknadeOriginal = $derived((['klassad', 'kontinuerlig'] as const).filter((r) => (r === 'klassad' || rad.fil_kontinuerlig) && utanOriginal(r)));
+  const saknasText = $derived(
+    saknadeOriginal.length > 1
+      ? 'Originalfilerna hittas'
+      : !rad.fil_kontinuerlig
+        ? 'Originalfilen hittas'
+        : saknadeOriginal[0] === 'klassad'
+          ? 'Den klassade originalfilen hittas'
+          : 'Den kontinuerliga originalfilen hittas',
+  );
+
   // ---- Kontrollen (POST /api/kontrollera) -------------------------------------------------------
   // Felen börjar med id:t som skickades (validera_rad), så det sparas med dem.
   let serverfel = $state<{ id: string | null; fel: string[] }>({ id: null, fel: [] });
@@ -418,7 +444,14 @@
     const bild = silhuettFor(art) ? 'Silhuett finns.' : 'Silhuett saknas: lägg till den under Arter.';
     return n ? `Finns i ${n} ${n === 1 ? 'karta' : 'kartor'}. ${bild}` : `Ny art. ${bild}`;
   });
-  const webbBytes = $derived((filer.klassad.fakta?.webbBytes ?? 0) + (rad.fil_kontinuerlig ? (filer.kontinuerlig.fakta?.webbBytes ?? 0) : 0) || null);
+  const webbstorlek = (r: Roll) => (utanOriginal(r) ? publiceradeFiler[r]!.bytes : (filer[r].fakta?.webbBytes ?? 0));
+  const webbBytes = $derived(webbstorlek('klassad') + (rad.fil_kontinuerlig ? webbstorlek('kontinuerlig') : 0) || null);
+  const crs = $derived.by(() => {
+    const f = filer.klassad.fakta;
+    if (!f) return null;
+    if (utanOriginal('klassad')) return crsText(publiceradeFiler.klassad!.epsg, '', false);
+    return f.finns === false ? null : crsText(f.epsg, f.crs, false);
+  });
   const filnamn = (fil: string) => fil.split('/').pop()!.normalize('NFC');
 </script>
 
@@ -458,7 +491,7 @@
           {#if rad.fil_klassad}
             <div class="filnamn">{filnamn(rad.fil_klassad)}</div>
             <div class="filinfo">
-              Klassad karta{#if filer.klassad.fakta}, {storlek(filer.klassad.fakta.bytes)}{/if}
+              Klassad karta{#if filer.klassad.fakta && filer.klassad.fakta.finns !== false}, {storlek(filer.klassad.fakta.bytes)}{/if}
               <span class="sokvag">{rad.fil_klassad.normalize('NFC')}</span>
             </div>
           {:else}
@@ -484,10 +517,11 @@
       {/if}
       {#if nyVersion}
         <p class="notis">Kartan får en ny version (v{nastaVersion(publicerad, version)}) när den publiceras. Den gamla versionen finns kvar.</p>
-      {:else if publicerad && filer.klassad.fakta?.finns === false}
+      {:else if saknadeOriginal.length}
         <p class="notis" id="original-saknas">
-          Originalfilen hittas inte på den här datorn. Det gör inget: webbplatsen använder de publicerade filerna, så du kan ändra uppgifterna och publicera.
-          Ska kartan få nya klassvärden eller en ny fil väljer du filen med Byt fil.
+          {saknasText} inte på den här datorn, så förhandsvisningen visar den publicerade kartan.
+          Det gör inget: webbplatsen använder de publicerade filerna, så du kan ändra uppgifterna och publicera. Ska kartan få nya klassvärden eller en ny fil
+          väljer du filen med Byt fil. Har du originalen kan du välja deras mapp under <a href={lank('installningar')}>Inställningar</a>.
         </p>
       {/if}
       {#if rad.fil_kontinuerlig}
@@ -507,9 +541,10 @@
         enhet={rad.enhet}
         upplosning={filer[roll].fakta?.upplosning ?? null}
         {redo}
+        publicerad={publiceradeFiler[roll]}
       />
       {#each [['klassad', rad.fil_klassad], ['kontinuerlig', rad.fil_kontinuerlig]] as const as [r, fil] (r)}
-        {#if fil}
+        {#if fil && !utanOriginal(r)}
           <Faktaruta
             fakta={filer[r].fakta}
             jobb={filer[r].korning.jobb}
@@ -557,7 +592,7 @@
         fel={allaFel}
         {kontrollerad}
         klasser={klasstabell}
-        crs={filer.klassad.fakta ? crsText(filer.klassad.fakta.epsg, filer.klassad.fakta.crs, false) : null}
+        {crs}
         {webbBytes}
         {silhuetter}
         {utkast}

@@ -348,12 +348,73 @@
 
 # ---- Rutterna -----------------------------------------------------------------------------------
 
+# ---- Källfiler för äldre kartor ------------------------------------------------------------------
+
+# Källfiler som katalogen anger relativt till filrot (äldre kartor): unika, med "/".
+.relativa_kallfiler <- function(df) {
+  rel <- gsub("\\\\", "/", c(df$fil_klassad, df$fil_kontinuerlig))
+  rel <- unique(rel[!is.na(rel) & nzchar(rel)])
+  rel[!.ar_absolut(rel) & vapply(rel, .sakert_relativ, TRUE, USE.NAMES = FALSE)]
+}
+
+# Mapparna som alla relativa källfiler ligger i, från filrot och nedåt (c("Data not in app", "data")),
+# eller character(0).
+.gemensamma_mappar <- function(rel) {
+  if (!length(rel)) return(character(0))
+  mappar <- lapply(strsplit(rel, "/", fixed = TRUE), function(d) utils::head(d[nzchar(d)], -1))
+  gem <- mappar[[1]]
+  for (d in mappar[-1]) {
+    n <- min(length(gem), length(d))
+    lika <- gem[seq_len(n)] == d[seq_len(n)]
+    gem <- gem[seq_len(if (all(lika)) n else which(!lika)[1] - 1)]
+    if (!length(gem)) break
+  }
+  gem
+}
+
+# Mappen för källfiler när någon har valt en mapp inuti den: för filer som börjar med
+# "Data not in app/data/" blir både ".../Vindkraft lst/Data not in app" och
+# ".../Vindkraft lst/Data not in app/data" till ".../Vindkraft lst". Annars `filrot` som den är.
+.filrot_for_kallfiler <- function(filrot, gem) {
+  if (!nzchar(filrot) || !length(gem) || !dir.exists(filrot) || dir.exists(file.path(filrot, gem[1]))) {
+    return(filrot)
+  }
+  delar <- strsplit(sub("/+$", "", gsub("\\\\", "/", filrot)), "/", fixed = TRUE)[[1]]
+  for (j in rev(seq_along(gem))) {
+    if (length(delar) <= j || !identical(tolower(utils::tail(delar, j)), tolower(gem[seq_len(j)]))) next
+    upp <- paste(utils::head(delar, -j), collapse = "/")
+    if (!nzchar(upp) || grepl("^[A-Za-z]:$", upp)) upp <- paste0(upp, "/")
+    if (dir.exists(file.path(upp, gem[1]))) return(upp)
+  }
+  filrot
+}
+
+# Äldre kartors källfiler för Inställningar: hur många katalogen anger relativt till filrot, hur många
+# av dem som finns där och den första mappen de ligger i ("Data not in app"), eller "".
+.api_kallfiler <- function(req, lage, delar) {
+  inst <- .inst(lage)
+  rel <- .relativa_kallfiler(las_katalog(.katalogfil(inst)))
+  gem <- .gemensamma_mappar(rel)
+  hittas <- if (length(rel) && .filrot_nas(inst)) {
+    sum(vapply(rel, function(r) .kalla_finns(.kallsokvag(inst$filrot, r)), TRUE))
+  } else 0L
+  list(antal = length(rel), hittas = as.integer(hittas), mapp = if (length(gem)) gem[[1]] else "")
+}
+
+# ---- Inställningarna ----------------------------------------------------------------------------
+
 .api_installningar <- function(req, lage, delar) {
   k <- .las_json(req)
   repo <- .text_ur(k$repo)
   filrot <- .text_ur(k$filrot)
   if (is.na(repo)) .http_fel(400, "Ange repomappen.")
   if (is.na(filrot)) filrot <- ""
+  # Valdes en mapp inuti källfilernas mapp används mappen som katalogens sökvägar utgår från.
+  if (nzchar(filrot)) {
+    gem <- tryCatch(.gemensamma_mappar(.relativa_kallfiler(las_katalog(file.path(.utan_citat(repo), "katalog", "katalog.xlsx")))),
+                    error = function(e) character(0))
+    filrot <- .filrot_for_kallfiler(.utan_citat(filrot), gem)
+  }
   data <- .text_ur(k$data)
   if (is.na(data)) .http_fel(400, "Ange en mapp för dataträdet.")
   tryCatch(spara_installningar(repo, filrot, data, fil = lage$installningsfil),
@@ -782,6 +843,7 @@
     .rutt("GET", "^/api/lage$", function(req, lage, delar) .lage_json(lage)),
     .rutt("GET", "^/api/adress$", function(req, lage, delar) list(adress = .adress(lage))),
     .rutt("PUT", "^/api/installningar$", .api_installningar),
+    .rutt("GET", "^/api/kallfiler$", .api_kallfiler),
     .rutt("POST", "^/api/valj-mapp$", .api_valj_mapp),
     .rutt("POST", "^/api/valj-filer$", .api_valj_filer),
     .rutt("POST", "^/api/logga-in$", .api_logga_in),

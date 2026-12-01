@@ -73,10 +73,14 @@ i datorns vanliga filfönster. Katalogen sparar hela sökvägen; en nätverksenh
 som serverns sökväg (`//server/resurs/...`), så att den är densamma på allas datorer. Originalfilen behövs
 bara när en karta läggs till eller får en ny fil eller nya klassvärden: en publicerad karta vars original
 inte finns på datorn kan ändå ändras och publiceras, eftersom webbplatsen använder de publicerade filerna.
+Förhandsvisningen visar då den publicerade kartan.
 
-- **Källfiler** (visas bara om den redan har ett värde): en mapp som äldre kartors filvägar i katalogen är
-  relativa till. Den behövs inte för nya kartor och kan lämnas tom. På Linux, där det inte finns något
-  filfönster, väljer du filerna i den här mappen i verktygets egen filbläddrare.
+- **Källfiler för äldre kartor** (visas när katalogen har sådana filer, eller när rutan redan har ett
+  värde): mappen som äldre kartors filvägar i katalogen är relativa till. De kartor som flyttades från
+  den gamla appen har filvägar som börjar med `Data not in app/`, och då väljer du mappen som innehåller
+  `Data not in app` (väljer du `Data not in app` själv sparar verktyget mappen ovanför). Under rutan står
+  hur många av filerna som hittas. Den behövs inte för nya kartor och kan lämnas tom. På Linux, där det
+  inte finns något filfönster, väljer du filerna i den här mappen i verktygets egen filbläddrare.
 
 Vid varje start hämtar verktyget det senaste från `main`, så att du ser andras ändringar. Har ett annat
 program en fil öppen (till exempel Excel med katalogen) byter verktyget ut den så snart programmet är

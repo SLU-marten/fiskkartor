@@ -26,6 +26,8 @@ test.beforeAll(async () => {
   await lagg(KLASSAD, 'visning.tif', 'test_klassad.tif');
   await lagg(KLASSAD_3035, 'visning_3006.tif', 'test_klassad.tif');
   await lagg(KONTINUERLIG, 'radata.tif', 'test_kontinuerlig.tif');
+  // Den publicerade kartan i dataträdet, som servern serverar under /data/.
+  await lagg('data/kartor/nmk/torsk-uppvaxt-ostkusten-2021/v1', 'visning.tif', 'test_klassad.tif');
 });
 test.afterAll(async () => {
   await rm(mapp, { recursive: true, force: true });
@@ -428,7 +430,7 @@ const PUBLICERAD = {
   id: PUBLICERAD_RAD.id, titel: PUBLICERAD_RAD.titel, projekt: 'NMK', kalla: 'Nationell marin kartering (Yngel)', citering: 'Florin m fl 2021',
   ar: 2021, kvalitet: null, licens: 'CC BY 4.0', kontakt: 'SLU-Aqua-fiskkartor@slu.se', sprak: 'sv', doi: null, farg: 'YlGnBu', visas: true,
   metadata: 'kartor/nmk/torsk-uppvaxt-ostkusten-2021/metadata.json', falt: { art: 'Torsk' }, aktuellVersion: 1,
-  versioner: [{ version: 1, publicerad: '2026-01-10', klassad: { fil: 'v1/visning.tif', sha256: 'a', kallaSha256: 'b', bytes: 1, epsg: 3006, upplosning: 25, klasser: [] }, kontinuerlig: null }],
+  versioner: [{ version: 1, publicerad: '2026-01-10', klassad: { fil: 'kartor/nmk/torsk-uppvaxt-ostkusten-2021/v1/visning.tif', sha256: 'a0b1c2d3e4f5a6b7', kallaSha256: 'b', bytes: 6_000_000, epsg: 3006, upplosning: 25, klasser: [] }, kontinuerlig: null }],
 } as unknown as Karta;
 const KARTA_SVAR = { ...kartrad(PUBLICERAD_RAD, 'publicerad', 1), publicerad: PUBLICERAD };
 const KARTA_ADRESS = '#/karta/torsk-uppvaxt-ostkusten-2021';
@@ -806,15 +808,63 @@ test('filfönstret som inte går att öppna ger ett fel och Avbryt', async ({ pa
   await expect(filen(page)).toContainText('Ingen fil är vald');
 });
 
-test('en publicerad karta vars original inte hittas säger att det inte gör något', async ({ page }) => {
+test('en publicerad karta vars original inte hittas visar den publicerade kartan och säger att det inte gör något', async ({ page }) => {
+  const saknas: Filfakta = {
+    ...FAKTA,
+    epsg: null,
+    crs: '',
+    upplosning: null,
+    bredd: null,
+    hojd: null,
+    varden: null,
+    min: null,
+    max: null,
+    nodata: null,
+    bytes: 0,
+    webbBytes: 0,
+    finns: false,
+    kontroll: [{ typ: 'fel', text: 'Hittar inte filen' }],
+  };
   await oppna(page, KARTA_ADRESS, {
     'GET /api/kartor/:id': KARTA_SVAR,
     ...FAKTA_2021,
-    ...jobbForlopp('fakta-torsk', [{ tillstand: 'klar', typ: 'filfakta', andel: 1, resultat: { ...FAKTA, finns: false, kontroll: [{ typ: 'fel', text: 'Hittar inte filen' }] } }]),
+    'POST /api/forhandsvisning': (f: Fraga) =>
+      f.json.fil === PUBLICERAD_RAD.fil_klassad ? svar(404, { fel: `Hittar inte filen ${f.json.fil}.` }) : { jobb: jobbFor(f.json.fil, 'visning') },
+    ...jobbForlopp('fakta-torsk', [{ tillstand: 'klar', typ: 'filfakta', andel: 1, resultat: saknas }]),
   });
   await expect(page.getByRole('heading', { level: 1, name: 'Torsk uppväxt ostkusten' })).toBeVisible();
-  await expect(page.locator('#original-saknas')).toContainText('Originalfilen hittas inte på den här datorn. Det gör inget');
+  const notis = page.locator('#original-saknas');
+  await expect(notis).toContainText('Originalfilen hittas inte på den här datorn, så förhandsvisningen visar den publicerade kartan. Det gör inget');
+  await expect(notis.getByRole('link', { name: 'Inställningar' })).toHaveAttribute('href', '#/installningar');
+
+  // Förhandsvisningen läser den publicerade filen ur dataträdet, utan jobb och utan fel.
+  await vantaKarta(page);
+  const fil = '/data/kartor/nmk/torsk-uppvaxt-ostkusten-2021/v1/visning.tif';
+  expect(r!.fragor('GET', fil).some((f) => !!f.huvuden.range)).toBe(true);
+  expect(r!.fragor('GET', fil).every((f) => f.fraga.h === 'a0b1c2d3e4f5')).toBe(true);
+  expect(r!.fragor('POST', '/api/forhandsvisning')).toHaveLength(1);
+  await expect(filen(page).getByRole('alert')).toHaveCount(0);
+  await expect(page.getByTestId('legend')).toContainText('Mycket viktigt');
+
+  // Ingen faktaruta med "Hittar inte filen" och 0 kB: koordinatsystem och storlek kommer från de publicerade filerna.
+  await expect(filen(page)).not.toContainText('Hittar inte filen');
+  await expect(filen(page)).not.toContainText('0 kB');
+  await expect(filen(page).getByRole('heading', { name: 'Om filen' })).toHaveCount(0);
+  await expect(iOversikt(page, 'Koordinatsystem')).toHaveText('SWEREF 99 TM');
+  await expect(iOversikt(page, 'På webben')).toHaveText('cirka 6 MB');
+
+  // Ändrade klasser frågar inte servern igen: den publicerade kartan står kvar.
+  await page.getByRole('checkbox', { name: 'Värdet 5 utan färg' }).check();
+  await expect(page.getByTestId('legend').getByRole('listitem')).toHaveCount(1);
+  await page.waitForTimeout(800);
+  expect(r!.fragor('POST', '/api/forhandsvisning')).toHaveLength(1);
+  await expect(filen(page).getByRole('alert')).toHaveCount(0);
+
   await valjFil(page, 'Byt fil', [], /^Torsk_uppvaxt_ostkusten_2025\.tif/);
-  await expect(page.locator('#original-saknas')).toHaveCount(0);
+  await expect(notis).toHaveCount(0);
   await expect(page.getByText('Kartan får en ny version (v2)')).toBeVisible();
+  await expect.poll(() => r!.fragor('GET', `/forhandsvisning/${KLASSAD}/visning.tif`).length).toBeGreaterThan(0);
+  // En nyvald fil får sin faktaruta igen.
+  await expect(filen(page).getByRole('heading', { name: /^Om (den klassade )?filen$/ })).toBeVisible();
+  expect(r!.omatchade).toEqual([]);
 });
