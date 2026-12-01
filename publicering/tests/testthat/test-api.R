@@ -255,14 +255,17 @@ test_that("GET /api/filer visar bara tif under filrot och vägrar ..", {
 
 test_that("vid start: kanSkicka FALSE ger meddelandet om skrivrätt", {
   m <- api_miljo()
-  testthat::local_mocked_bindings(git_lage = function(repo) list(kan_pusha = FALSE),
+  nekad <- .tolka_push(c("remote: Permission to SLU-marten/fiskkartor.git denied to redisland11.",
+                         "fatal: unable to access 'https://github.com/SLU-marten/fiskkartor.git/': The requested URL returned error: 403"),
+                       FALSE)
+  testthat::local_mocked_bindings(git_lage = function(repo) list(kan_pusha = nekad),
                                   hamta_main = function(repo) "Kunde inte nå GitHub, så main hämtades inte:\nx")
   .vid_start(m$lage)
   l <- anropa(m, "GET", "/api/lage")$json
   expect_false(l$kanSkicka)
+  expect_equal(l$inloggning, "nekad")
   medd <- unlist(l$meddelanden)
-  expect_true(paste("Du kan ändra och publicera här, men inte skicka till webbplatsen. Be Mårten lägga till",
-                    "dig som medarbetare på GitHub-repot SLU-marten/fiskkartor.") %in% medd)
+  expect_true(any(startsWith(medd, "Git är inloggat på GitHub som redisland11, som inte får skicka")))
   expect_true(any(startsWith(medd, "Kunde inte nå GitHub")))
   expect_equal(l$installningar$filrot, m$filrot)
 
@@ -275,11 +278,18 @@ test_that("vid start: kanSkicka FALSE ger meddelandet om skrivrätt", {
 
   # inte inloggad: säg hur man loggar in
   testthat::local_mocked_bindings(
-    git_lage = function(repo) list(kan_pusha = structure(NA, meddelande = .MEDDELANDE_INTE_INLOGGAD)))
+    git_lage = function(repo) list(kan_pusha = .tolka_push("fatal: could not read Username for 'https://github.com': terminal prompts disabled", FALSE)))
   .vid_start(m$lage)
   l <- anropa(m, "GET", "/api/lage")$json
   expect_true(l$kanSkicka)
+  expect_equal(l$inloggning, "saknas")
   expect_equal(unlist(l$meddelanden), .MEDDELANDE_INTE_INLOGGAD)
+  # Efter en lyckad inloggning försvinner meddelandet (och bara det).
+  testthat::local_mocked_bindings(git_lage = function(repo) list(kan_pusha = TRUE))
+  l <- anropa(m, "POST", "/api/kontrollera-github")$json
+  expect_true(l$kanSkicka)
+  expect_null(l$inloggning)
+  expect_length(l$meddelanden, 0)
 })
 
 test_that("ett anrop som inte är ett JSON-objekt ger 400", {
@@ -1026,4 +1036,79 @@ test_that("ejSkickade räknar också en lokal commit som inte är skickad", {
   git("-C", m$repo, "commit", "--quiet", "-m", "lokal")
   expect_length(git("-C", m$repo, "status", "--porcelain"), 0)
   expect_equal(anropa(m, "GET", "/api/lage")$json$ejSkickade, 1L)
+})
+
+test_that("Lage berättar om mappdialogen och startfilens repo", {
+  rot <- withr::local_tempdir()
+  testthat::local_mocked_bindings(.mappdialog_finns = function() TRUE)
+  lage <- .skapa_lage(5555L, "hemlig", file.path(rot, "inst.json"), file.path(rot, "cache"), rot,
+                      startrepo = "C:/fiskkartor")
+  l <- anropa(list(lage = lage), "GET", "/api/lage")$json
+  expect_true(l$mappdialog)
+  expect_identical(l$startrepo, "C:/fiskkartor")
+  lage2 <- .skapa_lage(5555L, "hemlig", file.path(rot, "inst.json"), file.path(rot, "cache"), rot)
+  l2 <- anropa(list(lage = lage2), "GET", "/api/lage")
+  expect_match(l2$text, '"startrepo":null', fixed = TRUE)
+})
+
+test_that("POST /api/valj-mapp öppnar dialogen i rätt mapp och svarar med sökvägen", {
+  rot <- withr::local_tempdir()
+  repo <- file.path(rot, "fiskkartor")
+  dir.create(repo)
+  lage <- .skapa_lage(5555L, "hemlig", file.path(rot, "inst.json"), file.path(rot, "cache"), rot,
+                      startrepo = repo)
+  m <- list(lage = lage)
+  anrop <- list()
+  testthat::local_mocked_bindings(
+    .mappdialog_finns = function() TRUE,
+    valj_mapp = function(start, rubrik) {
+      anrop[[length(anrop) + 1]] <<- list(start = start, rubrik = rubrik)
+      if (length(anrop) == 3) NA_character_ else "D:/vald mapp"
+    }
+  )
+  s <- anropa(m, "POST", "/api/valj-mapp", list(falt = "data", start = "", repo = ""))
+  expect_equal(s$status, 200L)
+  expect_identical(s$json$sokvag, "D:/vald mapp")
+  # Tom ruta: dataträdet börjar bredvid startfilens repo.
+  expect_identical(anrop[[1]]$start, dirname(repo))
+  expect_identical(anrop[[1]]$rubrik, .MAPPRUBRIK[["data"]])
+  # Det som står i rutan går före, med citattecken från Utforskaren borttagna.
+  s <- anropa(m, "POST", "/api/valj-mapp", list(falt = "repo", start = sprintf('"%s"', repo)))
+  expect_identical(anrop[[2]]$start, repo)
+  # Avbruten dialog ger null.
+  s <- anropa(m, "POST", "/api/valj-mapp", list(falt = "filrot"))
+  expect_equal(s$status, 200L)
+  expect_match(s$text, '"sokvag":null', fixed = TRUE)
+  expect_equal(anropa(m, "POST", "/api/valj-mapp", list(falt = "annat"))$status, 400L)
+})
+
+test_that("POST /api/valj-mapp ger 400 där det inte finns någon mappdialog", {
+  rot <- withr::local_tempdir()
+  lage <- .skapa_lage(5555L, "hemlig", file.path(rot, "inst.json"), file.path(rot, "cache"), rot)
+  testthat::local_mocked_bindings(.mappdialog_finns = function() FALSE)
+  s <- anropa(list(lage = lage), "POST", "/api/valj-mapp", list(falt = "repo"))
+  expect_equal(s$status, 400L)
+  expect_match(s$json$fel, "Skriv sökvägen i rutan", fixed = TRUE)
+})
+
+test_that("POST /api/logga-in startar logga_in, och kontrollera-github läser resultatet", {
+  m <- api_miljo()
+  testthat::local_mocked_bindings(
+    git_lage = function(repo) list(kan_pusha = .tolka_push("remote: Permission to SLU-marten/fiskkartor.git denied to redisland11.", FALSE)),
+    hamta_main = function(repo) "")
+  .vid_start(m$lage)
+  testthat::local_mocked_bindings(starta_jobb = function(typ, arg, mapp, andrar) {
+    expect_equal(typ, "logga_in")
+    expect_true(arg$glom)
+    expect_false(andrar)
+    dir.create(file.path(mapp, "j1"), recursive = TRUE, showWarnings = FALSE)
+    .skriv_status(file.path(mapp, "j1"), "logga_in", "klar", 1, "", list(kan = TRUE))
+    "j1"
+  })
+  s <- anropa(m, "POST", "/api/logga-in")
+  expect_equal(s$json$jobb, "j1")
+  l <- anropa(m, "POST", "/api/kontrollera-github")$json
+  expect_true(l$kanSkicka)
+  expect_null(l$inloggning)
+  expect_false(any(grepl("redisland11", unlist(l$meddelanden), fixed = TRUE)))
 })

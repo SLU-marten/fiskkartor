@@ -87,6 +87,6 @@ if (.behover_installeras(kalla, bibliotek = bibliotek)) {
 }
 
 tryCatch(
-  fiskkartor::redigera(oppna = TRUE),
+  fiskkartor::redigera(oppna = TRUE, repo = repo),
   error = function(e) fel_och_sluta("Redigeringsverktyget stannade: ", conditionMessage(e))
 )

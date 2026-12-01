@@ -25,7 +25,8 @@
 # direkt i stället för att vänta på inmatning (verktygets server är enkeltrådad). Lagrade inloggningar
 # fungerar som vanligt. Med `tidsgrans` (sekunder, 0 = ingen) avbryts git efter den tiden, och då blir
 # `tidsgrans` TRUE.
-.git_utfall <- function(args, mapp = NULL, natverk = FALSE, tidsgrans = 0) {
+# `miljo` sätter fler miljövariabler under anropet (går före natverk), och `indata` skickas till git:s stdin.
+.git_utfall <- function(args, mapp = NULL, natverk = FALSE, tidsgrans = 0, miljo = NULL, indata = NULL) {
   if (!nzchar(Sys.which("git"))) stop("Hittar inte git. Installera Git och försök igen.", call. = FALSE)
   if (tidsgrans > 0 && isTRUE(.natverk$svarar_inte)) {
     return(list(ok = FALSE, utskrift = "fatal: GitHub did not answer earlier; skipped", tidsgrans = TRUE))
@@ -34,6 +35,7 @@
   # även på en dator med svensk git. Återställs efteråt.
   nya <- c(LC_ALL = "C", LANGUAGE = "C",
            if (natverk) c(GIT_TERMINAL_PROMPT = "0", GCM_INTERACTIVE = "never"))
+  if (length(miljo)) nya[names(miljo)] <- miljo
   fore <- Sys.getenv(names(nya), unset = NA_character_)
   do.call(Sys.setenv, as.list(nya))
   on.exit({
@@ -42,7 +44,11 @@
     }
   }, add = TRUE)
   helt <- c(if (!is.null(mapp)) c("-C", mapp), args)
-  ut <- suppressWarnings(system2("git", shQuote(helt), stdout = TRUE, stderr = TRUE, timeout = tidsgrans))
+  ut <- suppressWarnings(if (is.null(indata)) {
+    system2("git", shQuote(helt), stdout = TRUE, stderr = TRUE, timeout = tidsgrans)
+  } else {
+    system2("git", shQuote(helt), stdout = TRUE, stderr = TRUE, timeout = tidsgrans, input = indata)
+  })
   status <- attr(ut, "status")
   if (tidsgrans > 0 && isTRUE(status == 124)) {
     .natverk$svarar_inte <- TRUE

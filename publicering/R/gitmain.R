@@ -6,25 +6,63 @@ SILHUETT_FILER <- file.path("webb/src/assets/arter",
                             c("silhuetter.json", "monster-sidhuvud.svg", "monster-meny.svg"))
 
 # Tolkar utskriften från `git push --dry-run`. TRUE: pushen gick eller avvisades för att main ligger
-# före. FALSE: bara behörighetsfel. NA annars (till exempel inget nätverk); utskriften följer med som
-# attributet "meddelande".
+# före. FALSE: GitHub nekade kontot som Git är inloggat med. NA annars (till exempel inget nätverk eller
+# ingen inloggning). Attributen: "meddelande" (svensk text, eller git:s utskrift när den är okänd),
+# "inloggning" ("saknas" när en inloggning behövs, "nekad" när kontot inte får skicka) och "konto"
+# (kontot GitHub nekade, när utskriften säger det).
 .tolka_push <- function(utskrift, ok, tidsgrans = FALSE) {
   if (isTRUE(ok)) return(TRUE)
   if (isTRUE(tidsgrans)) return(structure(NA, meddelande = .svarar_inte_text()))
   text <- paste(utskrift, collapse = "\n")
-  if (grepl("Authentication failed|could not read Username|terminal prompts disabled", text, ignore.case = TRUE)) {
-    return(structure(NA, meddelande = .MEDDELANDE_INTE_INLOGGAD))
+  # SSH utan nyckel ("Permission denied (publickey)") är ingen behörighetsfråga: inloggningen saknas.
+  if (grepl("Authentication failed|could not read Username|terminal prompts disabled|interactivity has been disabled|publickey|Host key verification failed",
+            text, ignore.case = TRUE)) {
+    return(structure(NA, meddelande = .MEDDELANDE_INTE_INLOGGAD, inloggning = "saknas"))
   }
-  if (grepl("403|Permission|denied|not allowed", text, ignore.case = TRUE)) return(FALSE)
+  if (grepl("403|Permission|denied|not allowed", text, ignore.case = TRUE)) {
+    konto <- regmatches(text, regexec("denied to ([^ .\n]+)", text))[[1]]
+    konto <- if (length(konto) == 2) konto[2] else NA_character_
+    return(structure(FALSE, meddelande = .skrivratt_text(konto), inloggning = "nekad", konto = konto))
+  }
   if (grepl("non-fast-forward|fetch first|rejected", text, ignore.case = TRUE)) return(TRUE)
   structure(NA, meddelande = text)
 }
 
-# Repot är publikt, så git fetch fungerar utan inloggning och loggar aldrig in. En push (också --dry-run)
-# kräver inloggning, och då öppnar Git Credential Manager ett inloggningsfönster.
-.MEDDELANDE_INTE_INLOGGAD <- paste("Git är inte inloggat mot GitHub på den här datorn, så du kan inte skicka.",
-                                   "Öppna repomappen i en terminal (Git Bash på Windows), kör",
-                                   "git push --dry-run origin main och logga in i fönstret som öppnas.")
+# Repot är publikt, så git fetch fungerar utan inloggning. En push (också --dry-run) kräver inloggning;
+# knappen Logga in på GitHub (logga_in_github()) öppnar Git Credential Manager:s inloggningsfönster.
+.MEDDELANDE_INTE_INLOGGAD <- paste("Git är inte inloggat mot GitHub på den här datorn, så du kan inte skicka till",
+                                   "webbplatsen. Tryck på Logga in på GitHub.")
+
+.skrivratt_text <- function(konto = NA_character_) {
+  if (is.na(konto) || !nzchar(konto)) {
+    return(paste("GitHub-kontot som Git är inloggat med får inte skicka till fiskkartor. Logga in med ett annat",
+                 "konto, eller be Mårten lägga till ditt konto som medarbetare på GitHub-repot SLU-marten/fiskkartor."))
+  }
+  sprintf(paste("Git är inloggat på GitHub som %s, som inte får skicka till fiskkartor. Logga in med ett annat",
+                "konto, eller be Mårten lägga till %s som medarbetare på GitHub-repot SLU-marten/fiskkartor."), konto, konto)
+}
+
+# En SSH-adress till GitHub som HTTPS-adress (NA när adressen inte är en SSH-adress till GitHub).
+# Med HTTPS sköter Git Credential Manager inloggningen i ett fönster; SSH kräver en nyckel.
+.https_adress <- function(url) {
+  m <- regmatches(url, regexec("^(?:ssh://)?git@github\\.com[:/](.+?)(?:\\.git)?/?$", url, perl = TRUE))[[1]]
+  if (length(m) == 2) sprintf("https://github.com/%s.git", m[2]) else NA_character_
+}
+
+#' Loggar in på GitHub för repot utan terminal: byter en SSH-adress till HTTPS, glömmer en sparad
+#' inloggning som GitHub nekade (`glom = TRUE`), och kör `git push --dry-run` med Git Credential
+#' Managers inloggningsfönster tillåtet (högst tio minuter). Svarar med kan_pusha som git_lage().
+logga_in_github <- function(repo, glom = FALSE) {
+  url <- .git(c("config", "--get", "remote.origin.url"), repo)[1]
+  https <- .https_adress(url)
+  if (!is.na(https)) .git(c("remote", "set-url", "origin", https), repo)
+  if (isTRUE(glom)) {
+    .git_utfall(c("credential", "reject"), repo, indata = c("protocol=https", "host=github.com", ""))
+  }
+  push <- .git_utfall(c("push", "--dry-run", "origin", "HEAD:refs/heads/main"), repo,
+                      miljo = c(GIT_TERMINAL_PROMPT = "0", GCM_INTERACTIVE = "auto"), tidsgrans = 600)
+  list(kan_pusha = .tolka_push(push$utskrift, push$ok, push$tidsgrans), bytt_till_https = !is.na(https))
+}
 
 # Ändrade, köade och ospårade filer som relativa sökvägar.
 .andrade_filer <- function(repo) {

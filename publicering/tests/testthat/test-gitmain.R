@@ -76,6 +76,16 @@ test_that("git_lage listar andra ändrade filer", {
 
 test_that(".tolka_push skiljer behörighet från krock", {
   expect_false(.tolka_push("remote: Permission to SLU-marten/fiskkartor.git denied to x.", FALSE))
+  r <- .tolka_push(c("remote: Permission to SLU-marten/fiskkartor.git denied to redisland11.",
+                     "fatal: unable to access 'https://github.com/SLU-marten/fiskkartor.git/': The requested URL returned error: 403"), FALSE)
+  expect_false(r)
+  expect_equal(attr(r, "inloggning"), "nekad")
+  expect_equal(attr(r, "konto"), "redisland11")
+  expect_match(attr(r, "meddelande"), "inloggat på GitHub som redisland11, som inte får skicka", fixed = TRUE)
+  # SSH utan nyckel är en saknad inloggning, inte en fråga om skrivrätt.
+  r <- .tolka_push(c("git@github.com: Permission denied (publickey).", "fatal: Could not read from remote repository."), FALSE)
+  expect_true(is.na(r))
+  expect_equal(attr(r, "inloggning"), "saknas")
   expect_false(.tolka_push("fatal: unable to access: The requested URL returned error: 403", FALSE))
   for (u in c("remote: Authentication failed for 'https://github.com/x.git'",
               "fatal: could not read Username for 'https://github.com': terminal prompts disabled")) {
@@ -171,4 +181,34 @@ test_that("main-hindret och startens krock pekar på Börja om från deras versi
   skriv_fil(m$klon, "katalog/katalog.xlsx", "min")
   expect_identical(hamta_main(m$klon),
                    "Dina egna ändringar krockar med det som hämtades från main. Börja om från deras version under Skicka till webbplatsen.")
+})
+
+test_that(".https_adress gör om SSH-adresser till GitHub", {
+  expect_equal(.https_adress("git@github.com:SLU-marten/fiskkartor.git"), "https://github.com/SLU-marten/fiskkartor.git")
+  expect_equal(.https_adress("ssh://git@github.com/SLU-marten/fiskkartor"), "https://github.com/SLU-marten/fiskkartor.git")
+  expect_true(is.na(.https_adress("https://github.com/SLU-marten/fiskkartor.git")))
+  expect_true(is.na(.https_adress("/tmp/origin.git")))
+})
+
+test_that("logga_in_github byter SSH till HTTPS, glömmer en nekad inloggning och tillåter inloggningsfönstret", {
+  m <- main_repo()
+  git("-C", m$klon, "remote", "set-url", "origin", "git@github.com:SLU-marten/fiskkartor.git")
+  anrop <- list()
+  riktig <- .git_utfall
+  testthat::local_mocked_bindings(.git_utfall = function(args, mapp = NULL, natverk = FALSE, tidsgrans = 0, miljo = NULL, indata = NULL) {
+    if (args[1] %in% c("remote", "config")) return(riktig(args, mapp))
+    anrop[[length(anrop) + 1]] <<- list(args = args, miljo = miljo, indata = indata, tidsgrans = tidsgrans)
+    if (identical(args[1], "push")) list(ok = TRUE, utskrift = "Everything up-to-date", tidsgrans = FALSE)
+    else list(ok = TRUE, utskrift = character(0), tidsgrans = FALSE)
+  })
+  r <- logga_in_github(m$klon, glom = TRUE)
+  expect_true(r$kan_pusha)
+  expect_true(r$bytt_till_https)
+  expect_equal(trimws(system2("git", c("-C", m$klon, "config", "--get", "remote.origin.url"), stdout = TRUE)),
+               "https://github.com/SLU-marten/fiskkartor.git")
+  expect_equal(anrop[[1]]$args, c("credential", "reject"))
+  expect_equal(anrop[[1]]$indata, c("protocol=https", "host=github.com", ""))
+  expect_equal(anrop[[2]]$args[1:2], c("push", "--dry-run"))
+  expect_equal(anrop[[2]]$miljo[["GCM_INTERACTIVE"]], "auto")
+  expect_equal(anrop[[2]]$tidsgrans, 600)
 })

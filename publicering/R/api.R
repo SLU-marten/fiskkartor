@@ -161,11 +161,11 @@
   list(installningar = inst, meddelanden = I(as.character(medd)),
        kanSkicka = !is.null(inst) && isTRUE(lage$kan_skicka),
        ejSkickade = if (is.null(inst)) 0L else .ej_skickade(inst),
-       jobb = .aktivt_jobb(lage)$id)
+       jobb = .aktivt_jobb(lage)$id,
+       inloggning = lage$inloggning,
+       mappdialog = isTRUE(.mappdialog_finns()),
+       startrepo = lage$startrepo)
 }
-
-.SKRIVRATT <- paste("Du kan ändra och publicera här, men inte skicka till webbplatsen. Be Mårten lägga till dig",
-                    "som medarbetare på GitHub-repot SLU-marten/fiskkartor.")
 
 #' Stegen vid start (i redigera() och efter PUT /api/installningar): hämtar main, startar jobbet
 #' hamta_data när dataträdet saknas eller är tomt (annars ordnas grunden, .ordna_grund, så att status och
@@ -197,14 +197,22 @@
     }, error = function(e) character(0))
     medd <- c(medd, setdiff(hinder, .NAS_INTE))
   }
-  kan <- tryCatch(git_lage(inst$repo)$kan_pusha, error = function(e) NA)
-  lage$kan_skicka <- !isFALSE(kan)
-  if (isFALSE(kan)) {
-    medd <- c(medd, .SKRIVRATT)
-  } else if (identical(attr(kan, "meddelande"), .MEDDELANDE_INTE_INLOGGAD)) {
-    medd <- c(medd, .MEDDELANDE_INTE_INLOGGAD)
-  }
   lage$startmeddelanden <- medd
+  .kontrollera_github(lage, inst, git_lage(inst$repo)$kan_pusha)
+  invisible(lage)
+}
+
+# Sparar vad GitHub sa om att skicka (kan_pusha från git_lage() eller logga_in_github()) i läget:
+# kan_skicka, inloggning ("saknas", "nekad" eller NULL), kontot som nekades och meddelandet om det.
+# Ett tidigare meddelande om inloggningen byts ut.
+.kontrollera_github <- function(lage, inst, kan) {
+  if (!is.null(lage$inloggningstext)) lage$startmeddelanden <- setdiff(lage$startmeddelanden, lage$inloggningstext)
+  lage$kan_skicka <- !isFALSE(kan)
+  lage$inloggning <- attr(kan, "inloggning")
+  lage$konto <- attr(kan, "konto")
+  text <- if (!is.null(lage$inloggning)) attr(kan, "meddelande") else NULL
+  lage$inloggningstext <- text
+  lage$startmeddelanden <- c(lage$startmeddelanden, text)
   invisible(lage)
 }
 
@@ -343,6 +351,58 @@
            error = function(e) .http_fel(400, conditionMessage(e)))
   .vid_start(lage)
   .lage_json(lage)
+}
+
+# Startar jobbet logga_in, som öppnar GitHubs inloggningsfönster. När GitHub nekade kontot glöms den
+# sparade inloggningen först, så att man kan logga in med ett annat konto.
+.api_logga_in <- function(req, lage, delar) {
+  inst <- .inst(lage)
+  if (!is.null(lage$loggar_in)) {
+    s <- tryCatch(jobb_lage(lage$loggar_in, .jobbmapp_i(lage)), error = function(e) NULL)
+    if (!is.null(s) && identical(s$tillstand, "pagar")) return(list(jobb = lage$loggar_in))
+  }
+  arg <- list(repo = inst$repo, glom = identical(lage$inloggning, "nekad"))
+  lage$loggar_in <- starta_jobb("logga_in", arg, mapp = .jobbmapp_i(lage), andrar = FALSE)
+  list(jobb = lage$loggar_in)
+}
+
+# Läser resultatet av ett klart logga_in-jobb (eller frågar GitHub på nytt) och svarar med Lage.
+.api_kontrollera_github <- function(req, lage, delar) {
+  inst <- .inst(lage)
+  .natverk_nollstall()
+  kan <- NULL
+  if (!is.null(lage$loggar_in)) {
+    s <- tryCatch(jobb_lage(lage$loggar_in, .jobbmapp_i(lage)), error = function(e) NULL)
+    if (!is.null(s) && identical(s$tillstand, "klar") && !is.null(s$resultat)) {
+      r <- s$resultat
+      kan <- if (isTRUE(r$kan)) TRUE else if (isFALSE(r$kan)) FALSE else NA
+      if (!is.null(r$inloggning)) attr(kan, "inloggning") <- r$inloggning
+      if (!is.null(r$meddelande)) attr(kan, "meddelande") <- r$meddelande
+      if (!is.null(r$konto)) attr(kan, "konto") <- r$konto
+    }
+    lage$loggar_in <- NULL
+  }
+  if (is.null(kan)) kan <- tryCatch(git_lage(inst$repo)$kan_pusha, error = function(e) NA)
+  .kontrollera_github(lage, inst, kan)
+  .lage_json(lage)
+}
+
+# Öppnar datorns mappdialog för ett av fälten i Inställningar. `start` är det som står i rutan; är den
+# tom börjar dialogen i mappen bredvid repot (för källfilerna och dataträdet) eller i startfilens repo.
+.api_valj_mapp <- function(req, lage, delar) {
+  k <- .las_json(req)
+  falt <- .text_ur(k$falt)
+  if (is.na(falt) || !falt %in% names(.MAPPRUBRIK)) .http_fel(400, "Ange fältet: repo, filrot eller data.")
+  if (!isTRUE(.mappdialog_finns())) .http_fel(400, "Mappdialogen finns bara på Windows och macOS. Skriv sökvägen i rutan.")
+  start <- .utan_citat(.text_ur(k$start))
+  if (is.na(start) || !dir.exists(start)) {
+    repo <- .utan_citat(.text_ur(k$repo))
+    if (is.na(repo)) repo <- if (is.null(lage$startrepo)) NA_character_ else lage$startrepo
+    start <- if (is.na(repo)) NA_character_ else if (falt == "repo") repo else dirname(repo)
+  }
+  sokvag <- tryCatch(valj_mapp(start, .MAPPRUBRIK[[falt]]),
+                     error = function(e) .http_fel(500, paste("Mappdialogen gick inte att öppna:", conditionMessage(e))))
+  list(sokvag = if (is.na(sokvag)) NULL else sokvag)
 }
 
 # Svaret har också `jobb`: jobbet hasha när det har startats eller pågår (annars null). Gränssnittet
@@ -593,7 +653,7 @@
 
 # Jobb som skickar eller hämtar med Git går inte att avbryta: att döda R-processen stoppar inte git,
 # som kan gå klart ändå.
-.EJ_AVBRYTBARA <- c("skicka", "borja_om", "hamta_data")
+.EJ_AVBRYTBARA <- c("skicka", "borja_om", "hamta_data", "logga_in")
 
 .api_avbryt <- function(req, lage, delar) {
   id <- .jobb_id(lage, delar[[1]])
@@ -649,6 +709,9 @@
   list(
     .rutt("GET", "^/api/lage$", function(req, lage, delar) .lage_json(lage)),
     .rutt("PUT", "^/api/installningar$", .api_installningar),
+    .rutt("POST", "^/api/valj-mapp$", .api_valj_mapp),
+    .rutt("POST", "^/api/logga-in$", .api_logga_in),
+    .rutt("POST", "^/api/kontrollera-github$", .api_kontrollera_github),
     .rutt("GET", "^/api/kartor$", .api_kartor),
     .rutt("GET", "^/api/kartor/([^/]+)$", .api_karta),
     .rutt("PUT", "^/api/kartor/([^/]+)$", .api_spara_karta),
