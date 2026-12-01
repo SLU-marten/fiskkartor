@@ -544,3 +544,57 @@ test('utan inloggning heter knappen Logga in på GitHub', async ({ page }) => {
   await page.goto(r.adress);
   await expect(page.getByRole('button', { name: 'Logga in på GitHub' })).toBeVisible();
 });
+
+test('Logga in med ett annat konto i Skicka-dialogen stänger dialogen och öppnar GitHubs inloggning', async ({ page }) => {
+  const nekad = 'Git är inloggat på GitHub som redisland11, som inte får skicka till fiskkartor. Inget skickades.';
+  r = await startaRedigering(page, {
+    'GET /api/kartor': { kartor: [], jobb: null },
+    'GET /api/skicka': { ...SKICKAS, hinder: [nekad], inloggning: 'nekad' },
+    'POST /api/logga-in': { jobb: 'in1' },
+    ...jobbForlopp('in1', [{ tillstand: 'klar', typ: 'logga_in', resultat: { kan: true } }]),
+    'POST /api/kontrollera-github': lage(),
+  });
+  await page.goto(r.adress);
+  await page.getByRole('button', { name: 'Skicka till webbplatsen' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText(nekad)).toBeVisible();
+  await dialog.getByRole('button', { name: 'Logga in med ett annat konto' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(() => r!.fragor('POST', '/api/kontrollera-github').length).toBe(1);
+  expect(r.fragor('POST', '/api/logga-in')).toHaveLength(1);
+});
+
+test('hinder utan inloggningsproblem ger ingen inloggningsknapp i Skicka-dialogen', async ({ page }) => {
+  r = await startaRedigering(page, { 'GET /api/skicka': { ...SKICKAS, hinder: [ANDRAS_MAIN], inloggning: null } });
+  await page.goto(r.adress);
+  await page.getByRole('button', { name: 'Skicka till webbplatsen' }).click();
+  await expect(page.getByRole('dialog').getByText(ANDRAS_MAIN)).toBeVisible();
+  await expect(page.getByRole('dialog').getByRole('button', { name: /Logga in/ })).toHaveCount(0);
+});
+
+test('Öppna i en annan webbläsare kopierar adressen med nyckeln', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const adress = 'http://127.0.0.1:29171/?nyckel=abc123';
+  r = await startaRedigering(page, { 'GET /api/adress': { adress } });
+  await page.goto(r.adress);
+  await page.getByRole('button', { name: 'Öppna i en annan webbläsare' }).click();
+  await expect(page.getByText('Adressen är kopierad.')).toBeVisible();
+  await expect(page.getByLabel('Verktygets adress')).toHaveValue(adress);
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(adress);
+  await page.getByRole('button', { name: 'Stäng' }).click();
+  await expect(page.getByLabel('Verktygets adress')).toHaveCount(0);
+});
+
+test('går adressen inte att kopiera står den markerad i ett fält', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: () => Promise.reject(new Error('nej')) } });
+  });
+  const adress = 'http://127.0.0.1:29171/?nyckel=abc123';
+  r = await startaRedigering(page, { 'GET /api/adress': { adress } });
+  await page.goto(r.adress);
+  await page.getByRole('button', { name: 'Öppna i en annan webbläsare' }).click();
+  await expect(page.getByText('Kopiera adressen i fältet (Ctrl+C).')).toBeVisible();
+  const falt = page.getByLabel('Verktygets adress');
+  await expect(falt).toBeFocused();
+  expect(await falt.evaluate((e: HTMLInputElement) => e.value.slice(e.selectionStart ?? 0, e.selectionEnd ?? 0))).toBe(adress);
+});

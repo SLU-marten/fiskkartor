@@ -12,8 +12,9 @@
   import SparadeAndringar from './SparadeAndringar.svelte';
 
   // overlamna: jobbet som fortfarande pågår när dialogen stängs. Sidans jobbrad tar över det.
-  type Props = { onstang: () => void; overlamna: (jobb: string) => void };
-  let { onstang, overlamna }: Props = $props();
+  // onloggain: knappen vid hindren när GitHub säger nej till inloggningen (sidan stänger dialogen och loggar in).
+  type Props = { onstang: () => void; overlamna: (jobb: string) => void; onloggain?: () => void };
+  let { onstang, overlamna, onloggain }: Props = $props();
 
   let dialog: HTMLDialogElement;
   let rubrik: HTMLHeadingElement;
@@ -137,6 +138,13 @@
             <li>{h}</li>
           {/each}
         </ul>
+        {#if skickas.inloggning && onloggain}
+          <div>
+            <button type="button" class="knapp primar" id="skicka-logga-in" disabled={upptagen} onclick={onloggain}>
+              {skickas.inloggning === 'nekad' ? 'Logga in med ett annat konto' : 'Logga in på GitHub'}
+            </button>
+          </div>
+        {/if}
       </div>
     {/if}
   {/if}
@@ -211,6 +219,9 @@
   }
   .hinder ul {
     margin: 0;
+  }
+  .hinder > div {
+    margin-top: 0.5rem;
   }
   .knappar {
     display: flex;

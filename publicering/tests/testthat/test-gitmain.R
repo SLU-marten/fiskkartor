@@ -115,8 +115,18 @@ test_that("skicka_main stoppar utan commit när skrivrättighet saknas", {
   testthat::local_mocked_bindings(
     git_lage = function(repo) list(gren = "main", ren = FALSE, andrade = character(0),
                                    fore = 0L, efter = 0L, kan_pusha = FALSE))
-  expect_error(skicka_main(m$klon, "x"), "Be Mårten")
+  expect_error(skicka_main(m$klon, "x"), "Logga in med ett annat konto")
   expect_identical(git("-C", m$klon, "rev-parse", "HEAD"), fore)
+})
+
+test_that("hindret för fel konto säger vilket konto och var inloggningen sker", {
+  kan <- .tolka_push("remote: Permission to SLU-marten/fiskkartor.git denied to redisland11.", FALSE)
+  h <- .hinder_lage(list(gren = "main", andrade = character(0), efter = 0L, kan_pusha = kan))
+  expect_identical(h, paste(
+    "Git är inloggat på GitHub som redisland11, som inte får skicka till fiskkartor. Tryck på Logga in med ett",
+    "annat konto. Inloggningen öppnas i datorns standardwebbläsare: är du inloggad på GitHub som redisland11 där,",
+    "logga först ut från GitHub i den webbläsaren (eller byt konto där). Har du inget konto som får skicka, be",
+    "Mårten lägga till ditt konto som medarbetare på GitHub-repot SLU-marten/fiskkartor. Inget skickades."))
 })
 
 test_that("stoppen före commit lämnar HEAD orörd", {
@@ -211,4 +221,135 @@ test_that("logga_in_github byter SSH till HTTPS, glömmer en nekad inloggning oc
   expect_equal(anrop[[2]]$args[1:2], c("push", "--dry-run"))
   expect_equal(anrop[[2]]$miljo[["GCM_INTERACTIVE"]], "auto")
   expect_equal(anrop[[2]]$tidsgrans, 600)
+})
+
+# ---- En hämtning som stannade halvvägs ------------------------------------------------------------
+# Som när `git merge` inte kunde byta ut en fil som ett annat program hade öppen: filerna i `nya` har
+# fått innehållet från origin/main, men HEAD och indexet står kvar.
+halvvags <- function(klon, nya) {
+  git("-C", klon, "fetch", "--quiet", "origin")
+  for (f in nya) skriv_fil(klon, f, git("-C", klon, "show", paste0("origin/main:", f)))
+}
+
+# main_repo() med verktyg/start.R och verktyg/bort.R, och en kollega som sedan har skickat en ny
+# README, en ny start.R, den nya filen verktyg/ny.R och tagit bort bort.R (plus `mer`, en funktion som
+# får göra fler ändringar innan kollegan skickar).
+halvvags_miljo <- function(mer = function(k) NULL) {
+  m <- main_repo()
+  skriv_fil(m$klon, "verktyg/start.R", "gammal start")
+  skriv_fil(m$klon, "verktyg/bort.R", "tas bort")
+  git("-C", m$klon, "add", "-A")
+  git("-C", m$klon, "commit", "--quiet", "-m", "verktyg")
+  git("-C", m$klon, "push", "--quiet", "origin", "main")
+  k2 <- klona_till(m$bar, "annan")
+  skriv_fil(k2, "README.md", "ny")
+  skriv_fil(k2, "verktyg/start.R", "ny start")
+  skriv_fil(k2, "verktyg/ny.R", "ny fil")
+  git("-C", k2, "rm", "--quiet", "verktyg/bort.R")
+  mer(k2)
+  git("-C", k2, "add", "-A")
+  git("-C", k2, "commit", "--quiet", "-m", "nytt")
+  git("-C", k2, "push", "--quiet", "origin", "main")
+  m
+}
+
+test_that("hamta_main gör klart en hämtning som stannade halvvägs och behåller egna ändringar", {
+  m <- halvvags_miljo()
+  halvvags(m$klon, c("README.md", "verktyg/ny.R"))
+  skriv_fil(m$klon, "katalog/katalog.xlsx", "egen")
+  # Så här fastnade git pull förut.
+  expect_true(is.na(git("-C", m$klon, "pull", "--ff-only", "--quiet", "origin", "main")))
+  expect_identical(hamta_main(m$klon), "")
+  expect_identical(git("-C", m$klon, "rev-parse", "HEAD"), git("-C", m$bar, "rev-parse", "main"))
+  expect_identical(readLines(file.path(m$klon, "README.md")), "ny")
+  expect_identical(readLines(file.path(m$klon, "verktyg", "start.R")), "ny start")
+  expect_identical(readLines(file.path(m$klon, "verktyg", "ny.R")), "ny fil")
+  expect_false(file.exists(file.path(m$klon, "verktyg", "bort.R")))
+  expect_identical(readLines(file.path(m$klon, "katalog", "katalog.xlsx")), "egen")
+  expect_identical(git("-C", m$klon, "status", "--porcelain"), " M katalog/katalog.xlsx")
+  expect_identical(hamta_main(m$klon), "")
+})
+
+test_that("hamta_main rör ingenting när en fil som main ändrade också är ändrad här", {
+  m <- halvvags_miljo()
+  halvvags(m$klon, "README.md")
+  skriv_fil(m$klon, "verktyg/start.R", "egen start")
+  head <- git("-C", m$klon, "rev-parse", "HEAD")
+  expect_identical(hamta_main(m$klon),
+                   "verktyg/start.R är ändrad på den här datorn och har också ändrats på GitHub, så main hämtades inte. Be Mårten om hjälp.")
+  expect_identical(git("-C", m$klon, "rev-parse", "HEAD"), head)
+  expect_identical(readLines(file.path(m$klon, "verktyg", "start.R")), "egen start")
+  expect_identical(readLines(file.path(m$klon, "README.md")), "ny")
+  # En egen ändring i katalogen, som main också ändrade, pekar på Börja om.
+  m <- halvvags_miljo(function(k) skriv_fil(k, "katalog/katalog.xlsx", "deras"))
+  halvvags(m$klon, "README.md")
+  skriv_fil(m$klon, "katalog/katalog.xlsx", "min")
+  expect_identical(hamta_main(m$klon),
+                   "Dina egna ändringar krockar med det som hämtades från main. Börja om från deras version under Skicka till webbplatsen.")
+})
+
+test_that("en fil som inte gick att byta ut byts ut senare och hindrar skickning så länge", {
+  m <- halvvags_miljo(function(k) skriv_fil(k, "katalog/katalog.xlsx", "deras"))
+  halvvags(m$klon, "README.md")
+  riktig <- .bara_ut
+  # Excel har katalogen öppen: den går inte att byta ut.
+  last <- function(repo, sokvagar, ta_bort = character(0)) riktig(repo, setdiff(sokvagar, "katalog/katalog.xlsx"), ta_bort)
+  local({
+    testthat::local_mocked_bindings(.bara_ut = last)
+    expect_identical(hamta_main(m$klon), paste(
+      "Det nya från GitHub är hämtat, men katalog/katalog.xlsx har inte bytts ut mot den nya versionen från",
+      "GitHub, eftersom ett annat program har filen öppen (till exempel Excel). Stäng programmet och försök igen."))
+    expect_identical(git("-C", m$klon, "rev-parse", "HEAD"), git("-C", m$bar, "rev-parse", "main"))
+    expect_identical(readLines(file.path(m$klon, "katalog", "katalog.xlsx")), "a")
+    l <- git_lage(m$klon)
+    expect_identical(l$ofardiga, "katalog/katalog.xlsx")
+    expect_match(.hinder_lage(l), "katalog/katalog.xlsx har inte bytts ut", fixed = TRUE, all = FALSE)
+    expect_error(skicka_main(m$klon, "x"), "katalog/katalog.xlsx har inte bytts ut", fixed = TRUE)
+  })
+  # Excel är stängt: nästa kontroll byter ut filen.
+  l <- git_lage(m$klon)
+  expect_identical(l$ofardiga, character(0))
+  expect_length(.hinder_lage(l), 0)
+  expect_identical(readLines(file.path(m$klon, "katalog", "katalog.xlsx")), "deras")
+  expect_false(file.exists(.uppdateringsfil(m$klon)))
+  expect_identical(git("-C", m$klon, "status", "--porcelain"), character(0))
+})
+
+test_that("en fil som inte gick att byta ut men sedan ändrades lämnas som den är", {
+  m <- halvvags_miljo()
+  halvvags(m$klon, "README.md")
+  riktig <- .bara_ut
+  local({
+    testthat::local_mocked_bindings(.bara_ut = function(repo, sokvagar, ta_bort = character(0)) {
+      riktig(repo, setdiff(sokvagar, "verktyg/start.R"), ta_bort)
+    })
+    expect_match(hamta_main(m$klon), "verktyg/start.R har inte bytts ut", fixed = TRUE)
+  })
+  skriv_fil(m$klon, "verktyg/start.R", "egen start")
+  expect_identical(hamta_main(m$klon), "")
+  expect_identical(readLines(file.path(m$klon, "verktyg", "start.R")), "egen start")
+  expect_false(file.exists(.uppdateringsfil(m$klon)))
+  expect_identical(git_lage(m$klon)$andrade, "verktyg/start.R")
+})
+
+test_that("en fil som inte går att läsa räknas som gammal och byts ut när den går att läsa igen", {
+  m <- halvvags_miljo(function(k) skriv_fil(k, "katalog/katalog.xlsx", "deras"))
+  halvvags(m$klon, "README.md")
+  riktig_hash <- .hash_filer
+  riktig_ut <- .bara_ut
+  local({
+    testthat::local_mocked_bindings(
+      .hash_filer = function(repo, sokvagar) {
+        h <- riktig_hash(repo, sokvagar)
+        h[names(h) == "katalog/katalog.xlsx"] <- .OLASBAR
+        h
+      },
+      .bara_ut = function(repo, sokvagar, ta_bort = character(0)) {
+        riktig_ut(repo, setdiff(sokvagar, "katalog/katalog.xlsx"), ta_bort)
+      })
+    expect_match(hamta_main(m$klon), "katalog/katalog.xlsx har inte bytts ut", fixed = TRUE)
+    expect_identical(git_lage(m$klon)$ofardiga, "katalog/katalog.xlsx")
+  })
+  expect_identical(git_lage(m$klon)$ofardiga, character(0))
+  expect_identical(readLines(file.path(m$klon, "katalog", "katalog.xlsx")), "deras")
 })

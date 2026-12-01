@@ -129,3 +129,27 @@ test_that("fiskkartor_installerat söker bara i angivet bibliotek", {
   expect_false(.fiskkartor_installerat("testthat", bibliotek = lib))
   expect_true(.fiskkartor_installerat("testthat", bibliotek = dirname(find.package("testthat"))))
 })
+
+test_that("startfilen kör skriptet med source(), så att skriptet kan bytas ut medan verktyget kör", {
+  bat <- test_path("..", "..", "..", "Redigera fiskkartor.bat")
+  skip_if_not(file.exists(bat))
+  rader <- readLines(bat, warn = FALSE)
+  expect_true(any(grepl("FISKKARTOR_START=%~dp0verktyg\\starta-redigering.R", rader, fixed = TRUE)))
+  expect_true(any(grepl("-e \"source(Sys.getenv('FISKKARTOR_START'), encoding = 'UTF-8')\"", rader, fixed = TRUE)))
+  expect_false(any(grepl("\"%RSCRIPT%\" \"%~dp0verktyg", rader, fixed = TRUE)))
+  # Det som körs sist står i ett block som slutar med exit, så att cmd aldrig läser vidare i en ny fil.
+  sista <- tail(rader[nzchar(trimws(rader))], 2)
+  expect_identical(trimws(sista), c("exit /b 0", ")"))
+})
+
+test_that("ett skript som läses in med source() är inte låst medan det kör (Windows)", {
+  skip_on_os(c("linux", "mac", "solaris"))
+  skript <- withr::local_tempfile(fileext = ".R")
+  writeLines('cat(file.remove(Sys.getenv("FISKKARTOR_START")))', skript)
+  rscript <- file.path(R.home("bin"), "Rscript.exe")
+  withr::local_envvar(FISKKARTOR_START = skript)
+  ut <- system2(rscript, c("-e", shQuote("source(Sys.getenv('FISKKARTOR_START'), encoding = 'UTF-8')")),
+                stdout = TRUE, stderr = TRUE)
+  expect_identical(trimws(ut[length(ut)]), "TRUE")
+  expect_false(file.exists(skript))
+})

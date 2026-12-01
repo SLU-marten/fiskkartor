@@ -1086,6 +1086,30 @@ test_that("POST /api/valj-mapp ger 400 där det inte finns någon mappdialog", {
   expect_match(s$json$fel, "Skriv sökvägen i rutan", fixed = TRUE)
 })
 
+test_that("GET /api/skicka säger när GitHub nekar kontot, så att dialogen kan logga in med ett annat", {
+  m <- api_miljo()
+  nekad <- .tolka_push("remote: Permission to SLU-marten/fiskkartor.git denied to redisland11.", FALSE)
+  testthat::local_mocked_bindings(
+    git_lage = function(repo) list(gren = "main", ren = TRUE, andrade = character(0), fore = 0L, efter = 0L,
+                                   kan_pusha = TRUE),
+    hamta_main = function(repo) "")
+  .vid_start(m$lage)
+  testthat::local_mocked_bindings(
+    git_lage = function(repo) list(gren = "main", ren = TRUE, andrade = character(0), fore = 0L, efter = 0L,
+                                   kan_pusha = nekad))
+  s <- anropa(m, "GET", "/api/skicka")$json
+  expect_equal(s$inloggning, "nekad")
+  expect_true(any(startsWith(unlist(s$hinder), "Git är inloggat på GitHub som redisland11")))
+  # Läget vet nu att inloggningen nekades: knappen glömmer den sparade inloggningen.
+  l <- anropa(m, "GET", "/api/lage")$json
+  expect_equal(l$inloggning, "nekad")
+  expect_false(l$kanSkicka)
+  testthat::local_mocked_bindings(
+    git_lage = function(repo) list(gren = "main", ren = TRUE, andrade = character(0), fore = 0L, efter = 0L,
+                                   kan_pusha = TRUE))
+  expect_null(anropa(m, "GET", "/api/skicka")$json$inloggning)
+})
+
 test_that("POST /api/logga-in startar logga_in, och kontrollera-github läser resultatet", {
   m <- api_miljo()
   testthat::local_mocked_bindings(

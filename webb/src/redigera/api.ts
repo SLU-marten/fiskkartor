@@ -68,6 +68,8 @@ export type Skickas = {
   katalog: boolean;
   silhuetter: string[];
   hinder: string[];
+  // Vad GitHub sa om inloggningen, som i Lage: då visar dialogen knappen för att logga in.
+  inloggning?: 'saknas' | 'nekad' | null;
 };
 export type Jobb = {
   id: string;

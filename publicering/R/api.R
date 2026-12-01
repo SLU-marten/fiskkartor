@@ -688,10 +688,16 @@
   list(jobb = .starta_andrande(lage, "publicera", arg))
 }
 
+# Svarar också med vad GitHub sa om inloggningen ("saknas", "nekad" eller null), så att dialogen kan
+# visa knappen för att logga in. Ett problem med inloggningen sparas i läget, så att knappen vet om
+# den sparade inloggningen ska glömmas.
 .api_vad_skickas <- function(req, lage, delar) {
-  s <- vad_skickas(.inst(lage))
+  inst <- .inst(lage)
+  s <- vad_skickas(inst)
+  inloggning <- attr(s$kan_pusha, "inloggning")
+  if (!is.null(inloggning)) .kontrollera_github(lage, inst, s$kan_pusha)
   list(kartor = unname(s$kartor), katalog = isTRUE(s$katalog), silhuetter = I(as.character(s$silhuetter)),
-       hinder = I(as.character(s$hinder)))
+       hinder = I(as.character(s$hinder)), inloggning = inloggning)
 }
 
 .api_skicka <- function(req, lage, delar) {
@@ -774,6 +780,7 @@
 .api_rutter <- function() {
   list(
     .rutt("GET", "^/api/lage$", function(req, lage, delar) .lage_json(lage)),
+    .rutt("GET", "^/api/adress$", function(req, lage, delar) list(adress = .adress(lage))),
     .rutt("PUT", "^/api/installningar$", .api_installningar),
     .rutt("POST", "^/api/valj-mapp$", .api_valj_mapp),
     .rutt("POST", "^/api/valj-filer$", .api_valj_filer),

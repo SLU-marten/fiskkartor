@@ -247,6 +247,51 @@ serva_fil <- function(sokvag, range = NULL, typ = NULL) {
 
 .ar_svar <- function(x) is.list(x) && all(c("status", "headers", "body") %in% names(x))
 
+# Adressen med nyckeln, som startfilen öppnar och knappen Öppna i en annan webbläsare kopierar.
+.adress <- function(lage) sprintf("http://127.0.0.1:%d/?nyckel=%s", lage$port, lage$nyckel)
+
+# Sidan som en webbläsare utan verktygets kaka får: adressen skrevs in för hand eller kopierades från
+# adressfältet (där nyckeln inte står kvar efter starten) till en annan webbläsare.
+.UTAN_NYCKEL_SIDA <- paste(
+  '<!doctype html>',
+  '<html lang="sv">',
+  '<head>',
+  '<meta charset="utf-8">',
+  '<meta name="viewport" content="width=device-width, initial-scale=1">',
+  '<title>Fiskkartor \u2013 redigering</title>',
+  '<style>',
+  'body { font-family: system-ui, sans-serif; max-width: 40rem; margin: 3rem auto; padding: 0 1rem;',
+  '       line-height: 1.5; color: #1f1f1f; background: #ffffff; }',
+  'h1 { font-weight: 400; color: #154734; }',
+  'li { margin-bottom: 0.4rem; }',
+  '</style>',
+  '</head>',
+  '<body>',
+  '<h1>Öppna redigeringsverktyget</h1>',
+  '<p>Den här webbläsaren har inte fått verktygets nyckel, så verktyget visas inte här. Nyckeln står bara',
+  'i adressen som verktyget öppnar själv, inte i adressfältet efteråt.</p>',
+  '<p>Så öppnar du verktyget i den här webbläsaren:</p>',
+  '<ol>',
+  '<li>Gå till verktyget i webbläsaren där det redan är öppet.</li>',
+  '<li>Tryck på <strong>Öppna i en annan webbläsare</strong> längst ner på sidan. Då kopieras adressen.</li>',
+  '<li>Klistra in adressen i adressfältet här och tryck på Enter.</li>',
+  '</ol>',
+  '<p>Är verktyget inte öppet någonstans? Stäng verktygets svarta fönster och dubbelklicka på',
+  '<strong>Redigera fiskkartor</strong> igen.</p>',
+  '</body>',
+  '</html>',
+  sep = "\n")
+
+# 403 med sidan ovan för sidor, och JSON (som gränssnittet läser) för API:t och övriga anrop.
+.utan_nyckel_svar <- function(metod, sokvag, text) {
+  if (!(metod %in% c("GET", "HEAD")) || grepl("^/(api|forhandsvisning|miniatyr)(/|$)", sokvag)) {
+    return(.fel_svar(403L, text))
+  }
+  list(status = 403L,
+       headers = list("Content-Type" = "text/html; charset=utf-8", "Cache-Control" = "no-store"),
+       body = charToRaw(enc2utf8(.UTAN_NYCKEL_SIDA)))
+}
+
 .ui_fil <- function(lage, sokvag) {
   web <- lage$webbmapp
   if (!is.character(web) || length(web) != 1 || is.na(web) || !nzchar(web) || !dir.exists(web)) {
@@ -295,7 +340,7 @@ serva_fil <- function(sokvag, range = NULL, typ = NULL) {
   # 2. Nyckeln blir en kaka
   if (identical(sokvag, "/") && !is.null(.nyckel_i_fragan(.rubrik(req, "QUERY_STRING")))) {
     if (!identical(.nyckel_i_fragan(.rubrik(req, "QUERY_STRING")), lage$nyckel)) {
-      return(.fel_svar(403L, "Fel nyckel. Starta om redigera() och använd adressen som skrivs ut."))
+      return(.utan_nyckel_svar(metod, sokvag, "Fel nyckel. Starta om redigera() och använd adressen som skrivs ut."))
     }
     return(list(status = 302L,
                 headers = list(Location = "/",
@@ -306,7 +351,7 @@ serva_fil <- function(sokvag, range = NULL, typ = NULL) {
 
   # 3. Kakan
   if (!.har_kaka(req, lage$nyckel)) {
-    return(.fel_svar(403L, "Saknar giltig kaka. Öppna adressen som redigera() skrev ut."))
+    return(.utan_nyckel_svar(metod, sokvag, "Saknar giltig kaka. Öppna adressen som redigera() skrev ut."))
   }
 
   # 4. Ändrande anrop kräver X-Fiskkartor
@@ -375,7 +420,7 @@ redigera <- function(port = NULL, oppna = interactive(), installningsfil = .inst
   .vid_start(lage)
   server <- httpuv::startServer("127.0.0.1", port, skapa_app(lage))
   on.exit(httpuv::stopServer(server), add = TRUE)
-  adress <- sprintf("http://127.0.0.1:%d/?nyckel=%s", port, lage$nyckel)
+  adress <- .adress(lage)
   message("Redigeringsverktyget körs på ", adress, "\nStäng fönstret eller tryck Ctrl+C för att avsluta.")
   if (isTRUE(oppna)) utils::browseURL(adress)
   tryCatch(while (TRUE) httpuv::service(250), interrupt = function(i) NULL)

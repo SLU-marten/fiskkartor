@@ -105,6 +105,34 @@ test_that("utan kaka eller med fel Host blir det 403", {
   expect_equal(app$call(gor_req("/", query = "?nyckel=hemlig", host = "evil.example:1234"))$status, 403L)
 })
 
+test_that("en sida utan kaka förklarar hur verktyget öppnas i en annan webbläsare; API:t svarar med JSON", {
+  t <- testlage()
+  app <- skapa_app(t$lage)
+  for (s in list(app$call(gor_req("/")), app$call(gor_req("/kartor")), app$call(gor_req("/", query = "?nyckel=fel")))) {
+    expect_equal(s$status, 403L)
+    expect_match(header(s, "Content-Type"), "^text/html")
+    sida <- rawToChar(s$body)
+    Encoding(sida) <- "UTF-8"
+    expect_match(sida, "Öppna i en annan webbläsare", fixed = TRUE)
+    expect_match(sida, "Redigera fiskkartor", fixed = TRUE)
+    expect_false(grepl("hemlig", sida, fixed = TRUE))
+  }
+  for (s in list(app$call(gor_req("/api/lage")), app$call(gor_req("/miniatyr/0123456789abcdef.png")),
+                 app$call(gor_req("/api/x", metod = "POST", rubriker = list(HTTP_X_FISKKARTOR = "1"))))) {
+    expect_equal(s$status, 403L)
+    expect_match(header(s, "Content-Type"), "^application/json")
+  }
+})
+
+test_that("GET /api/adress ger adressen med nyckeln, bara med kakan", {
+  t <- testlage()
+  app <- skapa_app(t$lage)
+  s <- app$call(gor_req("/api/adress", kaka = kaka_ok))
+  expect_equal(s$status, 200L)
+  expect_equal(jsonlite::fromJSON(rawToChar(s$body))$adress, "http://127.0.0.1:5555/?nyckel=hemlig")
+  expect_equal(app$call(gor_req("/api/adress"))$status, 403L)
+})
+
 test_that("ändrande anrop kräver X-Fiskkartor", {
   t <- testlage()
   app <- skapa_app(t$lage)

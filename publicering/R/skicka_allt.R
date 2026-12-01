@@ -132,11 +132,13 @@
 #' Vad som skickas nu och vad som hindrar det. Ändrar ingenting i repot eller i dataträdet, utom
 #' grundfilerna (.ordna_grund). `kartor`: kartor vars post i dataträdets katalog.json skiljer sig från
 #' (eller saknas i) grenen data; `katalog`: katalogfilerna skiljer sig från origin/main; `silhuetter`:
-#' artnamn med ny eller ändrad silhuett; `hinder`: svenska texter från förkontrollerna.
+#' artnamn med ny eller ändrad silhuett; `hinder`: svenska texter från förkontrollerna; `kan_pusha`:
+#' som i git_lage().
 vad_skickas <- function(inst) {
   remote <- .remote_av(inst$repo)
   nu <- .data_nu(remote)
-  hinder <- c(.hinder_data(inst, nu, remote), .hinder_lage(git_lage(inst$repo)))
+  lage <- git_lage(inst$repo)
+  hinder <- c(.hinder_data(inst, nu, remote), .hinder_lage(lage))
   lokala <- if (!is.null(inst$data) && nzchar(inst$data) &&
                 file.exists(file.path(inst$data, "katalog", "katalog.json"))) {
     .poster_ur_json(readLines(file.path(inst$data, "katalog", "katalog.json"), warn = FALSE, encoding = "UTF-8"))
@@ -148,7 +150,7 @@ vad_skickas <- function(inst) {
   list(kartor = unname(kartor),
        katalog = length(.skilda_filer_mot_main(inst$repo, KATALOG_FILER)) > 0,
        silhuetter = .silhuettnamn_som_skiljer(inst$repo),
-       hinder = unique(hinder))
+       hinder = unique(hinder), kan_pusha = lage$kan_pusha)
 }
 
 `%||%` <- function(a, b) if (is.null(a)) b else a
