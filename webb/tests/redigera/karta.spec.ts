@@ -188,8 +188,9 @@ test('välj en fil visar förhandsvisning, fakta och kontroll', async ({ page })
   const visningar = r!.fragor('POST', '/api/forhandsvisning');
   expect(visningar).toHaveLength(1);
   expect(visningar[0].json).toEqual({ fil: FIL, roll: 'klassad', klasser: '5=Viktigt;10=Mycket viktigt', ofargadeKlasser: null, skalaKalla: null });
+  // Bakgrunden är OpenStreetMap: CARTO ger rutor med "API key required" utan portalens nyckel.
   expect(rutor.length).toBeGreaterThan(0);
-  expect(rutor.filter((u) => u.includes('key='))).toEqual([]);
+  expect(rutor.filter((u) => !u.startsWith('https://tile.openstreetmap.org/'))).toEqual([]);
   await expect(page.getByTestId('legend')).toContainText('Viktigt');
   await expect(page.getByTestId('legend')).toContainText('Mycket viktigt');
 
@@ -438,6 +439,18 @@ const FAKTA_2021 = {
   'POST /api/filfakta': (f: Fraga) => ({ jobb: f.json.fil === PUBLICERAD_RAD.fil_klassad ? 'fakta-torsk' : jobbFor(f.json.fil, 'fakta') }),
   'POST /api/forhandsvisning': (f: Fraga) => ({ jobb: f.json.fil === PUBLICERAD_RAD.fil_klassad ? 'visning-torsk' : jobbFor(f.json.fil, 'visning') }),
 };
+
+test('en art som är skriven utan å, ä, ö får ett förslag på arten med silhuett', async ({ page }) => {
+  const s = { w: 100, h: 40, d: 'M0 0 L100 10 L90 40 L0 30Z' };
+  await oppna(page, '#/ny', { 'GET /api/silhuetter': { Siklöja: s, Torsk: s } });
+  const art = page.getByLabel('Art', { exact: true });
+  await art.fill('Sikloja');
+  await expect(art).toHaveAccessibleDescription(/Silhuett saknas\. Menar du Siklöja\? Den har en silhuett\./);
+  await page.getByRole('button', { name: 'Byt till Siklöja' }).click();
+  await expect(art).toHaveValue('Siklöja');
+  await expect(art).toHaveAccessibleDescription(/Silhuett finns\./);
+  await expect(page.getByRole('button', { name: /^Byt till/ })).toHaveCount(0);
+});
 
 test('id låses för en publicerad karta', async ({ page }) => {
   await oppna(page, KARTA_ADRESS, { 'GET /api/kartor/:id': KARTA_SVAR, ...FAKTA_2021 });

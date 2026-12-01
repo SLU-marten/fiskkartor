@@ -33,6 +33,8 @@
     licenser?: string[];
     /** Text under Art, till exempel "Finns i 4 kartor. Silhuett finns." */
     artinfo?: string | null;
+    /** En art med silhuett som Art bara skiljer sig från med å, ä, ö ("Siklöja" för "Sikloja"). */
+    artforslag?: string | null;
     /** Klasstabellen, eller null när katalogens klasstext inte går att tolka. */
     klasser: Klass[] | null;
     /** Kontinuerliga filer med samma namn som den klassade (POST /api/forslag). */
@@ -56,6 +58,7 @@
     projekt = [],
     licenser = [],
     artinfo = null,
+    artforslag = null,
     klasser,
     kandidater = [],
     endast,
@@ -255,6 +258,11 @@
               <Artikon art={rad.art} livsstadium={rad.livsstadium} kompakt />
             </div>
             {#if artinfo}<span class="hjalp" id="{fid('art')}-hjalp">{artinfo}</span>{/if}
+            {#if artforslag}
+              <button type="button" class="knapp artforslag" id="{fid('art')}-forslag" onclick={() => satt('art', artforslag)}>
+                Byt till {artforslag}
+              </button>
+            {/if}
             {@render felrad('art')}
           </div>
         {/if}
@@ -511,6 +519,9 @@
     margin: 0;
     font-size: 0.8125rem;
     color: var(--dampad);
+  }
+  .artforslag {
+    align-self: flex-start;
   }
   fieldset > .hjalp {
     margin: 4px 0 8px;

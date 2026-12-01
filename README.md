@@ -73,7 +73,12 @@ i datorns vanliga filfönster. Katalogen sparar hela sökvägen; en nätverksenh
 som serverns sökväg (`//server/resurs/...`), så att den är densamma på allas datorer. Originalfilen behövs
 bara när en karta läggs till eller får en ny fil eller nya klassvärden: en publicerad karta vars original
 inte finns på datorn kan ändå ändras och publiceras, eftersom webbplatsen använder de publicerade filerna.
-Förhandsvisningen visar då den publicerade kartan.
+Förhandsvisningen visar då den publicerade kartan. Bakgrunden i förhandsvisningen är OpenStreetMap i grått:
+CARTO, som webbplatsen använder, kräver en nyckel som bara gäller webbplatsens adress.
+
+Skriver du en art utan å, ä eller ö (till exempel Sikloja) och det finns en art med silhuett som bara skiljer
+sig där (Siklöja), föreslår verktyget den stavningen med knappen **Byt till Siklöja**. Annars blir det två
+arter på webbplatsen, och den ena saknar silhuett.
 
 - **Källfiler för äldre kartor** (visas när katalogen har sådana filer, eller när rutan redan har ett
   värde): mappen som äldre kartors filvägar i katalogen är relativa till. De kartor som flyttades från

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { anvandSilhuetter, artnyckel, arVuxen, silhuettFor, type Silhuett } from '../src/lib/arter';
+import { anvandSilhuetter, artnyckel, arVuxen, liknandeArt, silhuettFor, type Silhuett } from '../src/lib/arter';
 import silhuetter from '../src/assets/arter/silhuetter.json';
 
 it('artnyckel hittar arten trots skiftläge, blanksteg och snedstreck', () => {
@@ -16,6 +16,30 @@ it('artnyckel ger null för okänd eller tom art, aldrig en annan art', () => {
   expect(artnyckel('  ')).toBeNull();
   expect(artnyckel(null)).toBeNull();
   expect(artnyckel(undefined)).toBeNull();
+});
+
+it('liknandeArt föreslår arten med silhuett när namnet är skrivet utan å, ä, ö', () => {
+  const s: Silhuett = { w: 2, h: 1, d: 'M0 0' };
+  try {
+    anvandSilhuetter({ Siklöja: s, Gädda: s, Torsk: s });
+    expect(liknandeArt('Sikloja')).toBe('Siklöja');
+    expect(liknandeArt(' sikloja / vendace')).toBe('Siklöja');
+    expect(liknandeArt('Gadda')).toBe('Gädda');
+    // Ett namn med å, ä eller ö, en art utan liknande namn och en tom art ger inget förslag.
+    expect(liknandeArt('Siklöja')).toBeNull();
+    expect(liknandeArt('Torsk')).toBeNull();
+    expect(liknandeArt('Sikl')).toBeNull();
+    expect(liknandeArt('')).toBeNull();
+    expect(liknandeArt(null)).toBeNull();
+    // artnyckel gissar aldrig.
+    expect(artnyckel('Sikloja')).toBeNull();
+    // Har den felstavade arten fått en egen silhuett föreslås ändå stavningen med ö, men inte tvärtom.
+    anvandSilhuetter({ Siklöja: s, Sikloja: s });
+    expect(liknandeArt('Sikloja')).toBe('Siklöja');
+    expect(liknandeArt('Siklöja')).toBeNull();
+  } finally {
+    anvandSilhuetter(silhuetter as Record<string, Silhuett>);
+  }
 });
 
 it('silhuettFor ger artens mått och sökväg', () => {

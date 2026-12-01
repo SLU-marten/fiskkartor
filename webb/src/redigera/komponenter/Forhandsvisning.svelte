@@ -6,7 +6,9 @@
   //
   // - Kartan skapas på nytt för varje ny förhandsvisning ({#key} på adressen), så att den anpassar vyn
   //   efter filen. Är det samma källfil som förut behålls vyn (Kartas `start`).
-  // - CARTO utan nyckel: portalens nyckel gäller bara portalens adresser och ger 403 härifrån.
+  // - Bakgrunden är OpenStreetMap i grått: CARTO ger rutor med "API key required" utan nyckel, och
+  //   portalens nyckel gäller bara portalens adresser.
+  // - Kartan är liten, så teckenförklaringen och värdet under pekaren är mindre än i portalen.
   // - Klassernas färger ritas i webbläsaren, så att kryssa i "Utan färg" syns direkt. En ny COG görs när
   //   filen, rollen, klassernas värden eller skalan ändras (efter en stund, så att inte varje ändring
   //   startar ett jobb). Gjorda förhandsvisningar sparas, så att växla mellan filerna går fort.
@@ -159,6 +161,7 @@
         upplosning={visning.upplosning ?? upplosning ?? 0}
         opacitet={1}
         bakgrund="carto"
+        bakgrundskalla="osm"
         cartoNyckel=""
         dataUrl={adress}
         lang="sv"
@@ -186,12 +189,72 @@
 <style>
   .kartyta {
     position: relative;
-    height: 300px;
+    height: 320px;
     overflow: hidden;
     border: 1px solid var(--kortkant);
     border-radius: 4px;
     background: var(--sida);
     container: kartyta / size;
+  }
+  /* OpenStreetMaps färger tonas ner, så att kartans klasser syns tydligt (som CARTO i portalen). */
+  .kartyta :global(.bakgrund) {
+    filter: grayscale(1) contrast(0.75) brightness(1.12);
+  }
+  /* Teckenförklaringen: liten, uppe till höger, utan rubrik (den finns kvar för skärmläsare). */
+  .kartyta :global(.legend) {
+    top: 0.5rem;
+    right: 0.5rem;
+    bottom: auto;
+    left: auto;
+    min-width: 0;
+    max-width: 55%;
+    padding: 0.3rem 0.5rem 0.2rem;
+    font-size: 0.8125rem;
+    line-height: 1.25;
+  }
+  .kartyta :global(.legend .rubrik) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .kartyta :global(.legend li) {
+    gap: 0.35rem;
+    margin-bottom: 0.15rem;
+  }
+  .kartyta :global(.legend .ruta) {
+    flex: none;
+    width: 0.8rem;
+    height: 0.8rem;
+  }
+  .kartyta :global(.legend .enhet) {
+    margin-bottom: 0.15rem;
+  }
+  .kartyta :global(.legend .skala) {
+    width: 7rem;
+    height: 0.5rem;
+  }
+  .kartyta :global(.legend .steg) {
+    font-size: 0.75rem;
+  }
+  /* Värdet under pekaren: en rad med värdet och SWEREF-koordinaten, nere till vänster ovanför skalan. */
+  .kartyta :global(.pekare) {
+    left: 0.5rem;
+    bottom: 2rem;
+    max-width: calc(100% - 1rem);
+    padding: 0.2rem 0.45rem;
+  }
+  .kartyta :global(.pekare output) {
+    font-size: 0.875rem;
+  }
+  .kartyta :global(.pekare .tips),
+  .kartyta :global(.pekare .koord + .koord) {
+    display: none;
+  }
+  .kartyta :global(.pekare .koord) {
+    font-size: 0.75rem;
   }
   .tom {
     margin: 0;

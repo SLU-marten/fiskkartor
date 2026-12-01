@@ -14,12 +14,15 @@ SILHUETT_FILER <- file.path("webb/src/assets/arter",
   if (isTRUE(ok)) return(TRUE)
   if (isTRUE(tidsgrans)) return(structure(NA, meddelande = .svarar_inte_text()))
   text <- paste(utskrift, collapse = "\n")
+  # Adresser och sökvägar (raden "To <adress>" och allt inom citattecken) tolkas inte: en mapp vars namn
+  # råkar innehålla 403 eller denied är ingen nekad inloggning.
+  text <- gsub("'[^'\n]*'", "''", gsub("(^|\n)To [^\n]*", "\\1", text))
   # SSH utan nyckel ("Permission denied (publickey)") är ingen behörighetsfråga: inloggningen saknas.
   if (grepl("Authentication failed|could not read Username|terminal prompts disabled|interactivity has been disabled|publickey|Host key verification failed",
             text, ignore.case = TRUE)) {
     return(structure(NA, meddelande = .MEDDELANDE_INTE_INLOGGAD, inloggning = "saknas"))
   }
-  if (grepl("403|Permission|denied|not allowed", text, ignore.case = TRUE)) {
+  if (grepl("\\b403\\b|Permission|denied|not allowed", text, ignore.case = TRUE)) {
     konto <- regmatches(text, regexec("denied to ([^ .\n]+)", text))[[1]]
     konto <- if (length(konto) == 2) konto[2] else NA_character_
     return(structure(FALSE, meddelande = .skrivratt_text(konto), inloggning = "nekad", konto = konto))

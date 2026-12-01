@@ -95,6 +95,25 @@ test('arterna visas med silhuett eller Saknar silhuett', async ({ page }) => {
   expect(r!.omatchade).toEqual([]);
 });
 
+test('en art som är skriven utan å, ä, ö och liknar en art med silhuett får ett tips', async ({ page }) => {
+  const t = tillstand();
+  t.arter.push({ namn: 'Gadda', latin: null, antal: 1, silhuett: false }, { namn: 'Sikloja', latin: null, antal: 1, silhuett: true });
+  t.silhuetter['Gädda'] = NY;
+  t.silhuetter['Siklöja'] = NY;
+  t.silhuetter['Sikloja'] = NY;
+  await oppna(page, {}, t);
+  await lista(page).getByRole('button', { name: /^Gadda/ }).click();
+  await expect(page.getByRole('heading', { level: 2, name: 'Gadda' })).toBeVisible();
+  await expect(page.locator('#art-liknande')).toHaveText(
+    'Gädda finns också, med silhuett. Är det samma art är namnet stavat utan å, ä eller ö: ändra Art till Gädda på kartans sida, så blir det inte två arter på webbplatsen.',
+  );
+  // Också när den felstavade arten har fått en egen silhuett.
+  await lista(page).getByRole('button', { name: /Sikloja/ }).click();
+  await expect(page.locator('#art-liknande')).toContainText('Siklöja finns också, med silhuett.');
+  await lista(page).getByRole('button', { name: /^Blåvitling/ }).click();
+  await expect(page.locator('#art-liknande')).toHaveCount(0);
+});
+
 test('en uppladdad bild visar silhuetten, kontrollen och ikonerna', async ({ page }) => {
   await oppna(page);
   await lista(page).getByRole('button', { name: /Hälleflundra/ }).click();
