@@ -54,17 +54,25 @@ ligger kvar på datorn tills du trycker på **Skicka till webbplatsen**.
 
 ### Första gången
 
-Första gången frågar verktyget var tre mappar ligger. Det görs en gång på varje dator, och du kan ändra
-dem senare under **Inställningar** längst ner på sidan.
+Första gången frågar verktyget var repot och dataträdet ligger. Det görs en gång på varje dator, och du
+kan ändra det senare under **Inställningar** längst ner på sidan.
 Repot är redan ifyllt med mappen som startfilen ligger i. På Windows och macOS finns en **Bläddra …**-knapp
 bredvid varje ruta, som öppnar datorns vanliga mappfönster (det kan hamna bakom webbläsaren).
 
 - **Repo:** mappen där du klonat fiskkartor från GitHub (den med `katalog/katalog.xlsx`).
-- **Källfiler:** mappen på den gemensamma disken där kartornas rasterfiler (`.tif`) ligger. Filerna får ligga
-  i undermappar hur djupt som helst, men alla under den här mappen: katalogen sparar filvägarna relativt den.
 - **Dataträd:** en mapp utanför repot, till exempel bredvid det, där de publicerade kartfilerna ligger.
   Finns den inte (eller är den tom) hämtar verktyget dataträdet dit från GitHub, vilket syns som "Hämtar
   dataträdet" överst på sidan. Dataträdet får inte ligga i repot.
+
+Rasterfilerna (`.tif`) väljer du var som helst när du lägger till en karta, på din dator eller på servern,
+i datorns vanliga filfönster. Katalogen sparar hela sökvägen; en nätverksenhet (till exempel `S:`) sparas
+som serverns sökväg (`//server/resurs/...`), så att den är densamma på allas datorer. Originalfilen behövs
+bara när en karta läggs till eller får en ny fil eller nya klassvärden: en publicerad karta vars original
+inte finns på datorn kan ändå ändras och publiceras, eftersom webbplatsen använder de publicerade filerna.
+
+- **Källfiler** (visas bara om den redan har ett värde): en mapp som äldre kartors filvägar i katalogen är
+  relativa till. Den behövs inte för nya kartor och kan lämnas tom. På Linux, där det inte finns något
+  filfönster, väljer du filerna i den här mappen i verktygets egen filbläddrare.
 
 Vid varje start hämtar verktyget det senaste från `main`, så att du ser andras ändringar.
 
@@ -73,14 +81,15 @@ Vid varje start hämtar verktyget det senaste från `main`, så att du ser andra
 - **Kartor:** alla kartor med art, projekt, år, version och status. Sök på titel, art, id eller projekt,
   och filtrera på projekt och status. Markera kartor för att **Ändra fält** i alla på en gång eller
   **Dölj markerade** (de försvinner från webbplatsen när du skickar).
-- **Ny karta:** välj den klassade filen i filbläddraren. Verktyget visar filens fakta och kontroll och
+- **Ny karta:** välj den klassade filen med **Välj fil**. Verktyget visar filens fakta och kontroll och
   en förhandsvisning i portalens karta, och fyller i förslag ur filnamnet och från andra kartor över
   samma art (märkta som förslag). Det som saknas står i rött i översikten. **Spara utkast** sparar utan
   att kartan syns på webbplatsen; **Publicera** gör kartans filer i dataträdet.
 - **En karta** (klicka på titeln i listan): samma formulär. En publicerad karta behåller sin adress (id),
   och en ny källfil ger en ny version (v2, v3 …).
 - **Ny omgång:** många filer på en gång, med det som är gemensamt ifyllt en gång och resten per fil.
-  **Fyll i från Excel** läser uppgifterna ur en tabell.
+  I filfönstret väljer du flera filer i samma mapp; filer i andra mappar lägger du till med **Lägg till
+  filer**. **Fyll i från Excel** läser uppgifterna ur en tabell.
 - **Ändra fält** (från markerade kartor): fyll bara i de fält som ska ändras; tomma fält rörs inte.
   **Förhandsvisa ändringar** visar före och efter för varje karta innan du sparar.
 - **Arter:** arterna i katalogen. För en art som saknar silhuett laddar du upp bilden från Artfakta,
@@ -88,8 +97,8 @@ Vid varje start hämtar verktyget det senaste från `main`, så att du ser andra
 
 Status i listan: **Utkast** (sparad, inte publicerad), **Publicerad** (som på webbplatsen), **Inte
 skickad** (publicerad här men inte skickad), **Ändrad** (raden eller filen har ändrats sedan kartan
-publicerades: publicera igen), **Dold**, **Fel i raden** och **Kontrolleras** (källfilen kontrolleras, eller
-den gemensamma disken nås inte).
+publicerades: publicera igen), **Dold**, **Fel i raden** och **Kontrolleras** (verktyget räknar ut om
+källfilen har ändrats).
 
 ### Skicka och Börja om
 
@@ -125,7 +134,8 @@ Att skicka, börja om och hämta dataträdet går inte att avbryta, eftersom Git
 | Verktyget installeras redan i ett annat fönster. | Vänta tills det andra fönstret är klart. Finns inget annat fönster (en installation avbröts nyss), vänta tio minuter och försök igen. |
 | Installationen av redigeringsverktyget misslyckades. | Läs meddelandena ovanför i fönstret. Saknas ett paket, starta igen och svara `j`. |
 | Redigeringsverktyget stannade: … | Läs förklaringen efter kolonet, rätta och starta igen. |
-| Den gemensamma disken (…) går inte att nå. | Anslut disken (eller VPN). Verktyget fungerar ändå, men kartornas källfiler står som Kontrolleras. |
+| Den gemensamma disken (…) går inte att nå. | Gäller mappen Källfiler i **Inställningar**. Anslut disken (eller VPN), eller töm rutan om du inte behöver den. Publicerade kartor fungerar ändå. |
+| … behöver originalfilen, men hittar inte … | Kartan ska få en ny version eller nya klassvärden, och då behövs originalet. Tryck **Byt fil** på kartans sida och välj filen. |
 | Git är inte inloggat mot GitHub på den här datorn, så du kan inte skicka till webbplatsen. | Tryck på **Logga in på GitHub** och logga in i fönstret som öppnas (det kan ligga bakom webbläsaren). Sedan minns datorn inloggningen. |
 | GitHub svarade inte inom 30 sekunder. | Nätet når inte GitHub (svagt wifi, VPN). Du kan arbeta som vanligt och skicka när nätet fungerar. |
 | Git är inloggat på GitHub som …, som inte får skicka till fiskkartor. | Tryck på **Logga in med ett annat konto** och logga in med ditt eget konto, eller be Mårten lägga till kontot som medarbetare på GitHub-repot. |

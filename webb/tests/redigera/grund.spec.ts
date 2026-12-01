@@ -1,7 +1,7 @@
 // Gränssnittets grund: inställningar, sidhuvudet, Skicka-dialogen och API-anropen.
 import { expect, test } from '@playwright/test';
 import { KATALOG_KOLUMNER, type KartRad, type Rad, type Status } from '../../src/redigera/api';
-import { foljd, granska, jobb, jobbForlopp, lage, startaRedigering, svar, type Redigering } from './hjalp';
+import { foljd, granska, jobb, jobbForlopp, lage, startaRedigering, svar, type Fraga, type Redigering } from './hjalp';
 
 let r: Redigering | undefined;
 test.afterEach(async () => {
@@ -494,6 +494,28 @@ test('Bläddra öppnar datorns mappdialog och fyller i den valda mappen', async 
   await page.getByRole('button', { name: 'Bläddra efter repot' }).click();
   await expect(page.getByRole('alert')).toContainText('Mappdialogen gick inte att öppna');
   await expect(page.getByLabel('Repo', { exact: true })).toHaveValue('C:/fiskkartor');
+});
+
+test('med datorns filfönster behövs ingen mapp för källfiler', async ({ page }) => {
+  r = await startaRedigering(page, {
+    'GET /api/lage': lage({ installningar: null, mappdialog: true, startrepo: 'C:/fiskkartor' }),
+    'PUT /api/installningar': (f: Fraga) => lage({ mappdialog: true, installningar: { repo: f.json.repo, filrot: f.json.filrot, data: f.json.data } }),
+  });
+  await page.goto(r.adress);
+  await expect(page.getByLabel(/^Källfiler/)).toHaveCount(0);
+  await page.getByLabel('Dataträd', { exact: true }).fill('C:/fiskkartor-data');
+  await page.getByRole('button', { name: 'Spara inställningarna' }).click();
+  await expect.poll(() => r!.fragor('PUT', '/api/installningar').length).toBe(1);
+  expect(r.fragor('PUT', '/api/installningar')[0].json).toEqual({ repo: 'C:/fiskkartor', filrot: '', data: 'C:/fiskkartor-data' });
+});
+
+test('en sparad mapp för källfiler visas, behövs oftast inte och går att tömma', async ({ page }) => {
+  r = await startaRedigering(page, { 'GET /api/lage': lage({ mappdialog: true }), 'GET /api/kartor': { kartor: [], jobb: null } });
+  await page.goto(r.adress + '#/installningar');
+  const filrot = page.getByLabel('Källfiler (behövs oftast inte)');
+  await expect(filrot).toHaveValue('N:/kartor');
+  await expect(filrot).not.toHaveAttribute('required', '');
+  await expect(filrot).toHaveAccessibleDescription(/Nya rasterfiler väljer du var som helst/);
 });
 
 test('Logga in med ett annat konto öppnar GitHubs inloggning och läser läget efteråt', async ({ page }) => {

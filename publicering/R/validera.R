@@ -28,17 +28,45 @@ KRAVDA_KOLUMNER <- c("id", "titel", "projekt", "kalla", "citering", "ar", "licen
   aktuell
 }
 
-# Sant när en källfils sökväg (ur katalogen eller gränssnittet) är relativ till filrot: inte absolut,
-# ingen enhetsbokstav, ingen UNC-sökväg och ingen del som är "..". Bara texten prövas; inget läses.
+# Källfilernas sökvägar i katalogen är antingen absoluta (valda i datorns filfönster, var som helst:
+# C:/..., //server/..., /Users/...) eller relativa till filrot (äldre kartor). Ingen del får vara "..".
+.ar_absolut <- function(f) grepl("^(/|[A-Za-z]:/)", gsub("\\\\", "/", f))
+
+# Sant när en källfils sökväg (ur katalogen eller gränssnittet) är giltig: ingen del är "..". Bara
+# texten prövas; inget läses.
 .sakert_relativ <- function(rel) {
   rel <- gsub("\\\\", "/", rel)
-  !grepl("^(/|[A-Za-z]:)", rel) && !any(strsplit(rel, "/", fixed = TRUE)[[1]] == "..")
+  !any(strsplit(rel, "/", fixed = TRUE)[[1]] == "..")
 }
 
 .utanfor_filrot_text <- function(kolumn, rel) {
-  sprintf("%s: sökvägen %s ligger utanför filmappen (filrot). Ange en sökväg under filmappen, utan .. och utan enhetsbokstav.",
-          kolumn, rel)
+  sprintf("%s: sökvägen %s får inte innehålla '..'. Välj filen i filfönstret i stället.", kolumn, rel)
 }
+
+# Sant för en sökväg till en .tif- eller .tiff-fil (utan hänsyn till skiftläge).
+.ar_tif <- function(f) grepl("\\.tiff?$", f, ignore.case = TRUE)
+
+.inte_tif_text <- function(kolumn, f) sprintf("%s: %s är inte en .tif- eller .tiff-fil", kolumn, f)
+
+#' Var en källfil ligger: en absolut sökväg används som den är, en relativ läggs under `filrot`. Hittar
+#' också filer vars namn på disken har en annan Unicode-form (NFD från macOS). NA när en relativ sökväg
+#' inte har någon filrot att utgå från. Ger annars den naiva sökvägen när filen inte finns.
+.kallsokvag <- function(filrot, f) {
+  if (length(f) != 1 || is.na(f) || !nzchar(f)) return(NA_character_)
+  f <- gsub("\\\\", "/", f)
+  if (.ar_absolut(f)) {
+    if (file.exists(f)) return(f)
+    rot <- regmatches(f, regexpr("^(//[^/]+/[^/]+/|[A-Za-z]:/|/)", f))
+    if (!length(rot)) return(f)
+    if (rot == "/") return(sub("^//+", "/", .hitta_fil("/", substring(f, 2))))
+    return(.hitta_fil(sub("/$", "", rot), substring(f, nchar(rot) + 1)))
+  }
+  if (is.null(filrot) || length(filrot) != 1 || is.na(filrot) || !nzchar(filrot)) return(NA_character_)
+  .hitta_fil(filrot, f)
+}
+
+# Sant när källfilen finns (och är en fil).
+.kalla_finns <- function(sokvag) !is.na(sokvag) && file.exists(sokvag) && !dir.exists(sokvag)
 
 #' Tolkar klasstexten "5=Viktigt;10=Mycket viktigt" till en tabell, sorterad efter värde.
 #' `ofargade` är en lista med värden (";" eller ",") som visas utan färg.
@@ -75,7 +103,9 @@ tolka_klasser <- function(text, ofargade = NA_character_) {
 #' Kontrollerar en katalograd (en rad från `las_katalog()`).
 #' Ger svenska felmeddelanden, eller `character(0)` när raden är i ordning.
 #' Dolda rader utan filer kontrolleras inte, de publiceras aldrig.
-validera_rad <- function(rad, filrot) {
+#' Med `saknas_ok` (en publicerad karta) är en källfil som inte hittas inget fel: webbplatsen använder
+#' de publicerade kopiorna, och originalet behövs bara för en ny version.
+validera_rad <- function(rad, filrot, saknas_ok = FALSE) {
   stopifnot(is.data.frame(rad), nrow(rad) == 1)
   v <- function(k) rad[[k]][[1]]
   cellfel <- if ("cellfel" %in% names(rad)) v("cellfel") else NA_character_
@@ -105,9 +135,13 @@ validera_rad <- function(rad, filrot) {
     f <- v(k)
     if (!.tom(f) && !.sakert_relativ(f)) {
       fel <- c(fel, .utanfor_filrot_text(k, f))
-    } else if (!.tom(f)) {
-      sokvag <- .hitta_fil(filrot, f)
-      if (!file.exists(sokvag)) fel <- c(fel, sprintf("%s: hittar inte filen %s", k, sokvag))
+    } else if (!.tom(f) && !.ar_tif(f)) {
+      fel <- c(fel, .inte_tif_text(k, f))
+    } else if (!.tom(f) && !isTRUE(saknas_ok)) {
+      sokvag <- .kallsokvag(filrot, f)
+      if (!.kalla_finns(sokvag)) {
+        fel <- c(fel, sprintf("%s: hittar inte filen %s", k, if (is.na(sokvag)) f else sokvag))
+      }
     }
   }
   klasser <- tryCatch(tolka_klasser(v("klasser"), v("ofargade_klasser")),

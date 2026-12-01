@@ -9,7 +9,7 @@
   import { KATALOG_KOLUMNER, type KatalogKolumn } from '../api';
   import { mappAv, medVarden, skrivKlasser, tolkaKlasser } from '../kartrad';
   import type { Radvy } from '../omgang';
-  import Filbladdrare from './Filbladdrare.svelte';
+  import Filval from './Filval.svelte';
   import Formular from './Formular.svelte';
 
   type Props = {
@@ -104,7 +104,7 @@
 </dialog>
 
 {#if bladdrare}
-  <Filbladdrare
+  <Filval
     rubrik="Välj den kontinuerliga filen"
     start={mappAv(vy.rad.fil_kontinuerlig ?? vy.rad.fil_klassad)}
     onvalj={([fil]) => onandra('fil_kontinuerlig', fil)}

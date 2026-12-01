@@ -8,7 +8,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { KATALOG_KOLUMNER, type Filfakta, type Forslag, type Jobb, type KartRad, type Rad, type Status } from '../../src/redigera/api';
 import { cartoTom, TOM_PNG, vantaKarta } from '../hjalp';
-import { fil, granska, jobbForlopp, startaRedigering, svar, type Fraga, type Redigering, type Svar } from './hjalp';
+import { fil, foljd, granska, jobbForlopp, lage, startaRedigering, svar, type Fraga, type Redigering, type Svar } from './hjalp';
 
 const FIXTURER = resolve(dirname(fileURLToPath(import.meta.url)), '../fixtures');
 const KLASSAD = 'aaaaaaaaaaaaaaaa';
@@ -682,6 +682,43 @@ test('Välj andra filer behåller raderna och frågar innan något försvinner',
   await page.getByRole('button', { name: 'Fortsätt' }).click();
   await expect(page.locator('tbody tr')).toHaveCount(1);
   await expect(page.getByLabel(BLAVITLING, { exact: true })).toBeVisible();
+});
+
+test('med datorns filfönster väljs filerna var som helst, och filer i andra mappar läggs till', async ({ page }) => {
+  const server = '//slu.se/fiskkartor/NMK Trål';
+  const lokalt = 'C:/Users/marten/Kartor';
+  await oppna(page, {
+    'GET /api/lage': lage({ mappdialog: true }),
+    'POST /api/valj-filer': foljd(
+      { filer: [`${server}/${TORSK}`, `${server}/${KOLJA}`], ovriga: ['notering.txt'] },
+      { filer: [`${lokalt}/${GADDA}`], ovriga: [] },
+      { filer: [], ovriga: [] },
+    ),
+  });
+  await expect(page.getByText('Välj de klassade filerna för omgången, på din dator eller på servern.')).toBeVisible();
+  await page.getByRole('button', { name: 'Välj filer', exact: true }).click();
+  const ruta = page.getByRole('dialog', { name: 'Välj de klassade filerna' });
+  await expect(ruta.getByRole('alert')).toHaveText('notering.txt hoppades över. Bara .tif- och .tiff-filer kan väljas.');
+  await expect(page.getByRole('heading', { level: 1, name: 'Ny omgång: 2 filer' })).toBeVisible();
+  await ruta.getByRole('button', { name: 'OK' }).click();
+  await expect(ruta).toHaveCount(0);
+  expect(r!.fragor('POST', '/api/valj-filer')[0].json).toEqual({ rubrik: 'Välj de klassade filerna', flera: true, start: null });
+
+  // Lägg till filer behåller raderna och lägger de nya efter, och börjar i den första filens mapp.
+  await page.getByRole('button', { name: 'Lägg till filer' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Ny omgång: 3 filer' })).toBeVisible();
+  await expect(page.locator('#h-steg2')).toBeFocused();
+  expect(r!.fragor('POST', '/api/valj-filer')[1].json).toEqual({ rubrik: 'Lägg till klassade filer', flera: true, start: server });
+  expect(r!.fragor('POST', '/api/forslag').map((f) => f.json.filer)).toEqual([[`${server}/${TORSK}`, `${server}/${KOLJA}`], [`${lokalt}/${GADDA}`]]);
+
+  // Avbryter man filfönstret ändras inget, och fokus går tillbaka till knappen.
+  await page.getByRole('button', { name: 'Lägg till filer' }).click();
+  await expect(page.getByRole('button', { name: 'Lägg till filer' })).toBeFocused();
+  await expect(page.getByRole('heading', { level: 1, name: 'Ny omgång: 3 filer' })).toBeVisible();
+  await page.getByLabel('Citering').fill('Florin m fl 2025');
+  await page.getByRole('button', { name: 'Fortsätt' }).click();
+  await expect(page.locator('tbody tr')).toHaveCount(3);
+  expect(r!.fragor('GET', '/api/filer')).toEqual([]);
 });
 
 test('de gemensamma klasserna får filernas värden, och ett värde utan namn stoppar Publicera', async ({ page }) => {

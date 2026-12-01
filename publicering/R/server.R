@@ -204,6 +204,8 @@ serva_fil <- function(sokvag, range = NULL, typ = NULL) {
   lage$konto <- NULL
   lage$inloggningstext <- NULL
   lage$loggar_in <- NULL
+  # Mappen där filfönstret senast valde rasterfiler: där börjar det nästa gång (NULL: inte än).
+  lage$filmapp <- NULL
   # Det senaste ändrande jobbet och jobbet hasha som servern har startat, hasha-jobbets filer och de
   # källfiler (sökväg, storlek, ändringstid) som inte ska hashas igen (se .starta_hasha()).
   lage$andrande_jobb <- NULL

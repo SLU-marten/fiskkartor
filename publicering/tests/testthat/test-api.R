@@ -702,7 +702,8 @@ test_that("GET /api/lage när filrot saknas", {
   s <- anropa(m, "GET", "/api/kartor")
   expect_equal(s$status, 200L)
   k <- per_id(s$json$kartor)
-  expect_equal(k[[TORSK]]$status, "kontrolleras")
+  # Den publicerade kartan behöver inte sitt original: webbplatsen använder de publicerade filerna.
+  expect_equal(k[[TORSK]]$status, "publicerad")
   expect_length(k[[TORSK]]$fel, 0)
   expect_equal(k[[GADDA]]$status, "utkast")
   expect_null(s$json$jobb)
@@ -843,30 +844,24 @@ test_that("ett hasha-jobb som inte blev klart startas inte om och om igen", {
   expect_null(anropa(m, "GET", "/api/kartor")$json$jobb)
 })
 
-test_that("sökvägar utanför filrot i en rad ger 400, också när disken inte nås", {
+test_that("en sökväg med .. eller till något annat än .tif i en rad ger 400, också när disken inte nås", {
   m <- api_miljo()
   writeLines("x", file.path(m$rot, "utanfor.tif"))
   g <- anropa(m, "GET", paste0("/api/kartor/", GADDA))$json
-  for (p in c("../utanfor.tif", "a/../../utanfor.tif", "/etc/passwd", "C:\\x.tif", "C:x.tif",
-              "\\\\server\\delad\\x.tif", "//server/delad/x.tif")) {
+  fall <- c("../utanfor.tif" = "sökvägen", "a/../../utanfor.tif" = "sökvägen", "C:\\a\\..\\x.tif" = "sökvägen",
+            "//server/delad/../x.tif" = "sökvägen", "/etc/passwd" = "är inte en .tif", "karta.png" = "är inte en .tif")
+  for (p in names(fall)) {
     for (k in c("fil_klassad", "fil_kontinuerlig")) {
       rad <- g$rad
       rad[[k]] <- p
       s <- anropa(m, "PUT", paste0("/api/kartor/", GADDA), list(rad = rad, grund = g$rad))
       expect_equal(s$status, 400L, info = p)
-      expect_match(s$json$fel, paste0(k, ": sökvägen"), fixed = TRUE)
+      expect_match(s$json$fel, paste0(k, ": "), fixed = TRUE)
+      expect_match(s$json$fel, fall[[p]], fixed = TRUE)
       expect_equal(anropa(m, "POST", "/api/kontrollera", list(rad = rad))$status, 400L, info = p)
     }
   }
   expect_equal(las_katalog(m$katalog)$fil_klassad[2], MILJO_GADDA)
-
-  # en symlänk ut ur filrot
-  if (.Platform$OS.type != "windows" && file.symlink(m$rot, file.path(m$filrot, "lank"))) {
-    rad <- g$rad
-    rad$fil_klassad <- "lank/utanfor.tif"
-    expect_equal(anropa(m, "PUT", paste0("/api/kartor/", GADDA), list(rad = rad, grund = g$rad))$status, 400L)
-    expect_equal(anropa(m, "POST", "/api/kontrollera", list(rad = rad))$status, 400L)
-  }
 
   # disken nås inte: ett utkast med en vanlig sökväg sparas, en sökväg med .. vägras ändå
   jsonlite::write_json(list(repo = m$repo, filrot = file.path(m$rot, "borta"), data = m$data),
@@ -880,7 +875,7 @@ test_that("sökvägar utanför filrot i en rad ger 400, också när disken inte 
   expect_equal(anropa(m, "PUT", paste0("/api/kartor/", GADDA), list(rad = rad, grund = g2$rad))$status, 400L)
 })
 
-test_that("en sökväg utanför filrot i Excel blir fel i status och hashas aldrig", {
+test_that("en sökväg med .. i Excel blir fel i status och hashas aldrig", {
   m <- api_miljo()
   writeLines("x", file.path(m$rot, "utanfor.tif"))
   df <- las_katalog(m$katalog)
@@ -893,7 +888,7 @@ test_that("en sökväg utanför filrot i Excel blir fel i status och hashas aldr
   for (id in c(TORSK, GADDA)) {
     fel <- unlist(k[[id]]$fel)
     expect_equal(k[[id]]$status, "fel")
-    expect_true(any(grepl("ligger utanför filmappen", fel, fixed = TRUE)))
+    expect_true(any(grepl("får inte innehålla '..'", fel, fixed = TRUE)))
     expect_false(any(grepl("hittar inte filen", fel, fixed = TRUE)))
   }
   cache <- file.path(m$cachemapp, "kallhash.json")
@@ -1111,4 +1106,113 @@ test_that("POST /api/logga-in startar logga_in, och kontrollera-github läser re
   expect_true(l$kanSkicka)
   expect_null(l$inloggning)
   expect_false(any(grepl("redisland11", unlist(l$meddelanden), fixed = TRUE)))
+})
+
+# ---- Rasterfiler var som helst ----------------------------------------------------------------------
+
+test_that("en hel sökväg till en .tif utanför filrot sparas, kontrolleras, läses och hashas", {
+  m <- api_miljo()
+  annan <- file.path(m$rot, "server", "Abborre lek.tif")
+  .miljo_raster(annan, c(5, 10))
+  g <- anropa(m, "GET", paste0("/api/kartor/", GADDA))$json
+  rad <- g$rad
+  rad$fil_klassad <- annan
+  expect_equal(anropa(m, "POST", "/api/kontrollera", list(rad = rad))$json$fel, list())
+  expect_equal(anropa(m, "PUT", paste0("/api/kartor/", GADDA), list(rad = rad, grund = g$rad))$status, 200L)
+  expect_equal(las_katalog(m$katalog)$fil_klassad[2], annan)
+  id <- anropa(m, "POST", "/api/filfakta", list(fil = annan))$json$jobb
+  svar <- anropa(m, "GET", paste0("/api/jobb/", id))$json
+  expect_equal(svar$tillstand, "klar")
+  expect_true(svar$resultat$finns)
+  expect_equal(unlist(svar$resultat$varden), c(5, 10))
+  # Utkastet hashas inte, men en karta som inte är utkast gör det.
+  df <- las_katalog(m$katalog)
+  df$utkast[2] <- FALSE
+  df$visas[2] <- TRUE
+  skriv_katalog(df, m$katalog)
+  s <- anropa(m, "GET", "/api/kartor")
+  expect_false(is.null(s$json$jobb))
+  expect_true(annan %in% names(jsonlite::read_json(file.path(m$cachemapp, "kallhash.json"))))
+})
+
+test_that("bara .tif-filer läses via hela sökvägar, och en fil som saknas är inget fel i anropet", {
+  m <- api_miljo()
+  writeLines("hemligt", file.path(m$rot, "hemligt.txt"))
+  expect_equal(anropa(m, "POST", "/api/filfakta", list(fil = file.path(m$rot, "hemligt.txt")))$status, 400L)
+  expect_equal(anropa(m, "POST", "/api/forhandsvisning", list(fil = file.path(m$rot, "hemligt.txt"), roll = "klassad"))$status, 400L)
+  saknas <- file.path(m$rot, "finns-inte.tif")
+  id <- anropa(m, "POST", "/api/filfakta", list(fil = saknas))$json$jobb
+  svar <- anropa(m, "GET", paste0("/api/jobb/", id))$json
+  expect_equal(svar$tillstand, "klar")
+  expect_false(svar$resultat$finns)
+  expect_equal(anropa(m, "POST", "/api/forhandsvisning", list(fil = saknas, roll = "klassad"))$status, 404L)
+})
+
+test_that("en publicerad karta behöver inte sitt original, men en nyvald fil måste finnas", {
+  m <- api_miljo()
+  unlink(file.path(m$filrot, MILJO_TORSK))
+  k <- per_id(anropa(m, "GET", "/api/kartor")$json$kartor)
+  expect_equal(k[[TORSK]]$status, "publicerad")
+  expect_length(k[[TORSK]]$fel, 0)
+  g <- anropa(m, "GET", paste0("/api/kartor/", TORSK))$json
+  expect_equal(anropa(m, "POST", "/api/kontrollera", list(rad = g$rad))$json$fel, list())
+  rad <- g$rad
+  rad$fil_klassad <- file.path(m$rot, "ny-finns-inte.tif")
+  fel <- unlist(anropa(m, "POST", "/api/kontrollera", list(rad = rad))$json$fel)
+  expect_true(any(grepl("hittar inte filen", fel, fixed = TRUE)))
+})
+
+test_that("inställningarna går att spara utan mapp för källfiler", {
+  m <- api_miljo()
+  s <- anropa(m, "PUT", "/api/installningar", list(repo = m$repo, filrot = "", data = m$data))
+  expect_equal(s$status, 200L)
+  expect_identical(s$json$installningar$filrot, "")
+  expect_false(any(grepl("gemensamma disken", unlist(s$json$meddelanden), fixed = TRUE)))
+  k <- per_id(anropa(m, "GET", "/api/kartor")$json$kartor)
+  expect_equal(k[[TORSK]]$status, "publicerad")
+  f <- anropa(m, "GET", "/api/filer")
+  expect_equal(f$status, 400L)
+  expect_match(f$json$fel, "Ingen mapp för källfiler", fixed = TRUE)
+  # Utan källfilsmapp kan en relativ sökväg inte hittas: kartan får ett fel om den inte är publicerad.
+  g <- anropa(m, "GET", paste0("/api/kartor/", GADDA))$json
+  fel <- unlist(anropa(m, "POST", "/api/kontrollera", list(rad = g$rad))$json$fel)
+  expect_true(any(grepl("hittar inte filen", fel, fixed = TRUE)))
+})
+
+test_that("POST /api/valj-filer öppnar filfönstret, sållar bort annat än .tif och minns mappen", {
+  m <- api_miljo()
+  anrop <- list()
+  svar <- list(c("S:/Kartor/Abborre lek.tif", "S:/Kartor/notering.txt", "S:/Kartor/Gös.TIFF"), character(0))
+  testthat::local_mocked_bindings(
+    .mappdialog_finns = function() TRUE,
+    valj_filer = function(start, rubrik, flera) {
+      anrop[[length(anrop) + 1]] <<- list(start = start, rubrik = rubrik, flera = flera)
+      if (length(anrop) <= length(svar)) svar[[length(anrop)]] else character(0)
+    }
+  )
+  s <- anropa(m, "POST", "/api/valj-filer", list(flera = TRUE, rubrik = "Välj filerna"))
+  expect_equal(s$status, 200L)
+  expect_equal(unlist(s$json$filer), c("S:/Kartor/Abborre lek.tif", "S:/Kartor/Gös.TIFF"))
+  expect_equal(unlist(s$json$ovriga), "notering.txt")
+  expect_true(anrop[[1]]$flera)
+  expect_identical(anrop[[1]]$rubrik, "Välj filerna")
+  # Utan start börjar fönstret i filrot (S:/Kartor finns inte här).
+  expect_identical(anrop[[1]]$start, m$filrot)
+  # En relativ start läggs under filrot, och en fil ger sin mapp.
+  s <- anropa(m, "POST", "/api/valj-filer", list(start = MILJO_TORSK))
+  expect_equal(s$status, 200L)
+  expect_match(s$text, '"filer":[]', fixed = TRUE)
+  expect_false(anrop[[2]]$flera)
+  expect_identical(anrop[[2]]$start, m$filrot)
+  # Mappen där filer senast valdes går före filrot.
+  m$lage$filmapp <- m$rot
+  anropa(m, "POST", "/api/valj-filer", list())
+  expect_identical(anrop[[3]]$start, m$rot)
+})
+
+test_that("POST /api/valj-filer ger 400 där det inte finns något filfönster", {
+  m <- api_miljo()
+  testthat::local_mocked_bindings(.mappdialog_finns = function() FALSE)
+  s <- anropa(m, "POST", "/api/valj-filer", list(flera = TRUE))
+  expect_equal(s$status, 400L)
 })

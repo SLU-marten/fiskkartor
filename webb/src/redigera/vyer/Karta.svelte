@@ -50,7 +50,7 @@
     type FelPost,
   } from '../kartrad';
   import Faktaruta from '../komponenter/Faktaruta.svelte';
-  import Filbladdrare from '../komponenter/Filbladdrare.svelte';
+  import Filval from '../komponenter/Filval.svelte';
   import Formular from '../komponenter/Formular.svelte';
   import Forhandsvisning from '../komponenter/Forhandsvisning.svelte';
   import Oversikt from '../komponenter/Oversikt.svelte';
@@ -463,7 +463,9 @@
             </div>
           {:else}
             <div class="filnamn">Ingen fil är vald.</div>
-            <div class="filinfo">Välj den klassade filen på den gemensamma disken.</div>
+            <div class="filinfo">
+              {lagestate.lage?.mappdialog ? 'Välj den klassade filen, på din dator eller på servern.' : 'Välj den klassade filen på den gemensamma disken.'}
+            </div>
           {/if}
         </div>
         <button
@@ -482,6 +484,11 @@
       {/if}
       {#if nyVersion}
         <p class="notis">Kartan får en ny version (v{nastaVersion(publicerad, version)}) när den publiceras. Den gamla versionen finns kvar.</p>
+      {:else if publicerad && filer.klassad.fakta?.finns === false}
+        <p class="notis" id="original-saknas">
+          Originalfilen hittas inte på den här datorn. Det gör inget: webbplatsen använder de publicerade filerna, så du kan ändra uppgifterna och publicera.
+          Ska kartan få nya klassvärden eller en ny fil väljer du filen med Byt fil.
+        </p>
       {/if}
       {#if rad.fil_kontinuerlig}
         <fieldset class="vaxla">
@@ -572,7 +579,7 @@
 {/if}
 
 {#if bladdrare}
-  <Filbladdrare
+  <Filval
     rubrik={bladdrare === 'klassad' ? 'Välj den klassade filen' : 'Välj den kontinuerliga filen'}
     start={mappAv(bladdrare === 'klassad' ? rad.fil_klassad : (rad.fil_kontinuerlig ?? rad.fil_klassad))}
     onvalj={([fil]) => {

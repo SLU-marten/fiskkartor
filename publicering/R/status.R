@@ -15,41 +15,35 @@
   rel[!is.na(rel)]
 }
 
-# Hashen för en källfil. `hashar` är nycklad på sökvägarna som skickades till kallhash(), alltså
-# file.path(filrot, rel). Filer med NFD-namn (macOS) provas också under sökvägen .hitta_fil() ger.
-# NA när filen inte nås eller inte är beräknad än.
-.hash_for <- function(hashar, filrot, rel) {
-  if (is.null(filrot) || is.na(filrot) || !nzchar(filrot)) return(NA_character_)
-  for (nyckel in unique(c(file.path(filrot, rel), .hitta_fil(filrot, rel)))) {
-    if (nyckel %in% names(hashar)) return(unname(hashar[[nyckel]]))
-  }
-  NA_character_
+# Hashen för en källfil, ur `hashar` (nycklad på de sökvägar som skickades till kallhash(), alltså
+# .kallsokvag() för katalogens sökväg). NA när den inte är beräknad än.
+.hash_for <- function(hashar, sokvag) {
+  if (is.na(sokvag) || !sokvag %in% names(hashar)) return(NA_character_)
+  unname(hashar[[sokvag]])
 }
 
 #' Status för varje rad i katalogen, som data.frame(id, status, fel) där `fel` är en list-kolumn
 #' med svenska texter. `df` kommer från las_katalog(). `lokalt` och `webb` är listor av kartor
 #' nycklade på id (katalog.json i dataträdet respektive på grenen, se .las_kartor()). `hashar` är
-#' en namngiven character-vektor från kallhash(), nycklad på de absoluta sökvägar som skickades dit,
-#' alltså file.path(filrot, rel) med `rel` ur katalogen (NA = nås inte eller inte beräknad än).
+#' en namngiven character-vektor från kallhash(), nycklad på de sökvägar som skickades dit, alltså
+#' .kallsokvag(filrot, f) för katalogens sökväg `f` (saknas = inte beräknad än). `filrot` får vara NA.
+#' En publicerad karta vars original inte hittas räknas som oförändrad i filerna.
 #' Reglerna tillämpas i ordning: utkast, fel, dold (aldrig publicerad), kontrolleras, andrad,
 #' inte_skickad, dold, publicerad. En dold publicerad karta hoppar över kontrolleras och jämförs bara
 #' på visas (inte på text eller källfilernas hash).
 karta_status <- function(df, lokalt, webb, hashar, filrot) {
   n <- nrow(df)
-  filrot_finns <- !is.null(filrot) && length(filrot) == 1 && !is.na(filrot) && dir.exists(filrot)
-  if (!filrot_finns) filrot <- NA_character_
   status <- character(n)
   fel <- vector("list", n)
   for (i in seq_len(n)) {
     rad <- df[i, , drop = FALSE]
     id <- rad$id[[1]]
-    f <- validera_rad(rad, if (filrot_finns) filrot else "")
-    # Utan filrot går filerna inte att kontrollera: det är "kontrolleras", inte ett fel i raden.
-    if (!filrot_finns) f <- f[!grepl(": hittar inte filen ", f, fixed = TRUE)]
-    fel[[i]] <- f
     ar_utkast <- isTRUE(rad$utkast[[1]])
     visas <- rad$visas[[1]]
     publicerad_lokalt <- !is.na(id) && id %in% names(lokalt)
+    # En publicerad karta behöver inte sitt original: webbplatsen använder de publicerade kopiorna.
+    f <- validera_rad(rad, filrot, saknas_ok = publicerad_lokalt)
+    fel[[i]] <- f
     status[[i]] <- if (ar_utkast) {
       "utkast"
     } else if (length(f)) {
@@ -61,9 +55,12 @@ karta_status <- function(df, lokalt, webb, hashar, filrot) {
       # ändrar aldrig dess text (bara visas), så varken källfilens hash eller en ändrad text får ge
       # kontrolleras eller andrad. Texten publiceras när kartan visas igen.
       dold <- isFALSE(visas)
-      rel <- .kallfiler(rad)
-      sha <- if (dold) character(0) else vapply(rel, function(r) .hash_for(hashar, filrot, r), "")
-      if (anyNA(sha)) {
+      rel <- if (dold) character(0) else .kallfiler(rad)
+      sokvagar <- vapply(rel, function(r) .kallsokvag(filrot, r), "")
+      finns <- vapply(sokvagar, .kalla_finns, TRUE)
+      sha <- vapply(seq_along(rel), function(j) if (finns[[j]]) .hash_for(hashar, sokvagar[[j]]) else NA_character_, "")
+      names(sha) <- names(rel)
+      if (any(finns & is.na(sha))) {
         "kontrolleras"
       } else if (!publicerad_lokalt) {
         "andrad"
@@ -74,6 +71,8 @@ karta_status <- function(df, lokalt, webb, hashar, filrot) {
         akt_sha <- if (length(akt)) {
           c(klassad = akt[[1]]$klassad$kallaSha256, kontinuerlig = akt[[1]]$kontinuerlig$kallaSha256)
         } else character(0)
+        # Ett original som inte hittas räknas som oförändrat.
+        for (r in names(sha)[!finns]) sha[[r]] <- if (r %in% names(akt_sha)) akt_sha[[r]] else NA_character_
         andrad <- if (dold) {
           !isFALSE(lok$visas)
         } else {
