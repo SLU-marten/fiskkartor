@@ -157,6 +157,8 @@
   // ---- Filerna -------------------------------------------------------------------------------------
   const faktako = new Ko(3);
   const fillagen = new SvelteMap<string, Fillage>();
+  // Filer som redan har lästs om efter ett fel.
+  const omlasta = new Set<string>();
   function lasFakta(fil: string) {
     const n = filnyckel(fil);
     if (omgang.fakta.has(n) || fillagen.has(n)) return;
@@ -164,17 +166,27 @@
     fillagen.set(n, f);
     faktako.lagg(n, () =>
       f.las(fil, () => {
-        if (!borta) omgang.fakta.set(n, { fakta: f.fakta, fel: f.fel });
+        if (borta) return;
+        // Ett fel kan vara tillfälligt (till exempel när många jobb startar på en gång i början av en
+        // omgång): filen läses en gång till innan felet visas.
+        if (f.fel && !omlasta.has(n)) {
+          omlasta.add(n);
+          fillagen.delete(n);
+          queueMicrotask(() => lasFakta(fil));
+          return;
+        }
+        omgang.fakta.set(n, { fakta: f.fakta, fel: f.fel });
       }),
     );
   }
+  // Läser en fil i omgången igen (radens fil eller ett lagers).
   function forsokFakta(n: string) {
-    const r = omgang.rader.find((x) => filnyckel(x.fil) === n);
-    if (!r) return;
+    const fil = omgang.rader.flatMap((x) => [x.fil, ...x.lagerfiler]).find((f) => filnyckel(f) === n);
+    if (!fil) return;
     omgang.fakta.delete(n);
     fillagen.get(n)?.avsluta();
     fillagen.delete(n);
-    lasFakta(r.fil);
+    lasFakta(fil);
     faktako.forst(n);
   }
 
@@ -890,7 +902,7 @@
         onforeg={() => valj(vyer[plats - 1].nyckel)}
         onnast={() => valj(vyer[plats + 1].nyckel)}
         onoppna={() => (dialogOppen = true)}
-        onforsok={() => valdVy && forsokFakta(valdVy.nyckel)}
+        onforsok={(fil) => valdVy && forsokFakta(fil ? filnyckel(fil) : valdVy.nyckel)}
         faktaFor={(fil) => omgang.fakta.get(filnyckel(fil)) ?? null}
         andraKartor={andraKartor}
         onlaggTill={laggTillLager}

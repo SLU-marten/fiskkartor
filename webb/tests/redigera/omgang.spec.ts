@@ -516,6 +516,69 @@ test('en kontinuerlig fil blir en kontinuerlig karta utan klasser och sparas som
   expect(kolja).toMatchObject({ fil_klassad: sokvag(KOLJA), fil_kontinuerlig: null });
 });
 
+test('en fil som inte gick att läsa första gången läses en gång till', async ({ page }) => {
+  // Det första jobbet för Elritsas sannolikhet dör (som när många jobb startar samtidigt); det andra går.
+  const filer = ['Elritsa', 'Gärs'].flatMap((a) => [`${a}_ensemble_binary_d0-6m.tif`, `${a}_ensemble_wmean_d0-6m.tif`]);
+  const fakta = (f: string): Filfakta =>
+    f.includes('wmean') ? { ...FAKTA, varden: null, min: 0.001, max: 0.92, nodata: null } : { ...FAKTA, varden: [0, 1], min: 0, max: 1 };
+  const jobb = new Map<string, string>();
+  let dott = false;
+  await oppna(
+    page,
+    {
+      'POST /api/filfakta': (f: Fraga) => {
+        const id = `fakta-${jobb.size}`;
+        jobb.set(id, f.json.fil);
+        return { jobb: id };
+      },
+      'GET /api/jobb/:id': (f: Fraga) => {
+        const id = f.sokvag.split('/').pop()!;
+        const fil_ = jobb.get(id);
+        if (!fil_) return svar(404, { fel: `Okänt jobb ${id}` });
+        if (fil_.includes('Elritsa_ensemble_wmean') && !dott) {
+          dott = true;
+          return { id, typ: 'filfakta', tillstand: 'fel', andel: null, meddelande: 'Jobbets process stannade oväntat.', resultat: null };
+        }
+        return klar(id, 'filfakta', fakta(fil_));
+      },
+    },
+    filer,
+    fakta,
+  );
+  await valjFiler(page);
+  const binary = page.getByRole('group', { name: 'Lager' }).getByRole('region', { name: /Filer med ”binary”/ });
+  await binary.getByLabel('Betydelse för värdet 1 i lagret Binary').fill('Lämpligt');
+  await binary.getByLabel('Betydelse för värdet 0 i lagret Binary').fill('Inte lämpligt');
+  await gemensamt(page);
+  await expect(kontroll(page, 'Elritsa_ensemble')).toHaveText('Klar');
+  await expect(kontroll(page, 'Gärs_ensemble')).toHaveText('Klar');
+  expect(dott).toBe(true);
+  expect([...jobb.values()].filter((f) => f.includes('Elritsa_ensemble_wmean'))).toHaveLength(2);
+});
+
+test('ett lager vars fil inte har några värden visar det, inte att typen saknas', async ({ page }) => {
+  // Elritsas sannolikhet har bara nodata: lagrets typ går inte att avgöra. Kontrollen (som i R) säger att
+  // typen saknas, men raden visar vad som är fel med filen.
+  const filer = ['Elritsa', 'Gärs'].flatMap((a) => [`${a}_ensemble_binary_d0-6m.tif`, `${a}_ensemble_wmean_d0-6m.tif`]);
+  const tom: Filfakta = { ...FAKTA, varden: [], min: null, max: null, kontroll: [{ typ: 'fel', text: 'Rastret innehåller inga giltiga värden (bara nodata)' }] };
+  const fakta = (f: string): Filfakta =>
+    f.includes('wmean') ? (f.startsWith('Elritsa') || f.includes('/Elritsa') ? tom : { ...FAKTA, varden: null, min: 0.001, max: 0.92, nodata: null }) : { ...FAKTA, varden: [0, 1], min: 0, max: 1 };
+  const medTyp = (f: Fraga) => {
+    const x = f.json.rad as Rad;
+    const lager = x.lager ? (JSON.parse(x.lager) as { namn: string; typ?: string }[]) : [];
+    return { fel: [...kontrollera(f).fel, ...lager.filter((l) => !l.typ).map((l) => `${x.id}: lagret ${l.namn}: typ saknas: lagret ska vara klassat eller kontinuerligt`)] };
+  };
+  await oppna(page, { 'POST /api/kontrollera': medTyp }, filer, fakta);
+  await valjFiler(page);
+  await page.getByRole('group', { name: 'Lager' }).getByRole('region', { name: /Filer med ”binary”/ }).getByLabel('Betydelse för värdet 1 i lagret Binary').fill('Lämpligt');
+  await page.getByRole('group', { name: 'Lager' }).getByRole('region', { name: /Filer med ”binary”/ }).getByLabel('Betydelse för värdet 0 i lagret Binary').fill('Inte lämpligt');
+  await gemensamt(page);
+  await expect(kontroll(page, 'Gärs_ensemble')).toHaveText('Klar');
+  await expect(kontroll(page, 'Elritsa_ensemble')).toContainText('Lagret Wmean: Rastret innehåller inga giltiga värden (bara nodata)');
+  await expect(kontroll(page, 'Elritsa_ensemble')).not.toContainText('typ');
+  await expect(kontroll(page, 'Elritsa_ensemble')).not.toContainText('NA');
+});
+
 test('filer från samma modell blir en karta med ett lager per fil, med namn och färgskala som användaren väljer', async ({ page }) => {
   // Två arter med tre filer var: klassad (0/1), sannolikhet och osäkerhet med helt andra värden. Filen med
   // osäkerheten har ett annat namn än de andra två, men samma art: den blir ändå ett lager.
@@ -540,6 +603,9 @@ test('filer från samma modell blir en karta med ett lager per fil, med namn och
   await kort('binary').getByLabel('Betydelse för värdet 0 i lagret Lämpligt område').fill('Inte lämpligt');
   await kort('binary').getByLabel('Betydelse för värdet 1 i lagret Lämpligt område').fill('Lämpligt');
   await kort('binary').getByLabel('Värdet 0 utan färg i lagret Lämpligt område').check();
+  // En egen färg för klassen, ur färgväljaren.
+  await kort('binary').getByLabel('Färg för värdet 1 i lagret Lämpligt område').fill('#e66101');
+  await expect(kort('binary').getByLabel('Färgskala')).toHaveValue('egen');
   await kort('wmean').getByLabel('Lagrets namn').fill('Sannolikhet');
   await kort('wmean').getByLabel('Färgskala').selectOption('skog');
   await expect(kort('wmean').getByLabel('Värden', { exact: true })).toHaveValue('sannolikhet');
@@ -590,7 +656,7 @@ test('filer från samma modell blir en karta med ett lager per fil, med namn och
   expect(torsk).toMatchObject({ fil_klassad: null, fil_kontinuerlig: null, klasser: null, enhet: null });
   const lager = JSON.parse(torsk.lager!) as Record<string, unknown>[];
   expect(lager.map((l) => [l.id, l.namn, l.typ, l.fil, l.palett ?? null])).toEqual([
-    ['binary', 'Lämpligt område', 'klassad', sokvag('Torsk_ensemble_binary_d0-6m.tif'), null],
+    ['binary', 'Lämpligt område', 'klassad', sokvag('Torsk_ensemble_binary_d0-6m.tif'), '#e66101'],
     ['sd', 'Osäkerhet', 'kontinuerlig', sokvag('Torsk_ensemble_sd.tif'), 'lila'],
     ['wmean', 'Sannolikhet', 'kontinuerlig', sokvag('Torsk_ensemble_wmean_d0-6m.tif'), 'skog'],
   ]);

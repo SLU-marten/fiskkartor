@@ -173,6 +173,10 @@ test_that(".jobbuttryck citerar sökvägar säkert", {
   anrop <- uttryck[[length(uttryck)]]
   expect_equal(anrop[[2]], "C:/Användare/Mårten Å/jobb 1/arg.json")
   expect_match(deparse(anrop[[1]]), "kor_jobb", fixed = TRUE)
+  # Först skriver processen sin pid, innan paketet läses in (det kan ta tid).
+  forst <- uttryck[[1]]
+  expect_identical(deparse(forst[[1]]), "writeLines")
+  expect_equal(forst[[3]], "C:/Användare/Mårten Å/jobb 1/pid")
 })
 
 # Startar en R-process som skriver sin pid och väntar. Ger pid:en.
