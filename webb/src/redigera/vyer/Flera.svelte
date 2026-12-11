@@ -18,7 +18,7 @@
 
   // Fälten som alltid visas, i skissens ordning; resten läggs till med "Ändra ett fält till".
   const STANDARD: KatalogKolumn[] = ['projekt', 'kalla', 'citering', 'ar', 'kontakt', 'livsmiljo', 'licens', 'visas'];
-  const KAN_INTE: readonly KatalogKolumn[] = ['id', 'titel', 'fil_klassad', 'fil_kontinuerlig'];
+  const KAN_INTE: readonly KatalogKolumn[] = ['id', 'titel', 'fil_klassad', 'fil_kontinuerlig', 'lager'];
   const EXTRA = KATALOG_KOLUMNER.filter((k) => !KAN_INTE.includes(k) && !STANDARD.includes(k));
   const VISAS: Record<string, string> = { ja: 'Ja', nej: 'Nej', utkast: 'Utkast' };
   const TOMT = 'tomt';

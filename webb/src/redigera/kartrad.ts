@@ -41,6 +41,7 @@ export const ETIKETT: Record<KatalogKolumn, string> = {
   fiskbarometern: 'Fiskbarometern',
   simblasa: 'Simblåsa',
   livsmiljo: 'Livsmiljö',
+  lager: 'Lager',
 };
 
 /** Klasserna när kolumnen klasser är tom (STANDARDKLASSER i publicering/R/validera.R). */
@@ -157,6 +158,8 @@ export function tolkaFel(fel: string, id: string | null): { falt: KatalogKolumn 
       break;
     }
   }
+  // Fel i ett lager ("lagret Osäkerhet: fil: hittar inte filen") hör till lagren.
+  if (/^lagret |^Två lager /.test(t)) return { falt: 'lager', text: stor(t) };
   if (KLASSFEL.some((m) => m.test(t))) return { falt: 'klasser', text: stor(t) };
   const m = /^([a-z_]+)(?=:| )/.exec(t);
   const kolumn = m && (KATALOG_KOLUMNER as readonly string[]).includes(m[1]) ? (m[1] as KatalogKolumn) : null;

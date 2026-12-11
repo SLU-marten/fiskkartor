@@ -34,7 +34,7 @@
     rubrikEl.focus();
   });
 
-  const ENDAST = KATALOG_KOLUMNER.filter((k) => k !== 'visas' && k !== 'fil_klassad');
+  const ENDAST = KATALOG_KOLUMNER.filter((k) => k !== 'visas' && k !== 'fil_klassad' && k !== 'lager');
   const titel = untrack(() => vy.rad.titel?.trim() || vy.namn);
 
   // Klasstabellen hålls här, så att en klass utan namn står kvar medan man skriver.

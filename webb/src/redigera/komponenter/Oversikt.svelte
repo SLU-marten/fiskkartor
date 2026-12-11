@@ -9,6 +9,7 @@
   import type { Klass } from '../../lib/katalog';
   import type { Jobb, KatalogKolumn, Rad } from '../api';
   import { artgrupp, ETIKETT, klasstext, storlek, type FelPost } from '../kartrad';
+  import { harLagerform, PALETTVAL, radensLager } from '../lager';
   import Jobbrad from './Jobbrad.svelte';
 
   type Props = {
@@ -75,6 +76,7 @@
 
   const KRAVDA = new Set<string>(['id', 'titel', 'projekt', 'kalla', 'citering', 'ar', 'licens', 'kontakt', 'sprak', 'farg', 'fil_klassad']);
   const felFalt = $derived(new Set(fel.map((f) => f.falt).filter(Boolean) as string[]));
+  const lagerform = $derived(harLagerform(rad));
 
   type Post = { etikett: string; falt: string; varde: string | null; lang?: string };
   const poster = $derived.by((): Post[] => {
@@ -93,9 +95,9 @@
       p('licens'),
       p('kontakt'),
       p('doi'),
-      p('klasser', klasser ? klasstext(klasser) : r.klasser),
-      p('fil_klassad'),
-      p('fil_kontinuerlig'),
+      ...(lagerform
+        ? [p('lager', radensLager(r).map((l) => l.namn || l.id || 'Namnlöst lager').join(', ') || null)]
+        : [p('klasser', klasser ? klasstext(klasser) : r.klasser), p('fil_klassad'), p('fil_kontinuerlig')]),
       { etikett: 'Koordinatsystem', falt: '', varde: crs },
       { etikett: 'På webben', falt: '', varde: webbBytes ? `cirka ${storlek(webbBytes)}` : null },
       p('visas', visas === 'nej' ? 'Nej' : 'Ja', 'Visas'),
@@ -107,11 +109,13 @@
       p('livsmiljo'),
       p('fiskbarometern'),
       p('kvalitet'),
-      p('farg'),
+      ...(lagerform ? [] : [p('farg', PALETTVAL.find(([v]) => v === r.farg)?.[1] ?? r.farg)]),
     ];
     // En kontinuerlig karta behöver ingen klassad fil (eller klasser).
-    const bara = !r.fil_klassad && !!r.fil_kontinuerlig;
-    return lista.filter((x) => x.varde || (KRAVDA.has(x.falt) && !(bara && x.falt === 'fil_klassad')) || felFalt.has(x.falt));
+    const bara = (!r.fil_klassad && !!r.fil_kontinuerlig) || lagerform;
+    return lista.filter(
+      (x) => x.varde || (KRAVDA.has(x.falt) && !(bara && x.falt === 'fil_klassad')) || (lagerform && x.falt === 'lager') || felFalt.has(x.falt),
+    );
   });
 
   function folj(e: MouseEvent, falt: string) {

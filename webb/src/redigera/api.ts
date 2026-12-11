@@ -8,7 +8,7 @@ export const KATALOG_KOLUMNER = [
   'id', 'titel', 'projekt', 'kalla', 'citering', 'ar', 'kvalitet', 'licens', 'kontakt',
   'sprak', 'doi', 'visas', 'fil_klassad', 'fil_kontinuerlig', 'skala_kalla', 'klasser',
   'ofargade_klasser', 'enhet', 'farg', 'art', 'vetenskapligt_namn', 'livsstadium',
-  'havsomrade', 'omrade', 'rodlista', 'fiskbarometern', 'simblasa', 'livsmiljo',
+  'havsomrade', 'omrade', 'rodlista', 'fiskbarometern', 'simblasa', 'livsmiljo', 'lager',
 ] as const;
 export type KatalogKolumn = (typeof KATALOG_KOLUMNER)[number];
 

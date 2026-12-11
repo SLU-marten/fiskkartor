@@ -329,13 +329,13 @@ test('översikten visar alla uppgifter och det som saknas i rött', async ({ pag
   // Ett fält i Fler uppgifter som saknas: länken fäller ut gruppen.
   const fler = page.locator('summary', { hasText: 'Fler uppgifter' });
   await fler.click();
-  await page.getByLabel('Färgskala').fill('');
+  await page.getByLabel('Färgskala').selectOption('');
   await fler.click();
   await expect(page.getByLabel('Färgskala')).toBeHidden();
   await expect(summering).toContainText('2 saker att rätta');
   await summering.getByRole('link', { name: 'Färgskala saknas' }).click();
   await expect(page.getByLabel('Färgskala')).toBeFocused();
-  await page.getByLabel('Färgskala').fill('YlGnBu');
+  await page.getByLabel('Färgskala').selectOption('skog');
 
   await citering.fill('Florin m fl 2025');
   await expect(publicera).toBeEnabled();
@@ -484,6 +484,85 @@ async function fyllNyKarta(page: Page) {
   await expect(page.locator('#falt-klasser-forslag')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Publicera', exact: true })).toBeEnabled();
 }
+
+const SD = 'NMK Yngel/Torsk_sd.tif';
+const FAKTA_SD: Filfakta = { ...FAKTA, varden: null, min: -2, max: 300, nodata: null, kontroll: [{ typ: 'ok', text: 'Värdena går från −2 till 300' }] };
+const LAGER_API: Svar = {
+  'GET /api/filer?mapp=NMK Yngel': {
+    mappar: [],
+    filer: [
+      { namn: 'Torsk_sd.tif', bytes: 4_000_000 },
+      { namn: 'Torsk_uppvaxt_ostkusten_2025.tif', bytes: 38_000_000 },
+    ],
+  },
+  'POST /api/filfakta': (f: Fraga) => ({ jobb: f.json.fil === SD ? 'fakta-sd' : jobbFor(f.json.fil, 'fakta') }),
+  ...jobbForlopp('fakta-sd', [{ tillstand: 'klar', typ: 'filfakta', andel: 1, resultat: FAKTA_SD }]),
+  'POST /api/forhandsvisning': (f: Fraga) => ({ jobb: f.json.fil === SD ? 'visning-sd' : jobbFor(f.json.fil, 'visning') }),
+  ...jobbForlopp('visning-sd', [{ tillstand: 'klar', typ: 'forhandsvisning', andel: 1, resultat: { ...visning(KONTINUERLIG, 'radata.tif'), min: -2, max: 300 } }]),
+  // Som validera_rad(): en karta med lager behöver ingen klassad fil.
+  'POST /api/kontrollera': (f: Fraga) => {
+    const rd = f.json.rad as Rad;
+    return { fel: kontrollera(f).fel.filter((t) => !(rd.lager && t.endsWith('fil_klassad saknas'))) };
+  },
+  'PUT /api/kartor/:id': ekoSpara('utkast', null),
+};
+
+test('en karta får fler lager, med egna namn, färgskalor och andra värden än sannolikheter', async ({ page }) => {
+  await oppna(page, '#/ny', LAGER_API);
+  await fyllNyKarta(page);
+  // Den föreslagna kontinuerliga filen är kvar, och färgskalan för kartan är en rullgardin.
+  await page.locator('summary', { hasText: 'Fler uppgifter' }).click();
+  await expect(page.getByLabel('Färgskala')).toHaveValue('YlGnBu');
+  await expect(page.getByLabel('Färgskala').locator('option:checked')).toHaveText('YlGnBu (visas som Hav)');
+
+  // Lägg till lager: kartans två filer blir de första lagren, och filfönstret öppnas för fler.
+  await filen(page).getByRole('button', { name: 'Lägg till lager' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('checkbox', { name: /Torsk_sd\.tif/ }).check();
+  await dialog.getByRole('button', { name: 'Välj 1 fil' }).click();
+  await expect(dialog).toHaveCount(0);
+
+  const lagren = page.getByRole('region', { name: 'Lager' });
+  const kort = lagren.getByRole('listitem');
+  await expect(kort).toHaveCount(3);
+  await expect(kort.nth(0)).toContainText('Klassad');
+  await expect(kort.nth(1)).toContainText('Kontinuerlig');
+  // Namnet föreslås ur den del av filnamnet som skiljer filen från de andra.
+  await expect(kort.nth(2)).toContainText('Sd');
+  await expect(kort.nth(2)).toContainText('Värden');
+  await expect(lagren.getByRole('radio', { name: /Sd/ })).toBeChecked();
+  // Kartans färgskala och filerna har flyttat in i lagren.
+  await expect(page.getByLabel('Kontinuerlig fil', { exact: true })).toHaveCount(0);
+
+  // Det nya lagret har andra värden (−2 till 300): de förhandsvisas som de är och färgas mellan min och max.
+  await expect(lagren.getByLabel('Värden', { exact: true })).toHaveValue('andra');
+  await lagren.getByLabel('Namn', { exact: true }).fill('Osäkerhet');
+  await lagren.getByLabel('Namn på engelska').fill('Uncertainty');
+  await lagren.getByLabel('Vad värdena är').fill('standardavvikelse');
+  await lagren.getByLabel('Färgskala').selectOption('lila');
+  await expect(kort.nth(2)).toContainText('Osäkerhet');
+  await expect.poll(() => r!.fragor('POST', '/api/forhandsvisning').filter((f) => f.json.fil === SD).map((f) => f.json.roll)).toContain('varde');
+  await expect(page.getByTestId('legend')).toContainText('Standardavvikelse');
+  await expect(page.getByTestId('legend')).toContainText('−2');
+  await expect(page.getByTestId('legend')).toContainText('300');
+
+  // Ordningen går att ändra.
+  await lagren.getByRole('button', { name: 'Flytta upp Osäkerhet' }).click();
+  await expect(kort.nth(1)).toContainText('Osäkerhet');
+
+  await page.getByRole('button', { name: 'Spara utkast' }).click();
+  await expect(page.getByText('Utkastet är sparat.')).toBeVisible();
+  const rad = r!.fragor('PUT', `/api/kartor/${ID}`)[0].json.rad as Rad;
+  expect(rad).toMatchObject({ fil_klassad: null, fil_kontinuerlig: null, klasser: null, farg: 'YlGnBu' });
+  expect(JSON.parse(rad.lager!)).toEqual([
+    { id: 'klassad', namn: 'Klassad', namn_en: 'Classified', typ: 'klassad', fil: FIL, klasser: '5=Viktigt;10=Mycket viktigt' },
+    { id: 'sd', namn: 'Osäkerhet', namn_en: 'Uncertainty', typ: 'kontinuerlig', fil: SD, enhet: 'standardavvikelse', palett: 'lila' },
+    { id: 'kontinuerlig', namn: 'Kontinuerlig', namn_en: 'Continuous', typ: 'kontinuerlig', fil: KONT },
+  ]);
+  await expect(iOversikt(page, 'Lager')).toHaveText('Klassad, Osäkerhet, Kontinuerlig');
+  expect(await granska(page)).toEqual([]);
+});
 
 test('Spara utkast sparar med visas utkast', async ({ page }) => {
   await oppna(page, '#/ny', { 'PUT /api/kartor/:id': ekoSpara('utkast', null) });
