@@ -95,16 +95,17 @@ stängt; så länge går det inte att skicka.
 
 - **Kartor:** alla kartor med art, projekt, år, version och status. Sök på titel, art, id eller projekt,
   och filtrera på projekt och status. Markera kartor för att **Ändra fält** i alla på en gång eller
-  **Dölj markerade** (de försvinner från webbplatsen när du skickar). Kartor som aldrig har publicerats
-  (utkast och sparade rader) kan du **Ta bort**: raden försvinner ur katalogen, men rasterfilerna rörs
-  inte. En publicerad karta kan bara döljas, så att länkar och citeringar till den fortsätter att fungera.
+  **Dölj markerade** (de försvinner från webbplatsen när du skickar). **Ta bort** tar bort kartorna ur
+  katalogen efter en fråga; dina rasterfiler (originalen) rörs aldrig. En publicerad karta tas också bort
+  ur dataträdet och försvinner från webbplatsen när du skickar, och då slutar länkar och citeringar till
+  den att fungera. Vill du bara att en karta inte ska synas är Dölj markerade bättre.
 - **Ny karta:** välj den klassade filen med **Välj fil**. Verktyget visar filens fakta och kontroll och
   en förhandsvisning i portalens karta, och fyller i förslag ur filnamnet och från andra kartor över
   samma art (märkta som förslag). Det som saknas står i rött i översikten. **Spara utkast** sparar utan
   att kartan syns på webbplatsen; **Publicera** gör kartans filer i dataträdet.
 - **En karta** (klicka på titeln i listan): samma formulär. En publicerad karta behåller sin adress (id),
-  och en ny källfil ger en ny version (v2, v3 …). En karta som aldrig har publicerats tar du bort med
-  **Ta bort kartan** uppe till höger.
+  och en ny källfil ger en ny version (v2, v3 …). **Ta bort kartan** uppe till höger tar bort kartan,
+  med samma varning som i listan när den är publicerad.
 - **Ny omgång:** många filer på en gång, med det som är gemensamt ifyllt en gång och resten per fil.
   I filfönstret väljer du flera filer i samma mapp; filer i andra mappar lägger du till med **Lägg till
   filer**. **Fyll i från Excel** läser uppgifterna ur en tabell.

@@ -579,7 +579,7 @@ test_that("POST /api/ta-bort tar bort rader som aldrig publicerats, men inte pub
 
   s <- anropa(m, "POST", "/api/ta-bort", list(ids = I(c("utkast-bort", TORSK))))
   expect_equal(s$status, 409L)
-  expect_match(s$json$fel, "bara döljas", fixed = TRUE)
+  expect_match(s$json$fel, "Kartan torsk-uppvaxt-vastkusten-2021 är publicerad", fixed = TRUE)
   expect_true("utkast-bort" %in% las_katalog(m$katalog)$id)
 
   s <- anropa(m, "POST", "/api/ta-bort", list(ids = I("utkast-bort")))
@@ -825,6 +825,44 @@ test_that("ejSkickade räknas utan nätverk", {
     verklig(args, mapp, natverk, tidsgrans)
   })
   expect_equal(anropa(m, "GET", "/api/lage")$json$ejSkickade, 3L)
+})
+
+test_that("POST /api/ta-bort med avenPublicerade tar bort en publicerad karta, och Skicka tar bort den från grenen", {
+  m <- api_miljo()
+  mapp <- dirname(jsonlite::read_json(file.path(m$data, "katalog", "katalog.json"))$kartor[[1]]$metadata)
+  expect_true(dir.exists(file.path(m$data, mapp)))
+  s <- anropa(m, "POST", "/api/ta-bort", list(ids = I(TORSK), avenPublicerade = TRUE))
+  expect_equal(s$status, 200L)
+  expect_equal(s$json$borttagna, list(TORSK))
+  expect_match(s$text, '"meddelanden":[]', fixed = TRUE)
+  expect_false(TORSK %in% las_katalog(m$katalog)$id)
+  expect_length(jsonlite::read_json(file.path(m$data, "katalog", "katalog.json"))$kartor, 0)
+  expect_false(dir.exists(file.path(m$data, mapp)))
+  expect_false(TORSK %in% vapply(anropa(m, "GET", "/api/kartor")$json$kartor, function(k) k$rad$id, ""))
+  # Kartan räknas som en ändring som inte är skickad (och katalogen som en till).
+  expect_equal(anropa(m, "GET", "/api/lage")$json$ejSkickade, 2L)
+
+  # En ny rad med samma id kan inte publiceras förrän borttagningen är skickad.
+  rad <- anropa(m, "GET", paste0("/api/kartor/", GADDA))$json$rad
+  rad$id <- TORSK
+  rad$visas <- "ja"
+  expect_equal(anropa(m, "PUT", paste0("/api/kartor/", TORSK), list(rad = rad, grund = NULL))$status, 200L)
+  p <- anropa(m, "POST", "/api/publicera", list(ids = I(TORSK)))
+  expect_equal(p$status, 409L)
+  expect_match(p$json$fel, "Skicka först", fixed = TRUE)
+  g <- anropa(m, "GET", paste0("/api/kartor/", TORSK))$json$rad
+  expect_equal(anropa(m, "POST", "/api/ta-bort", list(ids = I(TORSK)))$status, 200L)
+
+  v <- anropa(m, "GET", "/api/skicka")
+  expect_equal(v$json$borttagna, list(list(id = TORSK, titel = "Torsk större än 20 cm, uppväxt, västkusten")))
+  expect_match(v$text, '"hinder":[]', fixed = TRUE)
+  j <- jobbet(m, anropa(m, "POST", "/api/skicka"))
+  expect_equal(j$tillstand, "klar")
+  pa_grenen <- .miljo_git("-C", m$bar, "ls-tree", "-r", "--name-only", "data")
+  expect_false(any(startsWith(pa_grenen, paste0(mapp, "/"))))
+  expect_false(grepl(TORSK, paste(.miljo_git("-C", m$bar, "show", "data:katalog/katalog.json"), collapse = "\n"), fixed = TRUE))
+  expect_equal(anropa(m, "GET", "/api/lage")$json$ejSkickade, 0L)
+  expect_length(anropa(m, "GET", "/api/skicka")$json$borttagna, 0)
 })
 
 test_that("GET och POST /api/skicka skickar kartor och katalog", {

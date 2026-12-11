@@ -23,6 +23,7 @@ const SKICKAS = {
     { id: 'torsk-test', titel: 'Torsk, vuxen, NMK 2020' },
     { id: 'abborre-test', titel: 'Abborre, lek, Bottenviken' },
   ],
+  borttagna: [{ id: 'gadda-gammal', titel: 'Gädda, gammal testkarta' }],
   katalog: true,
   silhuetter: ['Torsk'],
   hinder: [] as string[],
@@ -120,6 +121,8 @@ test('Skicka visar vad som skickas och förloppet', async ({ page }) => {
   await expect(dialog.getByText('Abborre, lek, Bottenviken')).toBeVisible();
   await expect(dialog.getByText('Katalogen')).toBeVisible();
   await expect(dialog.getByText('Torsk', { exact: true })).toBeVisible();
+  await expect(dialog.getByText('Tas bort från webbplatsen (1)')).toBeVisible();
+  await expect(dialog.getByText('Gädda, gammal testkarta')).toBeVisible();
 
   await dialog.getByRole('button', { name: 'Skicka', exact: true }).click();
   const forlopp = dialog.getByRole('progressbar');

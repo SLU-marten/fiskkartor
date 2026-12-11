@@ -171,17 +171,14 @@ test('ett 409 från Dölj markerade visas som fel', async ({ page }) => {
 });
 
 test('Ta bort tar bort markerade kartor som aldrig publicerats, efter en fråga', async ({ page }) => {
-  await oppna(page, { 'POST /api/ta-bort': (f: Fraga) => ({ borttagna: f.json.ids }) });
+  await oppna(page, { 'POST /api/ta-bort': (f: Fraga) => ({ borttagna: f.json.ids, meddelanden: [] }) });
   await page.getByRole('checkbox', { name: 'Markera Torsk uppväxt ostkusten' }).check();
   await page.getByRole('checkbox', { name: 'Markera Kolja vuxen västkusten' }).check();
-  await page.getByRole('checkbox', { name: 'Markera Abborre lek ostkusten' }).check();
   await page.getByRole('region', { name: 'Markerade kartor' }).getByRole('button', { name: 'Ta bort' }).click();
 
   const fraga = page.getByRole('alertdialog', { name: 'Ta bort 2 kartor?' });
   await expect(fraga).toBeVisible();
-  await expect(fraga).toHaveAccessibleDescription(
-    'Raderna tas bort ur katalogen. Rasterfilerna rörs inte. Det går inte att ångra. 1 av de markerade är publicerad och tas inte bort; publicerade kartor kan bara döljas.',
-  );
+  await expect(fraga).toHaveAccessibleDescription('Raderna tas bort ur katalogen. Dina rasterfiler rörs inte. Det går inte att ångra.');
   await expect(fraga.getByRole('listitem')).toHaveText(['Kolja vuxen västkusten', 'Torsk uppväxt ostkusten']);
   await expect(fraga.getByRole('button', { name: 'Avbryt' })).toBeFocused();
   expect(await granska(page)).toEqual([]);
@@ -191,20 +188,38 @@ test('Ta bort tar bort markerade kartor som aldrig publicerats, efter en fråga'
   await page.getByRole('region', { name: 'Markerade kartor' }).getByRole('button', { name: 'Ta bort' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Ta bort 2' }).click();
   await expect(page.getByText('2 kartor är borttagna ur katalogen. Ändringen följer med när du skickar.')).toBeVisible();
-  expect(r!.fragor('POST', '/api/ta-bort')[0].json).toEqual({ ids: ['kolja', 'torsk-uppvaxt'] });
+  expect(r!.fragor('POST', '/api/ta-bort')[0].json).toEqual({ ids: ['kolja', 'torsk-uppvaxt'], avenPublicerade: false });
   await expect(rader(page)).toHaveCount(3);
   await expect(rader(page).filter({ hasText: 'Kolja' })).toHaveCount(0);
-  // Den publicerade kartan är kvar och fortfarande markerad.
-  await expect(page.getByRole('region', { name: 'Markerade kartor' })).toContainText('1 karta markerad');
+  await expect(page.getByRole('region', { name: 'Markerade kartor' })).toHaveCount(0);
 });
 
-test('Ta bort säger att publicerade kartor bara kan döljas', async ({ page }) => {
-  await oppna(page);
+test('Ta bort varnar tydligt när publicerade kartor är med', async ({ page }) => {
+  await oppna(page, { 'POST /api/ta-bort': (f: Fraga) => ({ borttagna: f.json.ids, meddelanden: [] }) });
   await page.getByRole('checkbox', { name: 'Markera Abborre lek ostkusten' }).check();
+  await page.getByRole('checkbox', { name: 'Markera Kolja vuxen västkusten' }).check();
   await page.getByRole('region', { name: 'Markerade kartor' }).getByRole('button', { name: 'Ta bort' }).click();
-  await expect(page.getByRole('alert')).toContainText('Kartan är publicerad och kan inte tas bort, bara döljas.');
-  await expect(page.getByRole('alertdialog')).toHaveCount(0);
-  expect(r!.fragor('POST', '/api/ta-bort')).toHaveLength(0);
+
+  const fraga = page.getByRole('alertdialog', { name: 'Ta bort 2 kartor?' });
+  await expect(fraga).toHaveAccessibleDescription(
+    '1 av dem är publicerad. Den tas bort från webbplatsen när du skickar, och länkar och citeringar till den slutar fungera. ' +
+      'Vill du bara att den inte ska synas, välj Dölj markerade i stället. Dina rasterfiler rörs inte. Det går inte att ångra.',
+  );
+  await expect(fraga.getByRole('listitem')).toHaveText(['Abborre lek ostkusten (publicerad)', 'Kolja vuxen västkusten']);
+  await expect(fraga.getByRole('button', { name: 'Avbryt' })).toBeFocused();
+  await fraga.getByRole('button', { name: 'Ta bort, även från webbplatsen' }).click();
+  await expect(page.getByText('2 kartor är borttagna ur katalogen. Den publicerade kartan försvinner från webbplatsen när du skickar.')).toBeVisible();
+  expect(r!.fragor('POST', '/api/ta-bort')[0].json).toEqual({ ids: ['abborre-lek', 'kolja'], avenPublicerade: true });
+  await expect(rader(page).filter({ hasText: 'Abborre lek' })).toHaveCount(0);
+});
+
+test('ett fel från Ta bort visas och kartorna står kvar', async ({ page }) => {
+  await oppna(page, { 'POST /api/ta-bort': svar(409, { fel: 'Ett jobb pågår redan. Vänta tills det är klart.' }) });
+  await page.getByRole('checkbox', { name: 'Markera Kolja vuxen västkusten' }).check();
+  await page.getByRole('region', { name: 'Markerade kartor' }).getByRole('button', { name: 'Ta bort' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Ta bort', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('Ett jobb pågår redan');
+  await expect(rader(page).filter({ hasText: 'Kolja' })).toHaveCount(1);
 });
 
 test('markera alla markerar de som matchar filtret', async ({ page }) => {

@@ -10,7 +10,7 @@
   // Startvyn (Red-Kartor): alla kartor i katalogen med status, sökning, filter, markering och
   // massåtgärderna "Ändra fält", "Dölj markerade" och "Ta bort". Högst 50 rader åt gången ("Visa fler"). Syns
   // några av de markerade kartorna inte med filtren frågar "Dölj markerade" först. "Ta bort" frågar alltid
-  // och tar bara bort kartor som aldrig har publicerats (version saknas); publicerade kan bara döljas.
+  // och varnar tydligt när publicerade kartor är med (de försvinner från webbplatsen när man skickar).
   // Källfiler som ännu inte är kontrollerade har status "Kontrolleras"; servern hashar dem i bakgrunden
   // (`jobb` i svaret) och listan läses på nytt när jobbet är klart.
   import { onDestroy, onMount, untrack } from 'svelte';
@@ -38,6 +38,7 @@
   let fragaDolj = $state(false);
   let fragaTaBort = $state(false);
   let borttagna = $state(0);
+  let borttagnaPublicerade = $state(0);
   let utokat = $state({ nyckel: '', n: SIDSTORLEK });
 
   const hash = new Jobbkorning();
@@ -161,25 +162,33 @@
     }
   }
 
-  // Ta bort: bara kartor som aldrig har publicerats. En publicerad karta kan bara döljas, så att länkar
-  // och citeringar till den fortsätter att fungera.
-  const markeradeRader = $derived(sorterade.filter((k) => markerade.has(k.rad.id!)));
-  const attTaBort = $derived(markeradeRader.filter((k) => k.version == null));
-  const publiceradeMarkerade = $derived(markeradeRader.length - attTaBort.length);
+  // Ta bort: frågar alltid. En publicerad karta (den har en version) tas också bort från webbplatsen när
+  // man skickar, och då slutar länkar och citeringar till den att fungera; dialogen säger det tydligt och
+  // föreslår Dölj markerade i stället.
+  const attTaBort = $derived(sorterade.filter((k) => markerade.has(k.rad.id!)));
+  const publiceradeMarkerade = $derived(attTaBort.filter((k) => k.version != null).length);
   const LISTMAX = 10;
   // Namnen i dialogen; två kartor med samma titel skiljs åt med id (listan i Bekrafta är nycklad på texten).
   const taBortLista = $derived([
     ...attTaBort.slice(0, LISTMAX).map((k) => {
       const t = k.rad.titel;
-      return t && attTaBort.filter((x) => x.rad.titel === t).length === 1 ? t : t ? `${t} (${k.rad.id})` : k.rad.id!;
+      const namn = t && attTaBort.filter((x) => x.rad.titel === t).length === 1 ? t : t ? `${t} (${k.rad.id})` : k.rad.id!;
+      return k.version != null ? `${namn} (publicerad)` : namn;
     }),
     ...(attTaBort.length > LISTMAX ? [`och ${attTaBort.length - LISTMAX} till`] : []),
   ]);
-  const taBortText = $derived(
-    'Raderna tas bort ur katalogen. Rasterfilerna rörs inte. Det går inte att ångra.' +
-      (publiceradeMarkerade > 0
-        ? ` ${publiceradeMarkerade} av de markerade ${publiceradeMarkerade === 1 ? 'är publicerad' : 'är publicerade'} och tas inte bort; publicerade kartor kan bara döljas.`
-        : ''),
+  const taBortText = $derived.by(() => {
+    const p = publiceradeMarkerade;
+    const alla = attTaBort.length;
+    if (p === 0) return 'Raderna tas bort ur katalogen. Dina rasterfiler rörs inte. Det går inte att ångra.';
+    const vilka = alla === 1 ? 'Kartan är publicerad. Den' : p === alla ? `Alla ${p} är publicerade. De` : p === 1 ? '1 av dem är publicerad. Den' : `${p} av dem är publicerade. De`;
+    return (
+      `${vilka} tas bort från webbplatsen när du skickar, och länkar och citeringar till ${p === 1 ? 'den' : 'dem'} slutar fungera. ` +
+      `Vill du bara att ${p === 1 ? 'den' : 'de'} inte ska synas, välj Dölj markerade i stället. Dina rasterfiler rörs inte. Det går inte att ångra.`
+    );
+  });
+  const taBortJa = $derived(
+    publiceradeMarkerade > 0 ? 'Ta bort, även från webbplatsen' : attTaBort.length === 1 ? 'Ta bort' : `Ta bort ${attTaBort.length}`,
   );
 
   function taBortMarkerade() {
@@ -187,26 +196,24 @@
     doljFel = null;
     doljNotis = false;
     borttagna = 0;
-    if (attTaBort.length === 0) {
-      doljFel =
-        (markeradeRader.length === 1 ? 'Kartan är publicerad' : 'De markerade kartorna är publicerade') +
-        ' och kan inte tas bort, bara döljas. Då fortsätter länkar och citeringar att fungera. Använd Dölj markerade.';
-      return;
-    }
+    borttagnaPublicerade = 0;
     fragaTaBort = true;
   }
 
   async function taBort() {
     const ids = attTaBort.map((k) => k.rad.id!);
+    const publicerade = publiceradeMarkerade;
     if (ids.length === 0 || upptagen) return;
     upptagen = true;
     meddelanden = [];
     try {
-      const svar = await andra<TaBortSvar>('POST', '/api/ta-bort', { ids });
+      const svar = await andra<TaBortSvar>('POST', '/api/ta-bort', { ids, avenPublicerade: publicerade > 0 });
       const bort = new Set(svar.borttagna);
       kartor = (kartor ?? []).filter((k) => !bort.has(k.rad.id!));
       for (const id of bort) markerade.delete(id);
       borttagna = bort.size;
+      borttagnaPublicerade = publicerade;
+      meddelanden = svar.meddelanden ?? [];
       void laddaLage();
     } catch (e) {
       doljFel = e instanceof ApiFel ? e.message : 'Kartorna gick inte att ta bort.';
@@ -247,7 +254,15 @@
     {/each}
   {/if}
   {#if borttagna > 0}
-    <p class="notis">{borttagna === 1 ? 'Kartan är borttagen' : `${borttagna} kartor är borttagna`} ur katalogen. Ändringen följer med när du skickar.</p>
+    <p class="notis">
+      {borttagna === 1 ? 'Kartan är borttagen' : `${borttagna} kartor är borttagna`} ur katalogen.
+      {borttagnaPublicerade > 0
+        ? `${borttagnaPublicerade === 1 ? 'Den publicerade kartan' : 'De publicerade kartorna'} försvinner från webbplatsen när du skickar.`
+        : 'Ändringen följer med när du skickar.'}
+    </p>
+    {#each meddelanden as m (m)}
+      <p class="notis">{m}</p>
+    {/each}
   {/if}
 </div>
 {#if doljFel}
@@ -378,7 +393,7 @@
     rubrik={attTaBort.length === 1 ? 'Ta bort kartan?' : `Ta bort ${attTaBort.length} kartor?`}
     text={taBortText}
     lista={taBortLista}
-    ja={attTaBort.length === 1 ? 'Ta bort' : `Ta bort ${attTaBort.length}`}
+    ja={taBortJa}
     nej="Avbryt"
     onja={() => {
       fragaTaBort = false;

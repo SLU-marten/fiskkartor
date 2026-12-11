@@ -118,6 +118,8 @@
     grund <- .grundposter(inst)
     n <- n + sum(!vapply(names(lokala), function(id) id %in% names(grund) && identical(lokala[[id]], grund[[id]]),
                          TRUE))
+    # Kartor som är borttagna ur dataträdet men finns på grenen.
+    if (file.exists(file.path(inst$data, .GRUNDJSON))) n <- n + length(setdiff(names(grund), names(lokala)))
   }
   if (dir.exists(inst$repo)) {
     # --name-only i stället för --quiet: utskriften skiljer en ändring från ett fel eller en varning.
@@ -741,28 +743,60 @@
   list(kartor = .kartrader(lage, inst, ids), meddelanden = I(c(medd$varningar, as.character(medd$varde))))
 }
 
-# Tar bort rader som aldrig har publicerats (varken i dataträdets katalog.json eller på grenen) ur
-# katalogen. En publicerad karta ger 409: den kan bara döljas, så att länkar och citeringar fortsätter
-# att fungera. Källfilerna rörs inte. Svaret är `{ borttagna }` med de borttagna id:na.
+# Tar bort kartor ur katalogen (Excel och CSV). En publicerad karta (i dataträdets katalog.json) tas
+# bara bort med `avenPublicerade: true`: då försvinner också dess post i dataträdets
+# katalog.json och dess mapp med alla versioner, och den försvinner från webbplatsen när man skickar
+# (länkar och citeringar till den slutar fungera). Utan flaggan ger en publicerad karta 409.
+# Källfilerna (originalen) rörs aldrig. Excel ändras först, så att en fil som är öppen i Excel stoppar
+# innan dataträdet rörs. Svaret är `{ borttagna, meddelanden }`.
 .api_ta_bort <- function(req, lage, delar) {
   inst <- .inst(lage)
   .kraver_data(inst)
   .inte_under_borja_om(lage)
   if (.jobb_pagar(.jobbmapp_i(lage))) .upptagen()
-  ids <- unique(.textlista(.las_json(req)$ids))
+  k <- .las_json(req)
+  ids <- unique(.textlista(k$ids))
+  aven_publicerade <- isTRUE(k$avenPublicerade)
   if (!length(ids)) .http_fel(400, "Välj minst en karta.")
   katalog <- .katalogfil(inst)
   df <- las_katalog(katalog)
   saknas <- setdiff(ids, df$id)
   if (length(saknas)) .http_fel(404, sprintf("Hittar inte kartan %s.", saknas[1]))
-  publicerade <- intersect(ids, c(names(.las_kartor(mal_lokal(inst$data))), names(.grundposter(inst))))
-  if (length(publicerade)) {
-    .http_fel(409, sprintf(paste("Kartan %s är publicerad och kan inte tas bort, bara döljas.",
-                                 "Då fortsätter länkar och citeringar till den att fungera."), publicerade[1]))
+  mal <- mal_lokal(inst$data)
+  lokalt <- .las_kartor(mal)
+  # Publicerad = finns i dataträdets katalog.json. En karta som bara finns kvar på grenen är redan
+  # borttagen här (det väntar på Skicka); en ny rad med samma id räknas inte som publicerad.
+  publicerade <- intersect(ids, names(lokalt))
+  if (length(publicerade) && !aven_publicerade) {
+    .http_fel(409, sprintf(paste("Kartan %s är publicerad. Bekräfta att den ska tas bort från webbplatsen,",
+                                 "eller dölj den i stället."), publicerade[1]))
   }
+  mappar <- vapply(publicerade, function(id) .kartmapp_att_ta_bort(lokalt[[id]]), "")
   rader <- which(!is.na(df$id) & df$id %in% ids)
   ta_bort_rader(katalog, lapply(rader, function(i) df[i, , drop = FALSE]))
-  list(borttagna = I(ids))
+  medd <- character(0)
+  if (length(mappar)) {
+    .skriv_katalog_json(lokalt[setdiff(names(lokalt), names(mappar))], mal)
+    for (id in names(mappar)) {
+      m <- file.path(inst$data, mappar[[id]])
+      unlink(m, recursive = TRUE, force = TRUE)
+      if (dir.exists(m)) {
+        medd <- c(medd, sprintf("Alla filer för %s gick inte att ta bort ur %s. Är någon fil öppen i ett annat program?",
+                                id, mappar[[id]]))
+      }
+    }
+  }
+  list(borttagna = I(ids), meddelanden = I(medd))
+}
+
+# Kartans mapp i dataträdet (kartor/<projekt>/<id>), ur posten i katalog.json. Stoppar för en sökväg som
+# inte har den formen, så att borttagningen aldrig når utanför kartans egen mapp.
+.kartmapp_att_ta_bort <- function(post) {
+  m <- dirname(as.character(post$metadata %||% "")[1])
+  if (!grepl("^kartor/[^/]+/[^/]+$", m) || grepl("(^|/)\\.\\.?(/|$)", m)) {
+    .http_fel(500, sprintf("Kartan %s har en oväntad mapp i dataträdet (%s). Inget togs bort.", post$id, m))
+  }
+  m
 }
 
 .api_publicera <- function(req, lage, delar) {
@@ -770,6 +804,13 @@
   .kraver_data(inst)
   ids <- .textlista(.las_json(req)$ids)
   if (!length(ids)) .http_fel(400, "Välj minst en karta.")
+  # En karta som är borttagen men inte skickad: dess gamla filer finns kvar på grenen, och nya filer med
+  # samma namn skulle stoppa Skicka. Den kan publiceras igen när borttagningen är skickad.
+  vantar <- setdiff(intersect(ids, names(.grundposter(inst))), names(.las_kartor(mal_lokal(inst$data))))
+  if (length(vantar)) {
+    .http_fel(409, sprintf(paste("Kartan %s är borttagen från webbplatsen, men det är inte skickat än.",
+                                 "Skicka först; sedan kan du publicera den igen."), vantar[1]))
+  }
   arg <- list(ids = I(ids), katalog = .katalogfil(inst), filrot = inst$filrot, data = inst$data)
   list(jobb = .starta_andrande(lage, "publicera", arg))
 }
@@ -782,7 +823,7 @@
   s <- vad_skickas(inst)
   inloggning <- attr(s$kan_pusha, "inloggning")
   if (!is.null(inloggning)) .kontrollera_github(lage, inst, s$kan_pusha)
-  list(kartor = unname(s$kartor), katalog = isTRUE(s$katalog), silhuetter = I(as.character(s$silhuetter)),
+  list(kartor = unname(s$kartor), borttagna = unname(s$borttagna), katalog = isTRUE(s$katalog), silhuetter = I(as.character(s$silhuetter)),
        hinder = I(as.character(s$hinder)), inloggning = inloggning)
 }
 

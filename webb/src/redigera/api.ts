@@ -65,6 +65,8 @@ export type Forslag = {
 export type Andring = { id: string; falt: string; fore: string | null; efter: string | null };
 export type Skickas = {
   kartor: { id: string; titel: string }[];
+  /** Publicerade kartor som är borttagna i verktyget: de försvinner från webbplatsen. */
+  borttagna?: { id: string; titel: string }[];
   katalog: boolean;
   silhuetter: string[];
   hinder: string[];
@@ -87,8 +89,8 @@ export type KartaSvar = KartRad & { publicerad: Karta | null };
 export type SparaSvar = KartRad & { meddelanden?: string[] };
 export type FlerasvarMedMeddelanden = { andringar: Andring[]; meddelanden?: string[] };
 export type DoljSvar = { kartor: KartRad[]; meddelanden?: string[] };
-/** POST /api/ta-bort: id:na för de rader som togs bort ur katalogen (bara kartor som aldrig publicerats). */
-export type TaBortSvar = { borttagna: string[] };
+/** POST /api/ta-bort { ids, avenPublicerade }: id:na för de borttagna kartorna. Publicerade tas bara bort med avenPublicerade. */
+export type TaBortSvar = { borttagna: string[]; meddelanden?: string[] };
 export type JobbSvar = { jobb: string };
 // fil: Excelfilen med de egna raderna (null när inga rader behövde sparas); mapp: mappen mina-andringar
 // (null när inget kopierades); kopior: alla kopierade filer (api-tillagg.md).

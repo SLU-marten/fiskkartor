@@ -230,10 +230,11 @@ hamta_data <- function(remote, mapp, gren = "data") {
 #' flyttats sedan dess, så att en kollegas ändringar inte skrivs över; en mapp utan grund (hämtad med en
 #' äldre version) skickas som förut, med en varning. Är trädet identiskt med grenens skickas ingenting.
 #' Returnerar commitens sha osynligt, med attributet `skickat`. `starta_pages = FALSE` hoppar över start
-#' av Pages-flödet.
+#' av Pages-flödet. `borttagna_mappar`: kartmappar (kartor/<projekt>/<id>) för kartor som har tagits
+#' bort med flit; deras publicerade filer får saknas.
 skicka_data <- function(mapp, remote, gren = "data",
                         meddelande = paste("data:", format(Sys.time(), "%Y-%m-%d %H:%M")),
-                        tillat_borttag = FALSE, starta_pages = TRUE) {
+                        tillat_borttag = FALSE, starta_pages = TRUE, borttagna_mappar = character(0)) {
   fel <- kontrollera_storlek(mapp)
   if (length(fel)) stop(paste(c("Kan inte skicka dataträdet:", fel), collapse = "\n"), call. = FALSE)
 
@@ -265,6 +266,9 @@ skicka_data <- function(mapp, remote, gren = "data",
     publicerade <- grep(.VERSIONSFIL, names(pa_grenen), value = TRUE)
     publicerade <- publicerade[!grepl(.VISNINGSKOPIA, publicerade)]
     saknas <- setdiff(publicerade, names(lokalt))
+    if (length(borttagna_mappar)) {
+      saknas <- saknas[!vapply(saknas, function(f) any(startsWith(f, paste0(borttagna_mappar, "/"))), TRUE)]
+    }
     finns <- intersect(publicerade, names(lokalt))
     andrade <- finns[pa_grenen[finns] != lokalt[finns]]
     if (length(andrade) || (length(saknas) && !tillat_borttag)) {

@@ -484,17 +484,23 @@ test('en karta som aldrig publicerats går att ta bort efter en fråga', async (
   await expect(page.getByText('Utkast', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Ta bort kartan' }).click();
   const fraga = page.getByRole('alertdialog', { name: 'Ta bort kartan?' });
-  await expect(fraga).toHaveAccessibleDescription('Raden tas bort ur katalogen. Rasterfilerna rörs inte. Det går inte att ångra.');
+  await expect(fraga).toHaveAccessibleDescription('Raden tas bort ur katalogen. Dina rasterfiler rörs inte. Det går inte att ångra.');
   await expect(fraga.getByRole('button', { name: 'Avbryt' })).toBeFocused();
   await fraga.getByRole('button', { name: 'Ta bort', exact: true }).click();
   await expect(page).toHaveURL(/#\/kartor$/);
-  expect(r!.fragor('POST', '/api/ta-bort')[0].json).toEqual({ ids: ['torsk-uppvaxt-ostkusten-2021'] });
+  expect(r!.fragor('POST', '/api/ta-bort')[0].json).toEqual({ ids: ['torsk-uppvaxt-ostkusten-2021'], avenPublicerade: false });
 });
 
-test('en publicerad karta har ingen Ta bort-knapp', async ({ page }) => {
-  await oppna(page, KARTA_ADRESS, { 'GET /api/kartor/:id': KARTA_SVAR, ...FAKTA_2021 });
+test('en publicerad karta går att ta bort, med en varning om webbplatsen', async ({ page }) => {
+  await oppna(page, KARTA_ADRESS, { 'GET /api/kartor/:id': KARTA_SVAR, 'POST /api/ta-bort': (f: Fraga) => ({ borttagna: f.json.ids }), ...FAKTA_2021 });
   await expect(page.getByText('Publicerad', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Ta bort kartan' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Ta bort kartan' }).click();
+  const fraga = page.getByRole('alertdialog', { name: 'Ta bort kartan?' });
+  await expect(fraga).toHaveAccessibleDescription(/tas bort från webbplatsen när du skickar, och länkar och citeringar till den slutar fungera/);
+  await expect(fraga.getByRole('button', { name: 'Avbryt' })).toBeFocused();
+  await fraga.getByRole('button', { name: 'Ta bort, även från webbplatsen' }).click();
+  await expect(page).toHaveURL(/#\/kartor$/);
+  expect(r!.fragor('POST', '/api/ta-bort')[0].json).toEqual({ ids: ['torsk-uppvaxt-ostkusten-2021'], avenPublicerade: true });
 });
 
 const ekoSpara = (status: Status, version: number | null) => (f: Fraga) => ({ ...kartrad(f.json.rad as Rad, status, version), meddelanden: [] });
