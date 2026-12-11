@@ -1,0 +1,167 @@
+{
+  "id": "bjorknabraxen-2026",
+  "titel": "Börkna/braxen_uppväxt_2026",
+  "projekt": "NMK",
+  "kalla": "NMK",
+  "citering": "Erlandsson m.fl. 2027",
+  "ar": 2026,
+  "kvalitet": null,
+  "licens": "CC BY 4.0",
+  "kontakt": "SLU-Aqua-fiskkartor@slu.se",
+  "sprak": "sv",
+  "doi": null,
+  "farg": "YlGnBu",
+  "visas": true,
+  "metadata": "kartor/nmk/bjorknabraxen-2026/metadata.json",
+  "falt": {
+    "art": "Braxen/björkna",
+    "vetenskapligt_namn": "Abramis brama",
+    "livsstadium": "Uppväxt",
+    "havsomrade": null,
+    "omrade": null,
+    "rodlista": "LC",
+    "fiskbarometern": null,
+    "simblasa": "Ja",
+    "livsmiljo": "Demersal (kustnära)"
+  },
+  "aktuellVersion": 2,
+  "versioner": [
+    {
+      "version": 1,
+      "publicerad": "2026-12-11",
+      "format": 2,
+      "lager": [
+        {
+          "id": "binary",
+          "namn": "Binary",
+          "namn_en": "Binary",
+          "typ": "klassad",
+          "fil": "kartor/nmk/bjorknabraxen-2026/v1/binary.tif",
+          "sha256": "cf057ebb6a01fdd92ed19d87644a136c7605a48d624fd44739796a53280fedda",
+          "kallaSha256": "c49a66d8353eddbe157949810df71a570fa5f9cf2e40da1837b5e0a8fa5d2b70",
+          "bytes": 4895252,
+          "epsg": 3006,
+          "upplosning": 25,
+          "palett": "hav",
+          "klasser": [
+            {
+              "varde": 0,
+              "namn": "Ej viktigt område",
+              "farg": false
+            },
+            {
+              "varde": 1,
+              "namn": "Uppväxthabitat",
+              "farg": true
+            }
+          ]
+        },
+        {
+          "id": "habitat",
+          "namn": "Habitat",
+          "namn_en": "Habitat",
+          "typ": "klassad",
+          "fil": "kartor/nmk/bjorknabraxen-2026/v1/habitat.tif",
+          "sha256": "9a3775e88440d4ccd054fcd809f3f447f847d05633bc31c3574327c524d3a4f3",
+          "kallaSha256": "b532c5cb9e0648a3aacf701a0f3af5438ac0a2407953423bd0163b1c3dd8c68a",
+          "bytes": 4985943,
+          "epsg": 3006,
+          "upplosning": 25,
+          "palett": "hav",
+          "klasser": [
+            {
+              "varde": 0,
+              "namn": "Ej viktigt område",
+              "farg": false
+            },
+            {
+              "varde": 1,
+              "namn": "Uppväxthabitat",
+              "farg": true
+            },
+            {
+              "varde": 2,
+              "namn": "Kärnområde för uppväxt",
+              "farg": true
+            }
+          ]
+        },
+        {
+          "id": "wmean",
+          "namn": "Wmean",
+          "namn_en": "Wmean",
+          "typ": "kontinuerlig",
+          "fil": "kartor/nmk/bjorknabraxen-2026/v1/wmean.tif",
+          "sha256": "183332c207af06304f29f093953d8ec381f4eb7c65972238602e6f3d531d0f21",
+          "kallaSha256": "d7e94408a68e34cae18756fcf1743d15b161305adb9706ec2de282d90e5fa1ac",
+          "bytes": 23279705,
+          "epsg": 3006,
+          "upplosning": 25,
+          "skala": 1000,
+          "enhet": "sannolikhet",
+          "palett": "hav",
+          "min": 0.003,
+          "max": 0.289,
+          "p2": 0.003,
+          "p98": 0.106
+        }
+      ]
+    },
+    {
+      "version": 2,
+      "publicerad": "2026-12-11",
+      "format": 2,
+      "lager": [
+        {
+          "id": "habitat",
+          "namn": "Habitat",
+          "namn_en": "Habitat",
+          "typ": "klassad",
+          "fil": "kartor/nmk/bjorknabraxen-2026/v2/habitat.tif",
+          "sha256": "9a3775e88440d4ccd054fcd809f3f447f847d05633bc31c3574327c524d3a4f3",
+          "kallaSha256": "b532c5cb9e0648a3aacf701a0f3af5438ac0a2407953423bd0163b1c3dd8c68a",
+          "bytes": 4985943,
+          "epsg": 3006,
+          "upplosning": 25,
+          "palett": "hav",
+          "klasser": [
+            {
+              "varde": 0,
+              "namn": "Ej viktigt område",
+              "farg": false
+            },
+            {
+              "varde": 1,
+              "namn": "Uppväxthabitat",
+              "farg": true
+            },
+            {
+              "varde": 2,
+              "namn": "Kärnområde för uppväxt",
+              "farg": true
+            }
+          ]
+        },
+        {
+          "id": "wmean",
+          "namn": "Sannolikhet",
+          "namn_en": "Probability",
+          "typ": "kontinuerlig",
+          "fil": "kartor/nmk/bjorknabraxen-2026/v2/wmean.tif",
+          "sha256": "183332c207af06304f29f093953d8ec381f4eb7c65972238602e6f3d531d0f21",
+          "kallaSha256": "d7e94408a68e34cae18756fcf1743d15b161305adb9706ec2de282d90e5fa1ac",
+          "bytes": 23279705,
+          "epsg": 3006,
+          "upplosning": 25,
+          "skala": 1000,
+          "enhet": "sannolikhet",
+          "palett": "viridis",
+          "min": 0,
+          "max": 65.535,
+          "p2": 0,
+          "p98": 65.535
+        }
+      ]
+    }
+  ]
+}

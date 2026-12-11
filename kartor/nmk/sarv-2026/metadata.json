@@ -1,0 +1,86 @@
+{
+  "id": "sarv-2026",
+  "titel": "Sarv",
+  "projekt": "NMK",
+  "kalla": "Nationell marin kartering (Yngel)",
+  "citering": "Erlandsson m.fl. 2027",
+  "ar": 2026,
+  "kvalitet": null,
+  "licens": "CC BY 4.0",
+  "kontakt": "SLU-Aqua-fiskkartor@slu.se",
+  "sprak": "sv",
+  "doi": null,
+  "farg": "YlGnBu",
+  "visas": true,
+  "metadata": "kartor/nmk/sarv-2026/metadata.json",
+  "falt": {
+    "art": "Sarv",
+    "vetenskapligt_namn": "Scardinius erythrophthalmus",
+    "livsstadium": null,
+    "havsomrade": "Ostkusten",
+    "omrade": null,
+    "rodlista": "LC",
+    "fiskbarometern": null,
+    "simblasa": "Ja",
+    "livsmiljo": "Demersal (kustnära)"
+  },
+  "aktuellVersion": 1,
+  "versioner": [
+    {
+      "version": 1,
+      "publicerad": "2026-12-11",
+      "format": 2,
+      "lager": [
+        {
+          "id": "habitat",
+          "namn": "Habitat",
+          "namn_en": "Habitat",
+          "typ": "klassad",
+          "fil": "kartor/nmk/sarv-2026/v1/habitat.tif",
+          "sha256": "6e9fca3865e995a93e09daa8b6be833365d412965f7cd186ba978f7630ca904b",
+          "kallaSha256": "5b0f89fb44d4e83cac488f074f0823dc2b7cded0608544fc3f3900b30ba83fc7",
+          "bytes": 5374289,
+          "epsg": 3006,
+          "upplosning": 25,
+          "palett": "hav",
+          "klasser": [
+            {
+              "varde": 0,
+              "namn": "Inte habitat",
+              "farg": false
+            },
+            {
+              "varde": 1,
+              "namn": "Uppväxthabitat",
+              "farg": true
+            },
+            {
+              "varde": 2,
+              "namn": "Kärnområde för uppväxt",
+              "farg": true
+            }
+          ]
+        },
+        {
+          "id": "ensemble-wmean-d0-6m",
+          "namn": "Sannolikhet",
+          "namn_en": "Probability",
+          "typ": "kontinuerlig",
+          "fil": "kartor/nmk/sarv-2026/v1/ensemble-wmean-d0-6m.tif",
+          "sha256": "6e621d83e1891b33213a8c3bb71dfd5617329175f3ef93947105228f95e1394f",
+          "kallaSha256": "b8309fb6d27ebcb16712f868447d3b17d91702bda4b54cf8397670b48cb4c1b2",
+          "bytes": 22483396,
+          "epsg": 3006,
+          "upplosning": 25,
+          "skala": 1000,
+          "enhet": "sannolikhet",
+          "palett": "viridis",
+          "min": 0.003,
+          "max": 0.484,
+          "p2": 0.003,
+          "p98": 0.104
+        }
+      ]
+    }
+  ]
+}

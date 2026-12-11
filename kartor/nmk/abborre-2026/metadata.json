@@ -1,0 +1,111 @@
+{
+  "id": "abborre-2026",
+  "titel": "Abborre_uppväxt_2026",
+  "projekt": "NMK",
+  "kalla": "NMK",
+  "citering": "Erlandsson m.fl. 2027",
+  "ar": 2026,
+  "kvalitet": null,
+  "licens": "CC BY 4.0",
+  "kontakt": "SLU-Aqua-fiskkartor@slu.se",
+  "sprak": "sv",
+  "doi": null,
+  "farg": "YlGnBu",
+  "visas": true,
+  "metadata": "kartor/nmk/abborre-2026/metadata.json",
+  "falt": {
+    "art": "Abborre",
+    "vetenskapligt_namn": "Perca fluviatilis",
+    "livsstadium": null,
+    "havsomrade": null,
+    "omrade": null,
+    "rodlista": "LC",
+    "fiskbarometern": null,
+    "simblasa": "Ja",
+    "livsmiljo": "Demersal (kustnära)"
+  },
+  "aktuellVersion": 1,
+  "versioner": [
+    {
+      "version": 1,
+      "publicerad": "2026-12-11",
+      "format": 2,
+      "lager": [
+        {
+          "id": "binary",
+          "namn": "Binary",
+          "namn_en": "Binary",
+          "typ": "klassad",
+          "fil": "kartor/nmk/abborre-2026/v1/binary.tif",
+          "sha256": "e2cda88fcebc5363367b08f18fab348c93028809e80869416998babcf9167eeb",
+          "kallaSha256": "005ffe8f5187fb00dafe37224f1a3e11732a9330e613a6d22e9f105505ead465",
+          "bytes": 5061909,
+          "epsg": 3006,
+          "upplosning": 25,
+          "palett": "hav",
+          "klasser": [
+            {
+              "varde": 0,
+              "namn": "Ej viktigt område",
+              "farg": false
+            },
+            {
+              "varde": 1,
+              "namn": "Uppväxthabitat",
+              "farg": true
+            }
+          ]
+        },
+        {
+          "id": "habitat",
+          "namn": "Habitat",
+          "namn_en": "Habitat",
+          "typ": "klassad",
+          "fil": "kartor/nmk/abborre-2026/v1/habitat.tif",
+          "sha256": "42241854dabc341e2656977d3a2970a3788e2eec32e889e3fefbf7f84d9cc84b",
+          "kallaSha256": "db8055bda5c80a38d88cb8257f5db9bb051080a7fa725a0b745742b775f20f68",
+          "bytes": 5242494,
+          "epsg": 3006,
+          "upplosning": 25,
+          "palett": "hav",
+          "klasser": [
+            {
+              "varde": 0,
+              "namn": "Ej viktigt område",
+              "farg": false
+            },
+            {
+              "varde": 1,
+              "namn": "Uppväxthabitat",
+              "farg": true
+            },
+            {
+              "varde": 2,
+              "namn": "Kärnområde för uppväxt",
+              "farg": true
+            }
+          ]
+        },
+        {
+          "id": "wmean",
+          "namn": "Wmean",
+          "namn_en": "Wmean",
+          "typ": "kontinuerlig",
+          "fil": "kartor/nmk/abborre-2026/v1/wmean.tif",
+          "sha256": "84fbe5338d2d6191e73e1d3cb1b28e7167ceb0315a89ce30d96af458200444f2",
+          "kallaSha256": "28713f854395c60cf81fd12b63d37093f6a44697561789a31f831129fdfc02cd",
+          "bytes": 30941209,
+          "epsg": 3006,
+          "upplosning": 25,
+          "skala": 1000,
+          "enhet": "sannolikhet",
+          "palett": "hav",
+          "min": 0.012,
+          "max": 0.821,
+          "p2": 0.032,
+          "p98": 0.407
+        }
+      ]
+    }
+  ]
+}

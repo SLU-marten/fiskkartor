@@ -1,0 +1,86 @@
+{
+  "id": "smaspigg-2026",
+  "titel": "Småspigg",
+  "projekt": "NMK",
+  "kalla": "Nationell marin kartering (Yngel)",
+  "citering": "Erlandsson m.fl. 2027",
+  "ar": 2026,
+  "kvalitet": null,
+  "licens": "CC BY 4.0",
+  "kontakt": "SLU-Aqua-fiskkartor@slu.se",
+  "sprak": "sv",
+  "doi": null,
+  "farg": "YlGnBu",
+  "visas": true,
+  "metadata": "kartor/nmk/smaspigg-2026/metadata.json",
+  "falt": {
+    "art": "Småspigg",
+    "vetenskapligt_namn": "Pungitius pungitius",
+    "livsstadium": null,
+    "havsomrade": "Ostkusten",
+    "omrade": null,
+    "rodlista": "LC",
+    "fiskbarometern": null,
+    "simblasa": "Ja",
+    "livsmiljo": "Demersal (kustnära)"
+  },
+  "aktuellVersion": 1,
+  "versioner": [
+    {
+      "version": 1,
+      "publicerad": "2026-12-11",
+      "format": 2,
+      "lager": [
+        {
+          "id": "habitat",
+          "namn": "Habitat",
+          "namn_en": "Habitat",
+          "typ": "klassad",
+          "fil": "kartor/nmk/smaspigg-2026/v1/habitat.tif",
+          "sha256": "7f57c92196a1af5d703dd0013fbb6182f7824766c1aa08fabde08fe1c743c008",
+          "kallaSha256": "d9e0d1f2f724916fc99c5343c4424b6fedfc687dcda0a18792febb483d5a6121",
+          "bytes": 5230612,
+          "epsg": 3006,
+          "upplosning": 25,
+          "palett": "hav",
+          "klasser": [
+            {
+              "varde": 0,
+              "namn": "Inte habitat",
+              "farg": false
+            },
+            {
+              "varde": 1,
+              "namn": "Uppväxthabitat",
+              "farg": true
+            },
+            {
+              "varde": 2,
+              "namn": "Kärnområde för uppväxt",
+              "farg": true
+            }
+          ]
+        },
+        {
+          "id": "ensemble-wmean-d0-6m",
+          "namn": "Sannolikhet",
+          "namn_en": "Probability",
+          "typ": "kontinuerlig",
+          "fil": "kartor/nmk/smaspigg-2026/v1/ensemble-wmean-d0-6m.tif",
+          "sha256": "a106bb570851a53b53575112c199f8a79bad0b48e1a89b26351712db77ff8862",
+          "kallaSha256": "6cae601b575a836bf16ae055ff6472a9288c3f6cc40ee2d4992d55f05080b8fa",
+          "bytes": 30562611,
+          "epsg": 3006,
+          "upplosning": 25,
+          "skala": 1000,
+          "enhet": "sannolikhet",
+          "palett": "viridis",
+          "min": 0.016,
+          "max": 0.723,
+          "p2": 0.041,
+          "p98": 0.475
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,86 @@
+{
+  "id": "svartsmorbult-2026",
+  "titel": "Svartsmorbult",
+  "projekt": "NMK",
+  "kalla": "Nationell marin kartering (Yngel)",
+  "citering": "Erlandsson m.fl. 2027",
+  "ar": 2026,
+  "kvalitet": null,
+  "licens": "CC BY 4.0",
+  "kontakt": "SLU-Aqua-fiskkartor@slu.se",
+  "sprak": "sv",
+  "doi": null,
+  "farg": "YlGnBu",
+  "visas": true,
+  "metadata": "kartor/nmk/svartsmorbult-2026/metadata.json",
+  "falt": {
+    "art": "Svart smörbult",
+    "vetenskapligt_namn": "Gobius niger",
+    "livsstadium": null,
+    "havsomrade": "Ostkusten",
+    "omrade": null,
+    "rodlista": "LC",
+    "fiskbarometern": null,
+    "simblasa": "Nej?",
+    "livsmiljo": "Demersal (Bottennära)"
+  },
+  "aktuellVersion": 1,
+  "versioner": [
+    {
+      "version": 1,
+      "publicerad": "2026-12-11",
+      "format": 2,
+      "lager": [
+        {
+          "id": "habitat",
+          "namn": "Habitat",
+          "namn_en": "Habitat",
+          "typ": "klassad",
+          "fil": "kartor/nmk/svartsmorbult-2026/v1/habitat.tif",
+          "sha256": "a203b14a594e9f20381f03268f878d8477f15d153ccab82e20dae0b3e96504c8",
+          "kallaSha256": "c8a4e187d79f7eee5967f038bc8d2975d5a73401c41b61d94bcf072cd552fd60",
+          "bytes": 5746323,
+          "epsg": 3006,
+          "upplosning": 25,
+          "palett": "hav",
+          "klasser": [
+            {
+              "varde": 0,
+              "namn": "Inte habitat",
+              "farg": false
+            },
+            {
+              "varde": 1,
+              "namn": "Uppväxthabitat",
+              "farg": true
+            },
+            {
+              "varde": 2,
+              "namn": "Kärnområde för uppväxt",
+              "farg": true
+            }
+          ]
+        },
+        {
+          "id": "ensemble-wmean-d0-6m",
+          "namn": "Sannolikhet",
+          "namn_en": "Probability",
+          "typ": "kontinuerlig",
+          "fil": "kartor/nmk/svartsmorbult-2026/v1/ensemble-wmean-d0-6m.tif",
+          "sha256": "c47e575f5b90a9d8d9701fa9fa29be6a9050a6ad953c9fa0dc57c14ff6194c43",
+          "kallaSha256": "0ec6318d9e533709a93e46be030726faad231d75d3cd337b88c06e429d2d1f49",
+          "bytes": 29272618,
+          "epsg": 3006,
+          "upplosning": 25,
+          "skala": 1000,
+          "enhet": "sannolikhet",
+          "palett": "viridis",
+          "min": 0.001,
+          "max": 0.555,
+          "p2": 0.004,
+          "p98": 0.303
+        }
+      ]
+    }
+  ]
+}
