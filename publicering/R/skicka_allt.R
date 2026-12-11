@@ -132,7 +132,8 @@
 
 #' Vad som skickas nu och vad som hindrar det. Ändrar ingenting i repot eller i dataträdet, utom
 #' grundfilerna (.ordna_grund). `kartor`: kartor vars post i dataträdets katalog.json skiljer sig från
-#' (eller saknas i) grenen data; `katalog`: katalogfilerna skiljer sig från origin/main; `silhuetter`:
+#' (eller saknas i) grenen data; `borttagna`: kartor på grenen data som är borttagna ur dataträdets
+#' katalog.json (de försvinner från webbplatsen); `katalog`: katalogfilerna skiljer sig från origin/main; `silhuetter`:
 #' artnamn med ny eller ändrad silhuett; `hinder`: svenska texter från förkontrollerna; `kan_pusha`:
 #' som i git_lage().
 vad_skickas <- function(inst) {
@@ -148,13 +149,26 @@ vad_skickas <- function(inst) {
   nya <- names(lokala)[!vapply(names(lokala), function(id) id %in% names(pa_grenen) &&
                                  identical(lokala[[id]], pa_grenen[[id]]), TRUE)]
   kartor <- lapply(nya, function(id) list(id = id, titel = as.character(lokala[[id]]$titel %||% "")[1]))
-  list(kartor = unname(kartor),
+  borttagna <- lapply(setdiff(names(pa_grenen), names(lokala)),
+                      function(id) list(id = id, titel = as.character(pa_grenen[[id]]$titel %||% "")[1]))
+  list(kartor = unname(kartor), borttagna = unname(borttagna),
        katalog = length(.skilda_filer_mot_main(inst$repo, KATALOG_FILER)) > 0,
        silhuetter = .silhuettnamn_som_skiljer(inst$repo),
        hinder = unique(hinder), kan_pusha = lage$kan_pusha)
 }
 
 `%||%` <- function(a, b) if (is.null(a)) b else a
+
+# Kartmapparna (kartor/<projekt>/<id>) för kartor som finns i grundkopian av grenen men är borttagna
+# ur dataträdets katalog.json (Ta bort i verktyget): deras publicerade filer får saknas när man skickar.
+.borttagna_mappar <- function(inst) {
+  f <- file.path(inst$data, "katalog", "katalog.json")
+  if (!file.exists(f) || !file.exists(file.path(inst$data, .GRUNDJSON))) return(character(0))
+  lokala <- .poster_ur_json(readLines(f, warn = FALSE, encoding = "UTF-8"))
+  grund <- .grundposter(inst)
+  m <- vapply(grund[setdiff(names(grund), names(lokala))], function(p) dirname(as.character(p$metadata %||% "")[1]), "")
+  unname(m[grepl("^kartor/[^/]+/[^/]+$", m)])
+}
 
 #' Skickar allt i rätt ordning: förkontroll, dataträdet till grenen data (utan Pages-bygge), sedan
 #' katalogen och silhuetterna till main. Skickas inget till main startas Pages-bygget här. Misslyckas
@@ -167,7 +181,8 @@ skicka_allt <- function(inst, framsteg = function(andel, text) NULL) {
 
   tid <- format(Sys.time(), "%Y-%m-%d %H:%M")
   framsteg(0.15, "Skickar dataträdet till grenen data")
-  sha <- skicka_data(inst$data, remote, meddelande = paste("data:", tid), starta_pages = FALSE)
+  sha <- skicka_data(inst$data, remote, meddelande = paste("data:", tid), starta_pages = FALSE,
+                     borttagna_mappar = .borttagna_mappar(inst))
 
   framsteg(0.75, "Skickar katalogen till main")
   main <- tryCatch(skicka_main(inst$repo, paste("katalog:", tid)), error = function(e) e)

@@ -142,12 +142,13 @@
   }
 
   // ---- Ta bort --------------------------------------------------------------------------------
-  // Bara en sparad karta som aldrig har publicerats kan tas bort; en publicerad kan bara döljas, så att
-  // länkar och citeringar till den fortsätter att fungera.
+  // En sparad karta kan tas bort. En publicerad försvinner också från webbplatsen när man skickar, och då
+  // slutar länkar och citeringar till den att fungera; dialogen säger det och föreslår att dölja den.
   let fragaTaBort = $state(false);
   let tarBort = $state(false);
   let taBortFel = $state<string | null>(null);
-  const kanTaBort = $derived(!!grund?.id && !publicerad && version == null);
+  const kanTaBort = $derived(!!grund?.id);
+  const arPublicerad = $derived(!!publicerad || version != null);
 
   async function taBort() {
     const radId = grund?.id;
@@ -155,7 +156,7 @@
     tarBort = true;
     taBortFel = null;
     try {
-      await andra<TaBortSvar>('POST', '/api/ta-bort', { ids: [radId] });
+      await andra<TaBortSvar>('POST', '/api/ta-bort', { ids: [radId], avenPublicerade: arPublicerad });
       void laddaLage();
       location.hash = lank('kartor');
     } catch (e) {
@@ -684,9 +685,11 @@
 {#if fragaTaBort && grund}
   <Bekrafta
     rubrik="Ta bort kartan?"
-    text="Raden tas bort ur katalogen. Rasterfilerna rörs inte. Det går inte att ångra."
+    text={arPublicerad
+      ? 'Kartan är publicerad. Den tas bort från webbplatsen när du skickar, och länkar och citeringar till den slutar fungera. Vill du bara att den inte ska synas, välj Nej under Visas på webbplatsen och publicera i stället. Dina rasterfiler rörs inte. Det går inte att ångra.'
+      : 'Raden tas bort ur katalogen. Dina rasterfiler rörs inte. Det går inte att ångra.'}
     lista={[grund.titel ?? grund.id!]}
-    ja="Ta bort"
+    ja={arPublicerad ? 'Ta bort, även från webbplatsen' : 'Ta bort'}
     nej="Avbryt"
     onja={() => {
       fragaTaBort = false;

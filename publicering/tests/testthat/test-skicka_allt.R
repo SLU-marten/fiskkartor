@@ -85,7 +85,7 @@ test_that("nya kartor skickas även när grunden är lika med grenen", {
 
 test_that("vad_skickas listar kartor, katalog och silhuetter utan att ändra något", {
   m <- skickamiljo()
-  expect_identical(vad_skickas(m$a), list(kartor = list(), katalog = FALSE, silhuetter = character(0),
+  expect_identical(vad_skickas(m$a), list(kartor = list(), borttagna = list(), katalog = FALSE, silhuetter = character(0),
                                           hinder = character(0), kan_pusha = TRUE))
   lagg_karta(m$a, "ny-1")
   skriv_fil(m$a$repo, "webb/src/assets/arter/silhuetter.json", "{\"Torsk\":{\"w\":1},\"Gädda\":{\"w\":2}}")
@@ -252,6 +252,37 @@ test_that("borja_om som inte kan döpa om dataträdet ändrar inget i repot", {
   expect_identical(git("-C", m$a$repo, "status", "--porcelain"), status)
   expect_true("egen-1" %in% las_katalog(file.path(m$a$repo, "katalog", "katalog.xlsx"))$id)
   expect_true(dir.exists(m$a$data))
+})
+
+test_that("en borttagen publicerad karta tas bort från grenen, men bara den", {
+  m <- skickamiljo()
+  pages <- raknare_pages()
+  lagg_karta(m$a, "b-1", katalog = FALSE)
+  skicka_allt(m$a)
+  # Som Ta bort i verktyget: posten ur katalog.json och kartans mapp ur dataträdet.
+  med_mapp <- function(data, ids) {
+    f <- file.path(data, "katalog", "katalog.json")
+    k <- jsonlite::read_json(f, simplifyVector = FALSE)
+    k$kartor <- lapply(Filter(function(p) p$id %in% ids, k$kartor),
+                       function(p) c(p, list(metadata = sprintf("kartor/p/%s/metadata.json", p$id))))
+    jsonlite::write_json(k, f, auto_unbox = TRUE, pretty = TRUE)
+  }
+  med_mapp(m$a$data, c("a-1", "b-1"))
+  skicka_allt(m$a)
+  med_mapp(m$a$data, "b-1")
+  unlink(file.path(m$a$data, "kartor", "p", "a-1"), recursive = TRUE)
+  expect_identical(.borttagna_mappar(m$a), "kartor/p/a-1")
+  expect_identical(vad_skickas(m$a)$borttagna, list(list(id = "a-1", titel = "Karta a-1")))
+  skicka_allt(m$a)
+  pa_grenen <- git("-C", m$bar, "ls-tree", "-r", "--name-only", "data")
+  expect_false(any(startsWith(pa_grenen, "kartor/p/a-1/")))
+  expect_true("kartor/p/b-1/v1/visning.tif" %in% pa_grenen)
+  expect_length(vad_skickas(m$a)$borttagna, 0)
+
+  # En publicerad fil som saknas utan att kartan är borttagen stoppar fortfarande.
+  unlink(file.path(m$a$data, "kartor", "p", "b-1"), recursive = TRUE)
+  expect_error(skicka_allt(m$a), "saknas")
+  expect_true("kartor/p/b-1/v1/visning.tif" %in% git("-C", m$bar, "ls-tree", "-r", "--name-only", "data"))
 })
 
 test_that("vad_skickas läser grundkopian i stället för att hämta grenen", {

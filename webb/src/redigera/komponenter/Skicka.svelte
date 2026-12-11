@@ -27,7 +27,10 @@
   let upptagen = $state(false);
   const korning = new Jobbkorning();
 
-  const finnsAtSkicka = $derived(!!skickas && (skickas.kartor.length > 0 || skickas.katalog || skickas.silhuetter.length > 0));
+  const borttagna = $derived(skickas?.borttagna ?? []);
+  const finnsAtSkicka = $derived(
+    !!skickas && (skickas.kartor.length > 0 || borttagna.length > 0 || skickas.katalog || skickas.silhuetter.length > 0),
+  );
   const hinder = $derived(skickas?.hinder ?? []);
   const andrasSkick = $derived(hinder.some(arAndrasSkick));
 
@@ -108,6 +111,16 @@
             <ul>
               {#each skickas.kartor as k (k.id)}
                 <li>{k.titel}</li>
+              {/each}
+            </ul>
+          </li>
+        {/if}
+        {#if borttagna.length > 0}
+          <li>
+            Tas bort från webbplatsen ({borttagna.length})
+            <ul>
+              {#each borttagna as k (k.id)}
+                <li>{k.titel || k.id}</li>
               {/each}
             </ul>
           </li>
