@@ -157,6 +157,26 @@ test_that("spara_rader byter id på ett utkast utan att lämna en kopia", {
   expect_identical(las_katalog(f)$id, c("a", "b", "y"))
 })
 
+test_that("ta_bort_rader tar bort sina rader och lämnar de andra som de stod", {
+  f <- sparmiljo()
+  x <- testrad(id = "x", visas = NA); x$utkast <- TRUE
+  spara_rader(f, x, list(NULL))
+  k <- las_katalog(f)
+  # Någon ändrar b i Excel efter att raderna lästes; den ändringen står kvar.
+  hand <- k; hand$titel[2] <- "B ändrad i Excel"
+  skriv_katalog(hand, f)
+  ta_bort_rader(f, list(k[3, , drop = FALSE], k[1, , drop = FALSE]))
+  efter <- las_katalog(f)
+  expect_identical(efter$id, "b")
+  expect_identical(efter$titel, "B ändrad i Excel")
+  expect_false(any(grepl("^x;", readLines(file.path(dirname(f), "katalog.csv"), encoding = "UTF-8"))))
+  # En rad som har ändrats sedan den lästes tas inte bort.
+  expect_error(ta_bort_rader(f, list(k[2, , drop = FALSE])), class = "fiskkartor_konflikt")
+  expect_identical(las_katalog(f)$id, "b")
+  ta_bort_rader(f, list(efter[1, , drop = FALSE]))
+  expect_equal(nrow(las_katalog(f)), 0L)
+})
+
 test_that("spara_rader håller katalog.csv i takt", {
   f <- sparmiljo()
   spara_rader(f, testrad(id = "ny", titel = "Ny karta"), list(NULL))

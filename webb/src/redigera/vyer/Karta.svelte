@@ -32,6 +32,7 @@
     type Rad,
     type SparaSvar,
     type Status,
+    type TaBortSvar,
   } from '../api';
   import { Fillage, samma } from '../fillage.svelte';
   import { arKontinuerlig } from '../omgang';
@@ -50,6 +51,7 @@
     tomRad,
     type FelPost,
   } from '../kartrad';
+  import Bekrafta from '../komponenter/Bekrafta.svelte';
   import Faktaruta from '../komponenter/Faktaruta.svelte';
   import Filval from '../komponenter/Filval.svelte';
   import Formular from '../komponenter/Formular.svelte';
@@ -136,6 +138,30 @@
     } catch (e) {
       laddFel = e instanceof ApiFel ? e.message : 'Kartan gick inte att läsa.';
       return false;
+    }
+  }
+
+  // ---- Ta bort --------------------------------------------------------------------------------
+  // Bara en sparad karta som aldrig har publicerats kan tas bort; en publicerad kan bara döljas, så att
+  // länkar och citeringar till den fortsätter att fungera.
+  let fragaTaBort = $state(false);
+  let tarBort = $state(false);
+  let taBortFel = $state<string | null>(null);
+  const kanTaBort = $derived(!!grund?.id && !publicerad && version == null);
+
+  async function taBort() {
+    const radId = grund?.id;
+    if (!radId || tarBort) return;
+    tarBort = true;
+    taBortFel = null;
+    try {
+      await andra<TaBortSvar>('POST', '/api/ta-bort', { ids: [radId] });
+      void laddaLage();
+      location.hash = lank('kartor');
+    } catch (e) {
+      taBortFel = e instanceof ApiFel ? e.message : 'Kartan gick inte att ta bort.';
+    } finally {
+      tarBort = false;
     }
   }
   onMount(() => {
@@ -494,7 +520,13 @@
   <h1>{rubrik}</h1>
   {#if status}<StatusPille {status} />{/if}
   {#if version}<span class="version">v{version}</span>{/if}
+  {#if kanTaBort}
+    <button type="button" class="knapp tabort" disabled={upptagen || tarBort} onclick={() => (fragaTaBort = true)}>Ta bort kartan</button>
+  {/if}
 </div>
+{#if taBortFel}
+  <p class="felruta" role="alert">{taBortFel}</p>
+{/if}
 
 {#if laddFel && !laddat}
   <p class="felruta" role="alert">{laddFel}</p>
@@ -649,6 +681,21 @@
   </div>
 {/if}
 
+{#if fragaTaBort && grund}
+  <Bekrafta
+    rubrik="Ta bort kartan?"
+    text="Raden tas bort ur katalogen. Rasterfilerna rörs inte. Det går inte att ångra."
+    lista={[grund.titel ?? grund.id!]}
+    ja="Ta bort"
+    nej="Avbryt"
+    onja={() => {
+      fragaTaBort = false;
+      void taBort();
+    }}
+    onnej={() => (fragaTaBort = false)}
+  />
+{/if}
+
 {#if bladdrare}
   <Filval
     rubrik={bladdrare === 'klassad' ? 'Välj den klassade filen' : 'Välj den kontinuerliga filen'}
@@ -690,6 +737,9 @@
   }
   .version {
     color: var(--dampad);
+  }
+  .tabort {
+    margin-left: auto;
   }
   .lasnotis .notis {
     margin-bottom: 14px;

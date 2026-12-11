@@ -170,6 +170,43 @@ test('ett 409 från Dölj markerade visas som fel', async ({ page }) => {
   expect(await granska(page)).toEqual([]);
 });
 
+test('Ta bort tar bort markerade kartor som aldrig publicerats, efter en fråga', async ({ page }) => {
+  await oppna(page, { 'POST /api/ta-bort': (f: Fraga) => ({ borttagna: f.json.ids }) });
+  await page.getByRole('checkbox', { name: 'Markera Torsk uppväxt ostkusten' }).check();
+  await page.getByRole('checkbox', { name: 'Markera Kolja vuxen västkusten' }).check();
+  await page.getByRole('checkbox', { name: 'Markera Abborre lek ostkusten' }).check();
+  await page.getByRole('region', { name: 'Markerade kartor' }).getByRole('button', { name: 'Ta bort' }).click();
+
+  const fraga = page.getByRole('alertdialog', { name: 'Ta bort 2 kartor?' });
+  await expect(fraga).toBeVisible();
+  await expect(fraga).toHaveAccessibleDescription(
+    'Raderna tas bort ur katalogen. Rasterfilerna rörs inte. Det går inte att ångra. 1 av de markerade är publicerad och tas inte bort; publicerade kartor kan bara döljas.',
+  );
+  await expect(fraga.getByRole('listitem')).toHaveText(['Kolja vuxen västkusten', 'Torsk uppväxt ostkusten']);
+  await expect(fraga.getByRole('button', { name: 'Avbryt' })).toBeFocused();
+  expect(await granska(page)).toEqual([]);
+  await fraga.getByRole('button', { name: 'Avbryt' }).click();
+  expect(r!.fragor('POST', '/api/ta-bort')).toHaveLength(0);
+
+  await page.getByRole('region', { name: 'Markerade kartor' }).getByRole('button', { name: 'Ta bort' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Ta bort 2' }).click();
+  await expect(page.getByText('2 kartor är borttagna ur katalogen. Ändringen följer med när du skickar.')).toBeVisible();
+  expect(r!.fragor('POST', '/api/ta-bort')[0].json).toEqual({ ids: ['kolja', 'torsk-uppvaxt'] });
+  await expect(rader(page)).toHaveCount(3);
+  await expect(rader(page).filter({ hasText: 'Kolja' })).toHaveCount(0);
+  // Den publicerade kartan är kvar och fortfarande markerad.
+  await expect(page.getByRole('region', { name: 'Markerade kartor' })).toContainText('1 karta markerad');
+});
+
+test('Ta bort säger att publicerade kartor bara kan döljas', async ({ page }) => {
+  await oppna(page);
+  await page.getByRole('checkbox', { name: 'Markera Abborre lek ostkusten' }).check();
+  await page.getByRole('region', { name: 'Markerade kartor' }).getByRole('button', { name: 'Ta bort' }).click();
+  await expect(page.getByRole('alert')).toContainText('Kartan är publicerad och kan inte tas bort, bara döljas.');
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  expect(r!.fragor('POST', '/api/ta-bort')).toHaveLength(0);
+});
+
 test('markera alla markerar de som matchar filtret', async ({ page }) => {
   await oppna(page);
   const alla = page.getByRole('checkbox', { name: 'Markera alla' });
