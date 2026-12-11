@@ -68,6 +68,7 @@
     obenamnda,
     rakna,
     sammanstall,
+    slaIhop,
     visningsnamn,
     type Omgangsrad,
     type Radvy,
@@ -241,6 +242,9 @@
         // Förslag är bara förslag.
       }
     }
+    // En fil som är en annan rads kontinuerliga fil (wmean bredvid binary) blir ingen egen karta.
+    omgang.rader = slaIhop(omgang.rader);
+    if (omgang.vald && !omgang.rader.some((r) => filnyckel(r.fil) === omgang.vald)) omgang.vald = null;
     await andraKlara;
     foreslaGemensamt();
   }

@@ -23,6 +23,7 @@ import {
   rakna,
   sammanfatta,
   sammanstall,
+  slaIhop,
   visningsnamn,
   type Bedomning,
 } from '../../src/redigera/omgang';
@@ -210,6 +211,17 @@ describe('kontinuerliga filer', () => {
     const res = fyllFranExcel([nyRad('a/sannolikhet.tif')], [rad({ fil_kontinuerlig: 'a/sannolikhet.tif', titel: 'Abborre' })]);
     expect(res.ifyllda).toBe(1);
     expect(res.rader[0].excel.titel).toBe('Abborre');
+  });
+});
+
+describe('slaIhop', () => {
+  it('en fil som en annan rad har som kontinuerlig fil blir ingen egen rad, utom när den har egna uppgifter', () => {
+    const bin = { ...nyRad('R/abborre_binary.tif'), forslag: { fil_kontinuerlig: 'R/abborre_wmean.tif' } };
+    const wmean = nyRad('R/abborre_wmean.tif');
+    const gadda = nyRad('R/gadda_binary.tif');
+    expect(slaIhop([bin, wmean, gadda]).map((r) => r.fil)).toEqual(['R/abborre_binary.tif', 'R/gadda_binary.tif']);
+    const skriven = { ...wmean, egna: { titel: 'Abborre' } };
+    expect(slaIhop([bin, skriven]).map((r) => r.fil)).toEqual(['R/abborre_binary.tif', 'R/abborre_wmean.tif']);
   });
 });
 

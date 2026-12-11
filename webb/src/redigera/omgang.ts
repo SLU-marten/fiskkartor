@@ -145,6 +145,24 @@ export function sammanstall(
 }
 
 /**
+ * Raderna utan de filer som en annan rad i omgången använder som sin kontinuerliga fil (till exempel
+ * abborre_ensemble_wmean_d0-6m.tif bredvid abborre_ensemble_binary_d0-6m.tif): de blir inga egna kartor.
+ * En rad med något inskrivet, värden ur en tabell eller ett sparat utkast behålls alltid.
+ */
+export function slaIhop(rader: Omgangsrad[]): Omgangsrad[] {
+  const kont = new Map<string, string>();
+  for (const r of rader) {
+    const k = 'fil_kontinuerlig' in r.egna ? r.egna.fil_kontinuerlig : r.forslag.fil_kontinuerlig;
+    if (k) kont.set(filnyckel(k), filnyckel(r.fil));
+  }
+  return rader.filter((r) => {
+    const agare = kont.get(filnyckel(r.fil));
+    const tom = !Object.keys(r.egna).length && !Object.keys(r.excel).length && r.grund === null;
+    return !(agare && agare !== filnyckel(r.fil) && tom);
+  });
+}
+
+/**
  * Om filen är kontinuerlig: fler än 50 olika värden, eller värden som inte är heltal mellan 0 och 254 och
  * alltså inte kan vara klasser. null medan filens fakta läses eller när filen inte gick att läsa.
  */

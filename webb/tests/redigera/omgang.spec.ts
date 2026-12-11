@@ -516,6 +516,26 @@ test('en kontinuerlig fil blir en kontinuerlig karta utan klasser och sparas som
   expect(kolja).toMatchObject({ fil_klassad: sokvag(KOLJA), fil_kontinuerlig: null });
 });
 
+test('binary och wmean för samma art blir en karta med klassad och kontinuerlig fil', async ({ page }) => {
+  const BIN = 'abborre_ensemble_binary_d0-6m.tif';
+  const WMEAN = 'abborre_ensemble_wmean_d0-6m.tif';
+  const kont = (f: string): Filfakta => (f.includes('wmean') ? { ...FAKTA, varden: null, min: 0.001, max: 0.02, nodata: null } : { ...FAKTA, varden: [0, 1], min: 0, max: 1 });
+  await oppna(
+    page,
+    {
+      'POST /api/forslag': (f: Fraga) => ({
+        forslag: (f.json.filer as string[]).map((x) => ({ ...forslag(x), kontinuerlig: x.includes('binary') ? [sokvag(WMEAN)] : [] })),
+      }),
+    },
+    [BIN, WMEAN],
+    kont,
+  );
+  await valjFiler(page);
+  await gemensamt(page);
+  await expect(page.getByRole('table').locator('tbody tr')).toHaveCount(1);
+  await expect(raden(page, BIN)).toContainText(`Kontinuerlig fil: ${WMEAN}`);
+});
+
 test('ett fel på en rad stoppar inte de andra', async ({ page }) => {
   const upptaget = `Det finns redan en karta med id:t ${ID(KOLJA)}.`;
   await oppna(page, {
