@@ -169,13 +169,14 @@ export const tomRadIOmgangen = (r: Omgangsrad) => !Object.keys(r.egna).length &&
 
 /**
  * Raderna med filerna från samma modell ihopslagna (grupperaModeller): gruppens första rad får de andras
- * filer som lager, och deras rader försvinner. Filer vars förslag ur filnamnet ger olika titel, art,
- * livsstadium, område eller år är olika kartor. En rad med något inskrivet, värden ur en tabell eller ett
- * sparat utkast slås aldrig ihop med en annan.
+ * filer som lager, och deras rader försvinner. Filer vars förslag ur filnamnet ger samma titel, art,
+ * livsstadium, område och år är samma karta; en fil utan förslag på art är en egen karta. En rad med
+ * något inskrivet, värden ur en tabell eller ett sparat utkast slås aldrig ihop med en annan.
  */
 export function slaIhopModeller(rader: Omgangsrad[]): Omgangsrad[] {
   const lediga = rader.filter(tomRadIOmgangen);
-  const karta = (r: Omgangsrad) => JSON.stringify((['titel', 'art', 'livsstadium', 'omrade', 'ar'] as const).map((f) => r.forslag[f] ?? null));
+  const karta = (r: Omgangsrad) =>
+    r.forslag.art ? JSON.stringify((['titel', 'art', 'livsstadium', 'omrade', 'ar'] as const).map((f) => r.forslag[f] ?? null)) : null;
   const grupper = grupperaModeller(lediga.map((r) => ({ fil: r.fil, karta: karta(r) })));
   const forsta = new Map<string, string[]>();
   const borta = new Set<string>();

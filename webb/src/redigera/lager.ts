@@ -99,11 +99,17 @@ const delar = (fil: string) =>
     .split(/[_\-\s.]+/)
     .filter(Boolean);
 
-// De delar av filnamnet som skiljer filen från modellens andra filer, annars hela namnet.
+// De delar av filnamnet som skiljer filen från modellens andra filer. Delar som finns i minst hälften av
+// de andra filerna hör till modellen (arten, metoden, djupet …), så att Abborre_ensemble_binary_d0-6m bland
+// en wmean-fil och en fil med ett helt annat namn ger "binary". Annars delarna som inte alla andra filer
+// har, och sist hela namnet.
 function skiljande(fil: string, andra: string[]): string[] {
   const egna = delar(fil);
   const ovriga = andra.filter((a) => a !== fil).map(delar);
-  const skiljer = ovriga.length ? egna.filter((d) => !ovriga.every((o) => o.includes(d))) : [];
+  if (!ovriga.length) return egna;
+  const egen = egna.filter((d) => ovriga.filter((o) => o.includes(d)).length * 2 < ovriga.length);
+  if (egen.length) return egen;
+  const skiljer = egna.filter((d) => !ovriga.every((o) => o.includes(d)));
   return skiljer.length ? skiljer : egna;
 }
 
@@ -123,54 +129,47 @@ export function lagerNamnUrFil(fil: string, andra: string[]): string {
  */
 export const lagerNyckel = (fil: string, andra: string[]) => skiljande(fil, andra).join('-').toLowerCase().normalize('NFC');
 
+const mappAv = (fil: string) => fil.replaceAll('\\', '/').split('/').slice(0, -1).join('/').normalize('NFC');
+const basnamn = (fil: string) => (fil.replaceAll('\\', '/').split('/').pop() ?? fil).normalize('NFC').toLowerCase();
+
 /**
- * Filer som hör till samma modell, ur filnamnen och inga bestämda ord: filer i samma mapp vars namn bara
- * skiljer sig i en del (Abborre_ensemble_binary_d0-6m och Abborre_ensemble_wmean_d0-6m). Delen som
- * skiljer är den som ger flest filer i grupper; vid lika den med minst antal olika värden (binary/wmean
- * snarare än 20 arter). `karta` är vad förslaget ur filnamnet säger om kartan (art, livsstadium, område,
- * år): filer där det skiljer sig är olika kartor, så 20 arters binary-filer, Torsk_lek och Torsk_vuxen
- * eller två år blir aldrig en karta. Ger grupperna i filernas ordning; en fil utan grupp är en egen grupp.
+ * Filer som hör till samma modell, utan bestämda ord eller former på filnamnen: filer där förslaget ur
+ * filnamnet säger samma sak om kartan (`karta`: art, livsstadium, område och år) är lager i samma karta,
+ * hur namnen än ser ut i övrigt (Abborre_ensemble_binary_d0-6m, Abborre_ensemble_wmean_d0-6m och
+ * Abborre_tre_klasser). Olika arter, Torsk_lek och Torsk_vuxen eller två år blir olika kartor. Har två
+ * filer samma namn i olika mappar (samma karta i två projekt) blir varje mapp en egen karta. En fil utan
+ * förslag (`karta` null) är en egen karta. Ger grupperna i filernas ordning.
  */
 export function grupperaModeller(filer: { fil: string; karta: string | null }[]): string[][] {
+  const hinkar = new Map<string, string[]>();
+  for (const { fil, karta } of filer) if (karta) hinkar.set(karta, [...(hinkar.get(karta) ?? []), fil]);
   const grupp = new Map<string, number>();
-  const grupper: string[][] = [];
-  const klasser = new Map<string, { fil: string; d: string[]; art: string }[]>();
-  for (const { fil, karta: art } of filer) {
-    const d = delar(fil).map((x) => x.toLowerCase().normalize('NFC'));
-    const mapp = fil.replaceAll('\\', '/').split('/').slice(0, -1).join('/').normalize('NFC');
-    const k = `${mapp}|${d.length}`;
-    klasser.set(k, [...(klasser.get(k) ?? []), { fil, d, art: (art ?? '').trim().toLocaleLowerCase('sv') }]);
-  }
-  for (const poster of klasser.values()) {
-    if (poster.length < 2) continue;
-    let bast: { tackta: number; olika: number; hinkar: (typeof poster)[] } | null = null;
-    for (let p = 0; p < poster[0].d.length; p++) {
-      const hinkar = new Map<string, typeof poster>();
-      for (const x of poster) {
-        const k = x.d.filter((_, i) => i !== p).join('\u0001');
-        hinkar.set(k, [...(hinkar.get(k) ?? []), x]);
-      }
-      const flera = [...hinkar.values()].filter((h) => h.length > 1);
-      // Olika kartor (art, livsstadium, område eller år) längs delen: den skiljer kartor åt, inte lager.
-      if (!flera.length || flera.some((h) => h.some((x) => x.art !== h[0].art))) continue;
-      const tackta = flera.reduce((n, h) => n + h.length, 0);
-      const olika = new Set(flera.flatMap((h) => h.map((x) => x.d[p]))).size;
-      if (!bast || tackta > bast.tackta || (tackta === bast.tackta && olika < bast.olika)) bast = { tackta, olika, hinkar: flera };
+  let n = 0;
+  for (const filerna of hinkar.values()) {
+    const namn = filerna.map(basnamn);
+    const delar: string[][] = [];
+    if (new Set(namn).size < namn.length) {
+      const perMapp = new Map<string, string[]>();
+      for (const f of filerna) perMapp.set(mappAv(f), [...(perMapp.get(mappAv(f)) ?? []), f]);
+      delar.push(...perMapp.values());
+    } else {
+      delar.push(filerna);
     }
-    for (const h of bast?.hinkar ?? []) {
-      const n = grupper.push([]) - 1;
-      for (const x of h) grupp.set(x.fil, n);
+    for (const g of delar) {
+      if (g.length < 2) continue;
+      for (const f of g) grupp.set(f, n);
+      n++;
     }
   }
   const ut: string[][] = [];
   const sedda = new Set<number>();
   for (const { fil } of filer) {
-    const n = grupp.get(fil);
-    if (n === undefined) {
+    const g = grupp.get(fil);
+    if (g === undefined) {
       ut.push([fil]);
-    } else if (!sedda.has(n)) {
-      sedda.add(n);
-      ut.push(filer.map((f) => f.fil).filter((f) => grupp.get(f) === n));
+    } else if (!sedda.has(g)) {
+      sedda.add(g);
+      ut.push(filer.map((f) => f.fil).filter((f) => grupp.get(f) === g));
     }
   }
   return ut;

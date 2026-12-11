@@ -112,7 +112,7 @@
   const KONTINUERLIGA_TEXT =
     'Har du bara kontinuerliga filer (till exempel sannolikheter från en modell) väljer du dem här. Verktyget känner igen dem och publicerar dem som kontinuerliga kartor utan klasser.';
   const LAGER_TEXT =
-    'Har modellen flera filer för varje art (till exempel klassade kartor, sannolikheter och osäkerhet) väljer du alla. Filer i samma mapp vars namn bara skiljer sig på ett ställe blir en karta med flera lager, och i nästa steg namnger du lagren och väljer färgskala för dem.';
+    'Har modellen flera filer för varje art (till exempel klassade kartor, sannolikheter och osäkerhet) väljer du alla. Filer som enligt filnamnet gäller samma art (och samma livsstadium, område och år) blir en karta med ett lager per fil, och i nästa steg namnger du lagren och väljer färgskala för dem.';
 
   // ---- De gemensamma uppgifterna -----------------------------------------------------------------
   // Förslag från andra kartor i samma mapp fyller fält som är tomma eller fortfarande förslag.
@@ -357,6 +357,7 @@
 
   // ---- Lagren (modeller med flera filer) -----------------------------------------------------------
   const allaLager = $derived(omgang.rader.length > 0 && omgang.rader.every((r) => r.lagerfiler.length > 0));
+  const antalMedLager = $derived(omgang.rader.filter((r) => r.lagerfiler.length > 0).length);
   const lagernycklar = $derived.by((): Lagernyckel[] => {
     const m = new Map<string, { forslag: string; filer: string[] }>();
     for (const r of omgang.rader) {
@@ -752,7 +753,9 @@
       filord="filerna"
       endast={gemensammaFalt}
       prefix="gem"
-      klasshjalp="Klasserna gäller alla kartor i omgången. Skriv vad varje värde betyder."
+      klasshjalp={lagernycklar.length
+        ? `Klasserna gäller ${kartor(n - antalMedLager)} utan lager. Kartorna med lager har klasser för varje lager under Lager.`
+        : 'Klasserna gäller alla kartor i omgången. Skriv vad varje värde betyder.'}
       onandra={andraGemensamt}
       onvisas={() => undefined}
       onklasser={andraGemKlasser}
