@@ -117,9 +117,11 @@
   if (!is.null(gammal)) {
     i <- which(nummer == gammal$aktuellVersion)
     akt <- versioner[[i]]
-    # Samma lager (id, typ och källfil) i den nya formen: bara texten kan ha ändrats. Ett original som inte
-    # hittas räknas som oförändrat.
-    gamla <- if (is.null(akt$lager)) NULL else akt$lager
+    # Samma lager (id, typ och källfil): bara texten kan ha ändrats. Ett original som inte hittas räknas som
+    # oförändrat. En version i den äldre formen jämförs som lagren klassad och kontinuerlig, så att en karta
+    # som får lagerformen (till exempel en egen färgskala) inte får en ny version när filerna är desamma.
+    gamla <- .versionens_lager(akt)
+    if (!length(gamla)) gamla <- NULL
     gamla_id <- vapply(gamla, function(g) g$id, "")
     j <- match(lager$id, gamla_id)
     if (!is.null(gamla) && length(gamla) == nrow(lager) && !anyNA(j) &&
@@ -156,6 +158,8 @@
           g
         })
         versioner[[i]]$lager <- nya
+        versioner[[i]]$klassad <- NULL
+        versioner[[i]]$kontinuerlig <- NULL
       }
     }
   }

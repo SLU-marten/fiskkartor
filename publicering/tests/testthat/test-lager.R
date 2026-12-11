@@ -161,6 +161,38 @@ test_that("en karta i den äldre formen som får lager blir en ny version i lage
   expect_length(lpost(m)$versioner[[2]]$lager, 4)
 })
 
+test_that("samma filer i lagerformen gör om den äldre formen utan ny version", {
+  m <- lagermiljo()
+  df <- las_katalog(m$katalog)
+  df$lager <- NA_character_
+  df$fil_klassad <- "abborre_binary.tif"
+  df$klasser <- "0=Ej viktigt område;1=Viktigt område"
+  df$ofargade_klasser <- "0"
+  df$fil_kontinuerlig <- "abborre_wmean.tif"
+  skriv_katalog(df, m$katalog)
+  expect_identical(lpub(m)$version, 1L)
+  fore <- lpost(m)$versioner[[1]]
+  # Samma två filer, med namn och färgskalor: lagerformen, men samma version och samma filer.
+  l <- m$lager[c(1, 3), ]
+  l$id <- c("klassad", "kontinuerlig")
+  l$palett <- c("skog", "lila")
+  df$fil_klassad <- NA_character_
+  df$fil_kontinuerlig <- NA_character_
+  df$klasser <- NA_character_
+  df$ofargade_klasser <- NA_character_
+  df$lager <- lager_text(l)
+  skriv_katalog(df, m$katalog)
+  res <- lpub(m)
+  expect_identical(res$status, "uppdaterad")
+  v <- lpost(m)$versioner
+  expect_length(v, 1)
+  expect_null(v[[1]]$klassad)
+  expect_identical(vapply(v[[1]]$lager, function(x) x$fil, ""), c(fore$klassad$fil, fore$kontinuerlig$fil))
+  expect_identical(vapply(v[[1]]$lager, function(x) x$palett, ""), c("skog", "lila"))
+  expect_identical(v[[1]]$lager[[1]]$namn, "Binär")
+  expect_true(schema_giltig(file.path(m$mal$mapp, "katalog", "katalog.json")))
+})
+
 test_that("status för en karta med lager", {
   m <- lagermiljo()
   lpub(m)
