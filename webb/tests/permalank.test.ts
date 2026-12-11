@@ -14,13 +14,17 @@ describe('permalänk', () => {
   });
 
   it('standardvärden skrivs inte ut', () => {
-    const hash = tillUrl('a-1', { x: 1, y: 2, upp: 25, lager: 'klassad', bakgrund: 'carto', opacitet: 1, lang: 'sv' });
+    const hash = tillUrl('a-1', { x: 1, y: 2, upp: 25, bakgrund: 'carto', opacitet: 1, lang: 'sv' });
     expect(hash).toBe('#/karta/a-1?x=1&y=2&upp=25');
   });
 
   it('ogiltiga värden hoppas över', () => {
-    const q = new URLSearchParams('x=abc&y=6600000&upp=-3&v=0&lager=x&bakgrund=y&opacitet=7&lang=fi');
+    const q = new URLSearchParams('x=abc&y=6600000&upp=-3&v=0&lager=Osäkerhet!&bakgrund=y&opacitet=7&lang=fi');
     expect(franUrl(q)).toEqual({ y: 6600000 });
+  });
+
+  it('lagret kan vara vilket lager-id som helst', () => {
+    expect(franUrl(tolkaRutt(tillUrl('a', { ...LAGE, lager: 'tre-klasser' })).q).lager).toBe('tre-klasser');
   });
 
   it('upp avrundas till tre värdesiffror', () => {

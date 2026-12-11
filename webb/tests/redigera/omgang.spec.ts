@@ -516,24 +516,73 @@ test('en kontinuerlig fil blir en kontinuerlig karta utan klasser och sparas som
   expect(kolja).toMatchObject({ fil_klassad: sokvag(KOLJA), fil_kontinuerlig: null });
 });
 
-test('binary och wmean för samma art blir en karta med klassad och kontinuerlig fil', async ({ page }) => {
-  const BIN = 'abborre_ensemble_binary_d0-6m.tif';
-  const WMEAN = 'abborre_ensemble_wmean_d0-6m.tif';
-  const kont = (f: string): Filfakta => (f.includes('wmean') ? { ...FAKTA, varden: null, min: 0.001, max: 0.02, nodata: null } : { ...FAKTA, varden: [0, 1], min: 0, max: 1 });
-  await oppna(
-    page,
-    {
-      'POST /api/forslag': (f: Fraga) => ({
-        forslag: (f.json.filer as string[]).map((x) => ({ ...forslag(x), kontinuerlig: x.includes('binary') ? [sokvag(WMEAN)] : [] })),
-      }),
-    },
-    [BIN, WMEAN],
-    kont,
-  );
+test('filer från samma modell blir en karta med ett lager per fil, med namn och färgskala som användaren väljer', async ({ page }) => {
+  // Två arter med tre filer var: klassad (0/1), sannolikhet och osäkerhet med helt andra värden.
+  const filer = ['Torsk', 'Kolja'].flatMap((a) => ['binary', 'sd', 'wmean'].map((d) => `${a}_ensemble_${d}_d0-6m.tif`));
+  const fakta = (f: string): Filfakta =>
+    f.includes('wmean')
+      ? { ...FAKTA, varden: null, min: 0.001, max: 0.92, nodata: null }
+      : f.includes('_sd_')
+        ? { ...FAKTA, varden: null, min: -3.5, max: 240, nodata: null }
+        : { ...FAKTA, varden: [0, 1], min: 0, max: 1 };
+  await oppna(page, { 'POST /api/publicera': { jobb: 'p1' }, ...jobbForlopp('p1', [{ tillstand: 'klar', typ: 'publicera', andel: 1, resultat: [] }]) }, filer, fakta);
   await valjFiler(page);
+  await expect(page.getByRole('heading', { level: 1, name: 'Ny omgång: 6 filer' })).toBeVisible();
+
+  // Ett kort per lager, med förslag ur filnamnen och inga bestämda ord.
+  const lagren = page.getByRole('group', { name: 'Lager' });
+  const kort = (nyckel: string) => lagren.getByRole('region', { name: new RegExp(`Filer med ”${nyckel}”`) });
+  await expect(kort('binary')).toContainText('2 kartor, klassade');
+  await expect(kort('wmean')).toContainText('kontinuerliga');
+  await expect(kort('binary').getByLabel('Lagrets namn')).toHaveValue('Binary');
+  await kort('binary').getByLabel('Lagrets namn').fill('Lämpligt område');
+  await kort('binary').getByLabel('Betydelse för värdet 0 i lagret Lämpligt område').fill('Inte lämpligt');
+  await kort('binary').getByLabel('Betydelse för värdet 1 i lagret Lämpligt område').fill('Lämpligt');
+  await kort('binary').getByLabel('Värdet 0 utan färg i lagret Lämpligt område').check();
+  await kort('wmean').getByLabel('Lagrets namn').fill('Sannolikhet');
+  await kort('wmean').getByLabel('Färgskala').selectOption('skog');
+  await expect(kort('wmean').getByLabel('Värden', { exact: true })).toHaveValue('sannolikhet');
+  // Värden som inte ligger mellan 0 och 1 är andra värden än sannolikheter.
+  await kort('sd').getByLabel('Lagrets namn').fill('Osäkerhet');
+  await expect(kort('sd').getByLabel('Värden', { exact: true })).toHaveValue('andra');
+  await kort('sd').getByLabel('Vad värdena är').fill('standardavvikelse');
+  await kort('sd').getByLabel('Färgskala').selectOption('lila');
   await gemensamt(page);
-  await expect(page.getByRole('table').locator('tbody tr')).toHaveCount(1);
-  await expect(raden(page, BIN)).toContainText(`Kontinuerlig fil: ${WMEAN}`);
+
+  await expect(page.getByRole('table').locator('tbody tr')).toHaveCount(2);
+  await expect(raden(page, 'Torsk_ensemble')).toContainText('3 lager: Lämpligt område, Osäkerhet, Sannolikhet');
+  await expect(page.getByText('Lämpligt område, Sannolikhet, Osäkerhet')).toHaveCount(0);
+
+  // Den valda kartan visar lagren, och vilket lager som visas går att välja.
+  await raden(page, 'Torsk_ensemble').getByRole('button', { name: /större/ }).click();
+  await expect(iVald(page, 'Lager')).toHaveText('Lämpligt område (klassad); Osäkerhet (värden: standardavvikelse); Sannolikhet (sannolikhet)');
+  const visas = vald(page).getByLabel('Lager som visas');
+  await expect(visas.locator('option')).toHaveText(['Lämpligt område', 'Osäkerhet', 'Sannolikhet']);
+  await visas.selectOption({ label: 'Osäkerhet' });
+  await expect(visas).toHaveValue('sd');
+
+  // Utan bock blir varje fil en egen karta; med bock blir de lager igen, med samma namn.
+  const bock = page.getByRole('checkbox', { name: /Filer från samma modell blir en karta med flera lager/ });
+  await bock.uncheck();
+  await expect(page.getByRole('table').locator('tbody tr')).toHaveCount(6);
+  await bock.check();
+  await expect(page.getByRole('table').locator('tbody tr')).toHaveCount(2);
+  await expect(raden(page, 'Kolja_ensemble')).toContainText('3 lager: Lämpligt område, Osäkerhet, Sannolikhet');
+
+  await expect(fot(page)).toContainText('2 klara');
+  await fot(page).getByRole('button', { name: 'Publicera 2 kartor' }).click();
+  await expect.poll(() => r!.fragor('PUT').length).toBe(2);
+  const torsk = r!.fragor('PUT').map((f) => f.json.rad as Rad).find((x) => x.art === 'Torsk')!;
+  expect(torsk).toMatchObject({ fil_klassad: null, fil_kontinuerlig: null, klasser: null, enhet: null });
+  const lager = JSON.parse(torsk.lager!) as Record<string, unknown>[];
+  expect(lager.map((l) => [l.id, l.namn, l.typ, l.fil, l.palett ?? null])).toEqual([
+    ['binary', 'Lämpligt område', 'klassad', sokvag('Torsk_ensemble_binary_d0-6m.tif'), null],
+    ['sd', 'Osäkerhet', 'kontinuerlig', sokvag('Torsk_ensemble_sd_d0-6m.tif'), 'lila'],
+    ['wmean', 'Sannolikhet', 'kontinuerlig', sokvag('Torsk_ensemble_wmean_d0-6m.tif'), 'skog'],
+  ]);
+  expect(lager[0]).toMatchObject({ klasser: '0=Inte lämpligt;1=Lämpligt', ofargade_klasser: '0' });
+  expect(lager[1]).toMatchObject({ enhet: 'standardavvikelse' });
+  expect(lager[2].enhet ?? null).toBeNull();
 });
 
 test('ett fel på en rad stoppar inte de andra', async ({ page }) => {

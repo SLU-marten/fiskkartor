@@ -3,7 +3,7 @@ KATALOG_KOLUMNER <- c(
   "id", "titel", "projekt", "kalla", "citering", "ar", "kvalitet", "licens", "kontakt",
   "sprak", "doi", "visas", "fil_klassad", "fil_kontinuerlig", "skala_kalla", "klasser",
   "ofargade_klasser", "enhet", "farg", "art", "vetenskapligt_namn", "livsstadium",
-  "havsomrade", "omrade", "rodlista", "fiskbarometern", "simblasa", "livsmiljo"
+  "havsomrade", "omrade", "rodlista", "fiskbarometern", "simblasa", "livsmiljo", "lager"
 )
 
 # Städar en textkolumn: hårda mellanslag blir vanliga, citattecken runt hela cellen tas bort

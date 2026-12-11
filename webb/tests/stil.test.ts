@@ -2,7 +2,9 @@ import { expect, it } from 'vitest';
 import View from 'ol/View.js';
 import { transform } from 'ol/proj.js';
 import proj4 from 'proj4';
-import { klassadStil, klassfarger, kontinuerligStil, KONTINUERLIGA_STEG, legendfarger, type Klass } from '../src/karta/stil';
+import {
+  klassadStil, klassfarger, kontinuerligaSteg, kontinuerligStil, KONTINUERLIGA_STEG, legendfarger, palett, PALETTER, type Klass,
+} from '../src/karta/stil';
 import { markUpplosning } from '../src/karta/lager';
 import { registreraProjektioner, TILLATNA_EPSG } from '../src/karta/projektioner';
 
@@ -79,4 +81,28 @@ it('registreraProjektioner ger samma transformation som proj4', () => {
   const laea = transform([4803762.5, 4047487.5], 'EPSG:3035', 'EPSG:4326');
   expect(laea[1]).toBeGreaterThan(55);
   expect(TILLATNA_EPSG).toEqual([3006, 3035, 25833, 4326, 3857]);
+});
+
+it('färgskalorna: okända namn ger Hav, varje skala går från ljust till mörkt och har namn på båda språken', () => {
+  expect(palett('lila')).toBe('lila');
+  expect(palett('YlGnBu')).toBe('hav');
+  expect(palett(undefined)).toBe('hav');
+  for (const [id, p] of Object.entries(PALETTER)) {
+    const ljus = (f: readonly number[]) => f[0] * 0.299 + f[1] * 0.587 + f[2] * 0.114;
+    expect(ljus(p.steg[0]), id).toBeGreaterThan(ljus(p.steg[p.steg.length - 1]));
+    expect(p.namn.sv && p.namn.en, id).toBeTruthy();
+  }
+  expect(kontinuerligaSteg('skog')).not.toEqual(KONTINUERLIGA_STEG);
+  // Klasserna får färger ur den valda skalan.
+  expect(klassfarger(2, 'lila')).not.toEqual(klassfarger(2, 'hav'));
+});
+
+it('kontinuerligStil för andra värden (skala 1, nodata NaN): inget villkor för nodata, skalan går mellan min och max', () => {
+  const stil = kontinuerligStil(1, -5, 2500, Number.NaN, 'lila');
+  const uttryck = stil.color as unknown[];
+  expect(uttryck[0]).toBe('interpolate');
+  expect(uttryck[2]).toEqual(['band', 1]);
+  expect(uttryck[3]).toBe(-5);
+  expect(uttryck[uttryck.length - 2]).toBe(2500);
+  expect(JSON.stringify(stil)).not.toContain('null');
 });

@@ -7,13 +7,15 @@
   // Fälten har id "<prefix>-<kolumn>", så att översiktens fellänkar kan flytta fokus dit.
   // `endast` visar bara vissa fält (de gemensamma uppgifterna i en ny omgång). `kandidater` är filer med
   // samma namn som den klassade i andra mappar; var och en går att välja som kontinuerlig fil. Fält i
-  // `excel` är ifyllda från en uppladdad tabell och märks "Från Excel".
+  // `excel` är ifyllda från en uppladdad tabell och märks "Från Excel". `utanFiler` döljer filerna och
+  // klasserna: en karta med lager har dem per lager (Lagerlista).
   import Artikon from '../../komponenter/Artikon.svelte';
-  import { legendfarger } from '../../karta/stil';
+  import { legendfarger, palett } from '../../karta/stil';
   import type { Klass } from '../../lib/katalog';
   import type { KatalogKolumn, Rad } from '../api';
   import { samma } from '../fillage.svelte';
   import { ETIKETT, uppraknat } from '../kartrad';
+  import { PALETTVAL } from '../lager';
 
   type Props = {
     rad: Rad;
@@ -40,6 +42,8 @@
     /** Kontinuerliga filer med samma namn som den klassade (POST /api/forslag). */
     kandidater?: string[];
     endast?: readonly KatalogKolumn[];
+    /** Kartan har lager: filerna och klasserna ändras per lager, inte här. */
+    utanFiler?: boolean;
     prefix?: string;
     onandra: (falt: KatalogKolumn, varde: string | null) => void;
     onvisas: (v: 'ja' | 'nej') => void;
@@ -62,6 +66,7 @@
     klasser,
     kandidater = [],
     endast,
+    utanFiler = false,
     prefix = 'falt',
     onandra,
     onvisas,
@@ -70,7 +75,9 @@
     ontaBortKontinuerlig,
   }: Props = $props();
 
-  const visa = (f: KatalogKolumn) => !endast || endast.includes(f);
+  // Med lager har varje lager sin färgskala, så kartans färgskala (för kartor utan lager) visas inte heller.
+  const LAGERFALT: readonly KatalogKolumn[] = ['fil_klassad', 'fil_kontinuerlig', 'skala_kalla', 'enhet', 'klasser', 'ofargade_klasser', 'lager', 'farg'];
+  const visa = (f: KatalogKolumn) => (!endast || endast.includes(f)) && !(utanFiler && LAGERFALT.includes(f));
   const nagon = (...f: KatalogKolumn[]) => f.some(visa);
   const fid = (f: string) => `${prefix}-${f}`;
   const felFor = (f: string) => fel.get(f) ?? [];
@@ -139,7 +146,7 @@
     return kandidater.some((k) => samma(k, vald)) ? `${antal} Du har valt en av dem.` : `${antal} Du har valt en annan fil.`;
   });
 
-  const farger = $derived(new Map((klasser ? legendfarger(klasser) : []).map(({ klass, rgb }) => [klass.varde, rgb])));
+  const farger = $derived(new Map((klasser ? legendfarger(klasser, palett(rad.farg)) : []).map(({ klass, rgb }) => [klass.varde, rgb])));
   function andraKlass(i: number, del: Partial<Klass>) {
     if (!klasser) return;
     onklasser?.(klasser.map((k, j) => (j === i ? { ...k, ...del } : k)));
@@ -206,7 +213,7 @@
       {@render etikett(f)}
       <select id={fid(f)} value={rad[f] ?? ''} aria-invalid={ogiltig(f)} aria-describedby={besk(f)} onchange={(e) => satt(f, e.currentTarget.value)}>
         {#if tomt !== undefined || !rad[f]}<option value="">{tomt ?? 'Välj'}</option>{/if}
-        {#if rad[f] && !finns}<option value={rad[f]}>{rad[f]}</option>{/if}
+        {#if rad[f] && !finns}<option value={rad[f]}>{f === 'farg' ? `${rad[f]} (visas som Hav)` : rad[f]}</option>{/if}
         {#each alternativ as [v, t] (v)}<option value={v}>{t}</option>{/each}
       </select>
       {@render felrad(f)}
@@ -435,7 +442,15 @@
       <summary>Fler uppgifter: {uppraknat(FLER.filter(({ f }) => visa(f)).map(({ f }) => FLERNAMN[f]!))}</summary>
       <div class="rutnat">
         {#each FLER as { f, flerrad } (f)}
-          {@render text(f, { flerrad, hjalp: f === 'kvalitet' ? 'Visas som Kvalitet på webbplatsen.' : undefined })}
+          {#if f === 'farg'}
+            {@render val(
+              'farg',
+              PALETTVAL.map(([v, t]) => [v, t]),
+              'Välj',
+            )}
+          {:else}
+            {@render text(f, { flerrad, hjalp: f === 'kvalitet' ? 'Visas som Kvalitet på webbplatsen.' : undefined })}
+          {/if}
         {/each}
       </div>
     </details>

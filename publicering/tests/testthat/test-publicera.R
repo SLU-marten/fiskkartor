@@ -35,13 +35,6 @@ kartmapp <- function(m, ...) i_mal(m, "kartor", "panbalticscope", "a-1", ...)
 las_json <- function(m) jsonlite::read_json(i_mal(m, "katalog", "katalog.json"), simplifyVector = FALSE)
 post <- function(m, id = "a-1") Filter(function(k) k$id == id, las_json(m)$kartor)
 
-schema_giltig <- function(fil) {
-  node <- Sys.which("node")
-  if (!nzchar(node)) skip("node saknas, hoppar över schemakontrollen")
-  skript <- normalizePath(test_path("..", "..", "..", "schema", "validera.mjs"), mustWork = FALSE)
-  if (!dir.exists(file.path(dirname(skript), "node_modules"))) skip("kör npm ci i schema/ för schemakontrollen")
-  system2(node, c(shQuote(skript), shQuote(fil)), stdout = FALSE, stderr = FALSE) == 0
-}
 
 test_that("första publiceringen skriver filer, metadata och en giltig katalog.json", {
   m <- publiceringsmiljo()

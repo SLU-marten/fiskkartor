@@ -3,11 +3,17 @@ import { fromUrl, type GeoTIFF } from 'geotiff';
 import proj4 from 'proj4';
 import { UTM33 } from '../karta/projektioner';
 import type { Klass, Roll } from './katalog';
+import type { Sprak } from './rutt';
+import { skaltal } from './text';
 
-/** Klassnamn eller sannolikhet med två decimaler. null (nodata) och okända klasser blir "—". */
-export function formatera(v: number | null, roll: Roll, klasser: Klass[], skala = 1000): string {
+/**
+ * Klassnamn, sannolikhet med två decimaler (skala 1000) eller ett annat värde med högst tre värdesiffror
+ * (skala 1). null (nodata) och okända klasser blir "—".
+ */
+export function formatera(v: number | null, roll: Roll, klasser: Klass[], skala = 1000, lang: Sprak = 'sv'): string {
   if (v === null || Number.isNaN(v)) return '—';
   if (roll === 'klassad') return klasser.find((k) => k.varde === v)?.namn ?? '—';
+  if (skala === 1) return skaltal(v, lang);
   return (v / skala).toFixed(2);
 }
 

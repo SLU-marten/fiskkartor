@@ -17,7 +17,8 @@ export function citeringstext(k: Karta, v: Version, permalank: string, idag: Dat
   return `${citering}. ${k.titel} (${k.ar}), version ${v.version}. SLU Aqua. ${permalank} (${hamtad} ${datum(idag)}).`;
 }
 
-export type Del = 'klassad' | 'kontinuerlig' | 'metadata.json' | 'metadata.txt';
+/** Vad som laddas ned: ett lagers fil (lagrets id, till exempel klassad eller sannolikhet) eller metadata. */
+export type Del = 'metadata.json' | 'metadata.txt' | (string & {});
 
 /**
  * Beskrivande filnamn vid nedladdning, i stället för visning.tif och radata.tif. metadata.json gäller
@@ -25,6 +26,6 @@ export type Del = 'klassad' | 'kontinuerlig' | 'metadata.json' | 'metadata.txt';
  */
 export function nedladdningsnamn(id: string, v: number, del: Del): string {
   if (del === 'metadata.json') return `${id}_metadata.json`;
-  const slut = del === 'klassad' || del === 'kontinuerlig' ? `${del}.tif` : del;
+  const slut = del === 'metadata.txt' ? del : `${del}.tif`;
   return `${id}_v${v}_${slut}`;
 }

@@ -1563,3 +1563,56 @@ test.describe('rättelser efter slutgranskningen', () => {
   });
 });
 
+
+test.describe('karta med flera lager', () => {
+  // En karta i den nya formen (version.lager): klassad med Skog, sannolikhet med Hav och osäkerhet med
+  // egna värden (float32, -5 till 399 995) med Lila. Gjord med publicera() i R; se fixtures/lager-test.json.
+  const POST = JSON.parse(readFileSync(resolve(WEBB, 'tests', 'fixtures', 'lager-test.json'), 'utf8'));
+  async function medLager(page: import('@playwright/test').Page) {
+    const katalog = JSON.parse(readFileSync(resolve(WEBB, 'tests', 'fixtures', 'data', 'katalog', 'katalog.json'), 'utf8'));
+    katalog.kartor.push(POST);
+    await page.route('**/tests/fixtures/data/katalog/katalog.json', (r) => r.fulfill({ body: JSON.stringify(katalog), contentType: 'application/json' }));
+  }
+  const MITT = [602512.5, 6597512.5] as const;
+
+  test('alla lager går att välja, med sina namn, färgskalor och värden', async ({ page }) => {
+    await cartoTom(page);
+    await medLager(page);
+    await page.goto(KARTA('lager-test', 'bakgrund=ingen'));
+    await vantaKarta(page);
+    const [px, py] = await hovra(page, ...MITT, 3006);
+    await expect(page.getByTestId('varde')).toHaveText(/^(≈ )?Mycket viktigt$/);
+    const [r1, g1, b1] = await fargVid(page, px + 4, py + 4);
+    expect(g1).toBeGreaterThan(r1);
+    expect(g1).toBeGreaterThan(b1);
+
+    await oppnaLagerval(page);
+    await expect(page.getByRole('radio', { name: 'Viktiga områden' })).toBeChecked();
+    await expect(page.getByRole('radio', { name: 'Sannolikhet' })).toBeVisible();
+    await page.getByRole('radio', { name: 'Osäkerhet' }).check();
+    await vantaKarta(page, 2);
+    await hovra(page, ...MITT, 3006);
+    await expect(page.getByTestId('varde')).toHaveText(/^≈?\s?201\s195$/);
+    expect(new URL(page.url()).hash).toContain('lager=osakerhet');
+    await expect(page.getByTestId('legend')).toContainText('Standardavvikelse');
+    const [r2, g2, b2] = await fargVid(page, px + 4, py + 4);
+    expect(b2).toBeGreaterThan(g2);
+    expect(r2).toBeGreaterThan(g2);
+
+    await page.getByRole('radio', { name: 'Sannolikhet' }).check();
+    await vantaKarta(page, 3);
+    await hovra(page, ...MITT, 3006);
+    await expect(page.getByTestId('varde')).toHaveText(/^≈?\s?0[.,]5/);
+  });
+
+  test('på engelska heter lagren som på engelska, och permalänken öppnar samma lager', async ({ page }) => {
+    await cartoTom(page);
+    await medLager(page);
+    await page.goto(KARTA('lager-test', 'bakgrund=ingen&lager=osakerhet&lang=en'));
+    await vantaKarta(page);
+    await oppnaLagerval(page, 'Layers');
+    await expect(page.getByRole('radio', { name: 'Uncertainty' })).toBeChecked();
+    await expect(page.getByRole('radio', { name: 'Important areas' })).toBeVisible();
+    await expect(page.getByRole('radio', { name: 'Probability' })).toBeVisible();
+  });
+});

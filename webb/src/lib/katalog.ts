@@ -15,8 +15,12 @@ export type Fil = {
   vy3006?: Vy3006;
 };
 export type KlassadFil = Fil & { klasser: Klass[] };
+/**
+ * Kontinuerlig fil: lagrat värde / skala = värdet. Sannolikheter lagras som uint16 × 1000 (nodata 65535),
+ * andra värden (till exempel osäkerhet) som float32 med skala 1 (nodata NaN).
+ */
 export type KontinuerligFil = Fil & {
-  skala: 1000;
+  skala: 1 | 1000;
   enhet: string;
   min: number;
   max: number;
@@ -24,14 +28,67 @@ export type KontinuerligFil = Fil & {
   p98: number;
 };
 
+/** Lagrets namn och typ (kartor med lager). */
+type LagerText = { id: string; namn: string; namn_en: string };
+export type KlassatLager = KlassadFil & LagerText & { typ: 'klassad'; palett?: string };
+export type KontinuerligtLager = KontinuerligFil & LagerText & { typ: 'kontinuerlig'; palett?: string };
+export type Lager = KlassatLager | KontinuerligtLager;
+
+/**
+ * En version i den äldre formen har `klassad` och `kontinuerlig` (en av dem kan vara null), en version
+ * med lager har `lager` i visningsordning. versionensLager() ger båda formerna som lager.
+ */
 export type Version = {
   version: number;
   publicerad: string;
   format?: number;
-  /** null för en kontinuerlig karta utan klassad fil. */
-  klassad: KlassadFil | null;
-  kontinuerlig: KontinuerligFil | null;
+  klassad?: KlassadFil | null;
+  kontinuerlig?: KontinuerligFil | null;
+  lager?: Lager[];
 };
+
+/**
+ * Versionens lager i visningsordning. En version i den äldre formen ger lagren "klassad" och
+ * "kontinuerlig"; `farg` är kartans färgskala för dem (äldre färgnamn som YlGnBu ger Hav).
+ */
+export function versionensLager(v: Version, farg?: string | null): Lager[] {
+  if (v.lager?.length) return v.lager;
+  const ut: Lager[] = [];
+  const palett = farg ?? undefined;
+  if (v.klassad) ut.push({ ...v.klassad, id: 'klassad', namn: 'Klassad', namn_en: 'Classified', typ: 'klassad', palett });
+  if (v.kontinuerlig) ut.push({ ...v.kontinuerlig, id: 'kontinuerlig', namn: 'Kontinuerlig', namn_en: 'Continuous', typ: 'kontinuerlig', palett });
+  return ut;
+}
+
+/** Nodata i lagrets fil: 255 för klassade, 65535 för sannolikheter (skala 1000), NaN för andra värden. */
+export function lagretsNodata(l: Lager): number {
+  if (l.typ === 'klassad') return 255;
+  return l.skala === 1 ? Number.NaN : 65535;
+}
+
+/** Lagrets namn på sidans språk. */
+export const lagerNamn = (l: Lager, lang: 'sv' | 'en') => (lang === 'en' ? l.namn_en : l.namn);
+
+/**
+ * Färgskalans gränser för ett kontinuerligt lager, på skalan 0–1 efter division med `skala`: en sannolikhet
+ * går alltid från 0 till 1, andra värden (till exempel osäkerhet) sträcks över lagrets min och max.
+ */
+export function skalgranser(l: Lager): { min: number; max: number } {
+  if (l.typ !== 'kontinuerlig' || l.enhet === 'sannolikhet') return { min: 0, max: 1 };
+  return { min: l.min, max: l.max > l.min ? l.max : l.min + 0.001 };
+}
+
+/**
+ * Lagret som visas: det med id:t `id`, annars (gamla länkar med lager=klassad eller kontinuerlig) det
+ * första av den typen, annars det första lagret.
+ */
+export function valtLager(lager: Lager[], id: string | null | undefined): Lager {
+  return (
+    lager.find((l) => l.id === id) ??
+    (id === 'klassad' || id === 'kontinuerlig' ? lager.find((l) => l.typ === id) : undefined) ??
+    lager[0]
+  );
+}
 
 /**
  * Fälten som går att filtrera på, i den ordning de visas. Fiskbarometern är inget filter:

@@ -6,6 +6,7 @@
 import type { Klass } from '../lib/katalog';
 import type { Filfakta, Forslag, KatalogKolumn, Rad, Status } from './api';
 import { ARTENS_FALT, franArten, mappAv, skapaId, tolkaFel, tolkaKlasser, tomRad, uppraknat, vanligast, type FelPost } from './kartrad';
+import { grupperaModeller, lagerText, modellensLager, tolkaLager, type LagerInst } from './lager';
 
 /** Fälten som fylls i en gång för hela omgången. Titel, id, art och livsstadium fylls i per rad. */
 export const GEMENSAMMA: readonly KatalogKolumn[] = [
@@ -26,6 +27,11 @@ export type Omgangsrad = {
   egna: Lager;
   /** Kontinuerliga filer med samma namn i andra mappar; den första är förslaget. */
   kandidater: string[];
+  /**
+   * Modellens andra filer (grupperaModeller): kartan får lager, ett för `fil` och ett för varje fil här.
+   * Tom för en karta med en fil.
+   */
+  lagerfiler: string[];
   /** Raden som den sparades senast (grund för nästa sparning), null för en ny rad. */
   grund: Rad | null;
   status: Status | null;
@@ -33,7 +39,7 @@ export type Omgangsrad = {
 };
 
 export function nyRad(fil: string): Omgangsrad {
-  return { fil, forslag: {}, excel: {}, egna: {}, kandidater: [], grund: null, status: null, version: null };
+  return { fil, forslag: {}, excel: {}, egna: {}, kandidater: [], lagerfiler: [], grund: null, status: null, version: null };
 }
 
 const har = (v: string | null | undefined): v is string => typeof v === 'string' && v.trim() !== '';
@@ -81,6 +87,7 @@ export function sammanstall(
   arter: (art: string | null) => Lager = () => ({}),
   gemForslag: readonly KatalogKolumn[] = [],
   kontinuerlig = false,
+  lagerinfo?: { inst: Record<string, LagerInst>; fakta: (fil: string) => Filfakta | null | undefined },
 ): { rad: Rad; kalla: Partial<Record<KatalogKolumn, Kalla>> } {
   const rad = tomRad();
   const kalla: Partial<Record<KatalogKolumn, Kalla>> = {};
@@ -130,7 +137,21 @@ export function sammanstall(
       delete kalla.id;
     }
   }
-  if (kontinuerlig) {
+  if (r.lagerfiler.length) {
+    // En modell med flera filer: kartan får ett lager per fil (kolumnen lager), med omgångens inställningar
+    // för varje lager. De äldre kolumnerna för filer och klasser är tomma.
+    const lager = modellensLager([r.fil, ...r.lagerfiler], lagerinfo?.inst ?? {}, lagerinfo?.fakta ?? (() => null), {
+      klasser: rad.klasser,
+      ofargade: rad.ofargade_klasser,
+    });
+    rad.lager = lagerText(lager);
+    for (const f of ['fil_klassad', 'fil_kontinuerlig', 'klasser', 'ofargade_klasser', 'skala_kalla', 'enhet'] as const) {
+      rad[f] = null;
+      delete kalla[f];
+    }
+    // Färgskalan väljs per lager; kartans egen (som katalogen kräver) används inte för lagren.
+    if (!har(rad.farg)) rad.farg = 'hav';
+  } else if (kontinuerlig) {
     // En kontinuerlig fil (till exempel en modells sannolikhet) blir kartans kontinuerliga fil. Kartan har
     // ingen klassad fil och därför inga klasser.
     rad.fil_klassad = null;
@@ -144,6 +165,30 @@ export function sammanstall(
   return { rad, kalla };
 }
 
+export const tomRadIOmgangen = (r: Omgangsrad) => !Object.keys(r.egna).length && !Object.keys(r.excel).length && r.grund === null;
+
+/**
+ * Raderna med filerna från samma modell ihopslagna (grupperaModeller): gruppens första rad får de andras
+ * filer som lager, och deras rader försvinner. Filer vars förslag ur filnamnet ger olika titel, art,
+ * livsstadium, område eller år är olika kartor. En rad med något inskrivet, värden ur en tabell eller ett
+ * sparat utkast slås aldrig ihop med en annan.
+ */
+export function slaIhopModeller(rader: Omgangsrad[]): Omgangsrad[] {
+  const lediga = rader.filter(tomRadIOmgangen);
+  const karta = (r: Omgangsrad) => JSON.stringify((['titel', 'art', 'livsstadium', 'omrade', 'ar'] as const).map((f) => r.forslag[f] ?? null));
+  const grupper = grupperaModeller(lediga.map((r) => ({ fil: r.fil, karta: karta(r) })));
+  const forsta = new Map<string, string[]>();
+  const borta = new Set<string>();
+  for (const g of grupper) {
+    if (g.length < 2) continue;
+    forsta.set(filnyckel(g[0]), g.slice(1));
+    for (const f of g.slice(1)) borta.add(filnyckel(f));
+  }
+  return rader
+    .filter((r) => !borta.has(filnyckel(r.fil)))
+    .map((r) => (forsta.has(filnyckel(r.fil)) ? { ...r, lagerfiler: forsta.get(filnyckel(r.fil))! } : tomRadIOmgangen(r) ? { ...r, lagerfiler: [] } : r));
+}
+
 /**
  * Raderna utan de filer som en annan rad i omgången använder som sin kontinuerliga fil (till exempel
  * abborre_ensemble_wmean_d0-6m.tif bredvid abborre_ensemble_binary_d0-6m.tif): de blir inga egna kartor.
@@ -152,13 +197,14 @@ export function sammanstall(
 export function slaIhop(rader: Omgangsrad[]): Omgangsrad[] {
   const kont = new Map<string, string>();
   for (const r of rader) {
+    // En modell med lager använder inte förslaget på en kontinuerlig fil.
+    if (r.lagerfiler.length) continue;
     const k = 'fil_kontinuerlig' in r.egna ? r.egna.fil_kontinuerlig : r.forslag.fil_kontinuerlig;
     if (k) kont.set(filnyckel(k), filnyckel(r.fil));
   }
   return rader.filter((r) => {
     const agare = kont.get(filnyckel(r.fil));
-    const tom = !Object.keys(r.egna).length && !Object.keys(r.excel).length && r.grund === null;
-    return !(agare && agare !== filnyckel(r.fil) && tom);
+    return !(agare && agare !== filnyckel(r.fil) && tomRadIOmgangen(r));
   });
 }
 
@@ -223,10 +269,42 @@ export function bedom(o: {
   fakta: { fakta: Filfakta | null; fel: string | null } | null;
   silhuett: boolean;
   idfel: string | null;
+  /** Fakta för lagrens filer (en karta med lager). */
+  lagerfakta?: (fil: string) => { fakta: Filfakta | null; fel: string | null } | null;
 }): Bedomning {
   const fel: FelPost[] = (o.server?.fel ?? []).map((t) => tolkaFel(t, o.server!.id));
   const varningar: Varning[] = [];
   if (o.idfel) fel.push({ falt: 'id', text: o.idfel });
+  const lager = o.rad.lager ? tolkaLager(o.rad.lager) : null;
+  if (lager) {
+    // Varje lagers fil: läsfel, kontrollens fel och varningar, och ett klassat lagers värden mot dess klasser.
+    let vantar = false;
+    for (const l of lager) {
+      const f = l.fil ? o.lagerfakta?.(l.fil) : null;
+      const namn = `Lagret ${l.namn ?? l.id}`;
+      if (!f) {
+        vantar = true;
+        continue;
+      }
+      if (f.fel) fel.push({ falt: 'lager', text: `${namn}: filen gick inte att läsa: ${f.fel}` });
+      for (const k of f.fakta?.kontroll ?? []) {
+        if (k.typ === 'fel') fel.push({ falt: 'lager', text: `${namn}: ${k.text}` });
+        else if (k.typ === 'varning') varningar.push({ text: `${namn}: ${k.text}` });
+      }
+      if (l.typ === 'klassad') {
+        // Lagrets klasser namnges under Lager bland de gemensamma uppgifterna.
+        const k = tolkaKlasser(l.klasser, l.ofargade_klasser);
+        const saknas = k ? (f.fakta?.varden ?? []).filter((v) => !k.some((x) => x.varde === v)) : [];
+        if (saknas.length) {
+          const vardena = `${saknas.length === 1 ? 'värdet' : 'värdena'} ${uppraknat(saknas.map(String))}`;
+          fel.push({ falt: 'lager', text: `${namn}: skriv vad ${vardena} betyder under Lager i Gemensamt för alla.` });
+        }
+      }
+    }
+    if (har(o.rad.art) && !o.silhuett) varningar.push({ text: 'Arten saknar silhuett.', silhuett: true });
+    const typ = fel.length ? 'fel' : !o.server || vantar ? 'vantar' : varningar.length ? 'varning' : 'klar';
+    return { typ, fel, varningar };
+  }
   const kontinuerlig = !o.rad.fil_klassad && !!o.rad.fil_kontinuerlig;
   const filfalt = kontinuerlig ? 'fil_kontinuerlig' : 'fil_klassad';
   if (o.fakta?.fel) fel.push({ falt: filfalt, text: `Filen gick inte att läsa: ${o.fakta.fel}` });

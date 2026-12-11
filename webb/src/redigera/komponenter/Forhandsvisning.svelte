@@ -14,10 +14,13 @@
   //   startar ett jobb). Gjorda förhandsvisningar sparas, så att växla mellan filerna går fort.
   // - Finns källfilen inte på datorn (404) och kartan är publicerad med samma fil visas den publicerade
   //   COG:en ur dataträdet (/data/) i stället, utan jobb.
+  // - Ett kontinuerligt lager med en annan enhet än sannolikhet görs med rollen varde (källans värden,
+  //   float32) och färgas mellan filens min och max, som i portalen. Färgskalan (palett) ritas i webbläsaren.
   import { onDestroy, untrack } from 'svelte';
   import Karta from '../../komponenter/Karta.svelte';
   import Legend from '../../komponenter/Legend.svelte';
-  import type { KartFil, Klass, Roll, Version } from '../../lib/katalog';
+  import { palett as tillPalett } from '../../karta/stil';
+  import type { KartFil, Klass, Lager, Roll } from '../../lib/katalog';
   import { ApiFel, andra, type ForhandsvisningResultat, type JobbSvar } from '../api';
   import { Jobbkorning } from '../jobb.svelte';
   import Jobbrad from './Jobbrad.svelte';
@@ -36,13 +39,24 @@
     upplosning: number | null;
     /** Falskt medan något annat måste bli klart först (till exempel klasserna ur filens värden). */
     redo?: boolean;
-    /** Den publicerade filen för samma källfil, som visas när källfilen inte finns på datorn. */
-    publicerad?: { kf: KartFil; upplosning: number } | null;
+    /**
+     * Den publicerade filen för samma källfil, som visas när källfilen inte finns på datorn (min och max
+     * för ett lager med andra värden än sannolikheter).
+     */
+    publicerad?: { kf: KartFil; upplosning: number; min?: number; max?: number } | null;
+    /** Färgskalan (id i PALETTER), standard Hav. */
+    palett?: string | null;
   };
-  let { fil, roll, klasser, ofargadeKlasser, skalaKalla, klasstabell, enhet, upplosning, redo = true, publicerad = null }: Props = $props();
+  let {
+    fil, roll, klasser, ofargadeKlasser, skalaKalla, klasstabell, enhet, upplosning, redo = true, publicerad = null, palett = null,
+  }: Props = $props();
 
+  /** Hur servern gör filen: klassad, kontinuerlig (sannolikhet) eller varde (andra värden). */
+  type Serverroll = Roll | 'varde';
   type Vy = { x: number; y: number; upp: number };
-  type Visning = { resultat: ForhandsvisningResultat; roll: Roll; kalla: string; start: Vy | undefined; upplosning?: number };
+  type Visning = { resultat: ForhandsvisningResultat; roll: Serverroll; kalla: string; start: Vy | undefined; upplosning?: number };
+  const enheten = $derived(enhet?.trim() || 'sannolikhet');
+  const serverroll = $derived<Serverroll>(roll === 'kontinuerlig' && enheten !== 'sannolikhet' ? 'varde' : roll);
 
   const korning = new Jobbkorning();
   onDestroy(() => korning.avsluta());
@@ -59,9 +73,11 @@
   // Klassernas värden avgör vad COG:en får innehålla; utan klasser använder servern filens egna värden.
   const varden = $derived(klasser?.trim() ? klasstabell.map((k) => k.varde).join(',') : 'filens');
   // Sökvägen i NFC, så att samma fil i NFD (vald i bläddraren) och NFC (sparad i katalogen) är samma.
-  const nyckel = $derived(redo && fil ? JSON.stringify([fil.normalize('NFC'), roll, roll === 'klassad' ? varden : skalaKalla ?? '']) : '');
+  const nyckel = $derived(
+    redo && fil ? JSON.stringify([fil.normalize('NFC'), serverroll, serverroll === 'klassad' ? varden : serverroll === 'kontinuerlig' ? skalaKalla ?? '' : '']) : '',
+  );
 
-  function visa(resultat: ForhandsvisningResultat, r: Roll, kalla: string, upp?: number) {
+  function visa(resultat: ForhandsvisningResultat, r: Serverroll, kalla: string, upp?: number) {
     const kallnyckel = `${r}|${kalla}`;
     visning = { resultat, roll: r, kalla, start: vyFor === kallnyckel ? vy : undefined, upplosning: upp };
     if (vyFor !== kallnyckel) vy = undefined;
@@ -69,16 +85,16 @@
   }
 
   // Den publicerade kartan ur dataträdet, som servern serverar under /data/.
-  function visaPublicerad(r: Roll, kalla: string): boolean {
+  function visaPublicerad(r: Serverroll, kalla: string): boolean {
     if (!publicerad) return false;
-    const { kf, upplosning: upp } = publicerad;
-    visa({ url: '/data/', fil: kf.fil, epsg: kf.epsg, hash: kf.hash }, r, kalla, upp);
+    const { kf, upplosning: upp, min, max } = publicerad;
+    visa({ url: '/data/', fil: kf.fil, epsg: kf.epsg, hash: kf.hash, min, max }, r, kalla, upp);
     return true;
   }
 
   async function starta(n: string) {
     const nr = ++omgang;
-    const begart = { fil: fil!, roll };
+    const begart = { fil: fil!, roll: serverroll };
     fel = null;
     try {
       const { jobb } = await andra<JobbSvar>('POST', '/api/forhandsvisning', {
@@ -113,7 +129,7 @@
 
   $effect(() => {
     const n = nyckel;
-    const [f, r] = n ? (JSON.parse(n) as [string, Roll]) : [null, roll];
+    const [f, r] = n ? (JSON.parse(n) as [string, Serverroll]) : [null, serverroll];
     return untrack(() => {
       omgang++;
       korning.stoppa();
@@ -139,15 +155,22 @@
 
   const adress = $derived(visning ? visning.resultat.url.replace(/\/?$/, '/') : '');
 
-  // Teckenförklaringen tar en version ur katalogen; här byggs en av formulärets klasser och enhet.
-  const legend = $derived<Version>({
-    version: 0,
-    publicerad: '',
-    klassad: { fil: '', sha256: '', kallaSha256: '', bytes: 0, epsg: 3006, upplosning: 0, klasser: klasstabell },
-    kontinuerlig:
-      visning?.roll === 'kontinuerlig'
-        ? { fil: '', sha256: '', kallaSha256: '', bytes: 0, epsg: 3006, upplosning: 0, skala: 1000, enhet: enhet?.trim() || 'sannolikhet', min: 0, max: 1, p2: 0, p98: 1 }
-        : null,
+  // Teckenförklaringen tar ett lager ur katalogen; här byggs ett av formulärets klasser, enhet och färgskala.
+  const kartroll = $derived<Roll>(visning?.roll === 'klassad' ? 'klassad' : 'kontinuerlig');
+  const legend = $derived.by<Lager>(() => {
+    const fil = { fil: '', sha256: '', kallaSha256: '', bytes: 0, epsg: 3006 as const, upplosning: 0 };
+    const text = { id: 'forhandsvisning', namn: '', namn_en: '', palett: palett ?? undefined };
+    if (kartroll === 'klassad') return { ...fil, ...text, typ: 'klassad', klasser: klasstabell };
+    const fri = visning?.roll === 'varde';
+    const min = fri ? visning?.resultat.min ?? 0 : 0;
+    const max = fri ? visning?.resultat.max ?? 1 : 1;
+    return { ...fil, ...text, typ: 'kontinuerlig', skala: fri ? 1 : 1000, enhet: enheten, min, max, p2: min, p98: max };
+  });
+  const utseende = $derived({
+    palett: tillPalett(palett),
+    skala: visning?.roll === 'varde' ? 1 : 1000,
+    min: visning?.roll === 'varde' ? visning.resultat.min ?? 0 : 0,
+    max: visning?.roll === 'varde' ? visning.resultat.max ?? 1 : 1,
   });
 </script>
 
@@ -156,8 +179,9 @@
     {#key adress + visning.resultat.fil}
       <Karta
         kf={{ fil: visning.resultat.fil, epsg: visning.resultat.epsg, hash: visning.resultat.hash }}
-        roll={visning.roll}
+        roll={kartroll}
         klasser={klasstabell}
+        {utseende}
         upplosning={visning.upplosning ?? upplosning ?? 0}
         opacitet={1}
         bakgrund="carto"
@@ -169,7 +193,7 @@
         onflytt={(l) => (vy = l)}
       />
     {/key}
-    <Legend version={legend} roll={visning.roll} lang="sv" />
+    <Legend lager={legend} lang="sv" />
   {:else if !fel && !korning.jobb}
     <p class="tom">{fil ? 'Förhandsvisningen väntar på att filen har lästs …' : 'Kartan visas här när du har valt en fil.'}</p>
   {/if}

@@ -38,3 +38,12 @@ testfilrot <- function() {
   file.copy(testraster(c(5, 10)), file.path(rot, "Torsk större än 20 cm_uppväxt.tif"))
   rot
 }
+
+#' Sant när katalog.json följer schemat (hoppar över utan node eller schemats paket).
+schema_giltig <- function(fil) {
+  node <- Sys.which("node")
+  if (!nzchar(node)) skip("node saknas, hoppar över schemakontrollen")
+  skript <- normalizePath(test_path("..", "..", "..", "schema", "validera.mjs"), mustWork = FALSE)
+  if (!dir.exists(file.path(dirname(skript), "node_modules"))) skip("kör npm ci i schema/ för schemakontrollen")
+  system2(node, c(shQuote(skript), shQuote(fil)), stdout = FALSE, stderr = FALSE) == 0
+}

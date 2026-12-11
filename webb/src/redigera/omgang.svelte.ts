@@ -8,6 +8,7 @@ import { tolkaKlasser } from './kartrad';
 import type { Klass } from '../lib/katalog';
 import type { KatalogKolumn } from './api';
 import type { Lager, Omgangsrad, Utfall } from './omgang';
+import type { LagerInst } from './lager';
 
 export type Steg = 1 | 2 | 3 | 4;
 export type Faktapost = { fakta: Filfakta | null; fel: string | null };
@@ -22,6 +23,10 @@ class Omgangslage {
   gemForslag = $state<KatalogKolumn[]>([]);
   /** De gemensamma klasserna som tabell, så att en klass utan namn står kvar medan man skriver. */
   gemKlasser = $state<Klass[] | null>(tolkaKlasser(null, null));
+  /** Lagrens namn, färgskala, värden och klasser per lagernyckel, för alla modeller med flera filer. */
+  lagerinst = $state<Record<string, LagerInst>>({});
+  /** Användaren vill ha varje fil som en egen karta, också filer från samma modell. */
+  utanLager = $state(false);
   /** Miniatyrernas adresser per filnyckel; null när miniatyren inte gick att göra. */
   miniatyrer = $state<Record<string, string | null>>({});
   miniatyrjobb = $state<string | null>(null);
@@ -40,6 +45,8 @@ class Omgangslage {
     this.gemensamt = {};
     this.gemForslag = [];
     this.gemKlasser = tolkaKlasser(null, null);
+    this.lagerinst = {};
+    this.utanLager = false;
     this.miniatyrer = {};
     this.miniatyrjobb = null;
     this.miniatyrfel = null;

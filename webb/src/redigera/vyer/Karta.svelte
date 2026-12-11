@@ -16,7 +16,7 @@
   import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
   import { anvandSilhuetter, liknandeArt, silhuettFor, type Silhuett } from '../../lib/arter';
-  import { aktuellVersion, kartfil, type Karta, type KartFil, type Klass, type Roll } from '../../lib/katalog';
+  import { aktuellVersion, kartfil, versionensLager, type Karta, type KartFil, type Klass, type Roll } from '../../lib/katalog';
   import {
     ApiFel,
     andra,
@@ -56,6 +56,8 @@
   import Filval from '../komponenter/Filval.svelte';
   import Formular from '../komponenter/Formular.svelte';
   import Forhandsvisning from '../komponenter/Forhandsvisning.svelte';
+  import Lagerlista from '../komponenter/Lagerlista.svelte';
+  import { harLagerform, lagerText, medLager, radensLager, type LagerRad } from '../lager';
   import Oversikt from '../komponenter/Oversikt.svelte';
   import StatusPille from '../komponenter/Status.svelte';
   import { laddaLage, lagestate } from '../lage.svelte';
@@ -195,6 +197,42 @@
     forslag.set(f, kalla);
   }
 
+  // ---- Lagren (kolumnen lager) ---------------------------------------------------------------------
+  // En karta med lager visar Lagerlista i stället för den klassade och den kontinuerliga filen. En karta
+  // utan lager får dem med Lägg till lager: filerna den har blir de första lagren.
+  const lagerform = $derived(harLagerform(rad));
+  const lagerlista = $derived(lagerform ? radensLager(rad) : []);
+  let laggTillDirekt = $state(false);
+  function andraLager(l: LagerRad[]) {
+    // En tom lista står kvar som [], så att kartan har lager (och kontrollen säger att ett lager behövs).
+    rad.lager = lagerText(l) ?? '[]';
+    forslag.delete('lager');
+  }
+  function tillLager() {
+    const l = radensLager(rad);
+    const fore = $state.snapshot(rad);
+    rad = { ...medLager(fore, l), farg: fore.farg || 'hav', lager: lagerText(l) ?? '[]' };
+    for (const f of ['fil_klassad', 'fil_kontinuerlig', 'klasser', 'ofargade_klasser', 'skala_kalla', 'enhet'] as const) forslag.delete(f);
+    klasstabell = null;
+    kandidater = [];
+    laggTillDirekt = true;
+  }
+  // De publicerade lagren (aktuell version) vars källfil är densamma som i katalogen, per lagrets id.
+  const publiceradeLager = $derived.by(() => {
+    const ut = new Map<string, { kf: KartFil; upplosning: number; min?: number; max?: number }>();
+    const v = publicerad?.versioner?.length ? aktuellVersion(publicerad) : null;
+    if (!v || !grund) return ut;
+    const fore = radensLager(grund);
+    for (const p of versionensLager(v)) {
+      const g = fore.find((x) => x.id === p.id);
+      const nu = lagerlista.find((x) => x.id === p.id);
+      if (!g?.fil || !nu?.fil || !samma(g.fil, nu.fil)) continue;
+      const fri = p.typ === 'kontinuerlig' && p.skala === 1;
+      ut.set(p.id, { kf: kartfil(p), upplosning: p.upplosning, ...(fri ? { min: p.min, max: p.max } : {}) });
+    }
+    return ut;
+  });
+
   // ---- Filerna ----------------------------------------------------------------------------------
   const filer: Record<Roll, Fillage> = { klassad: new Fillage(), kontinuerlig: new Fillage() };
   const publicering = new Jobbkorning();
@@ -300,9 +338,16 @@
   });
   // Förhandsvisningen av den klassade filen väntar på filens värden när raden inte har egna klasser.
   const redo = $derived(roll === 'kontinuerlig' || !!rad.klasser?.trim() || (filer.klassad.klar && samma(filer.klassad.fil, rad.fil_klassad)));
-  const nyVersion = $derived(
-    !!publicerad && !!grund && (!samma(rad.fil_klassad, grund.fil_klassad) || !samma(rad.fil_kontinuerlig, grund.fil_kontinuerlig)),
-  );
+  const nyVersion = $derived.by(() => {
+    if (!publicerad || !grund) return false;
+    if (!lagerform) return !samma(rad.fil_klassad, grund.fil_klassad) || !samma(rad.fil_kontinuerlig, grund.fil_kontinuerlig);
+    // Med lager: ett lager som är nytt, borttaget, har en annan fil eller en annan typ.
+    const fore = radensLager(grund);
+    return (
+      fore.length !== lagerlista.length ||
+      lagerlista.some((l) => !fore.some((g) => g.id === l.id && g.typ === l.typ && samma(g.fil, l.fil)))
+    );
+  });
 
   // De publicerade filerna (aktuell version) för de roller vars källfil är densamma som i katalogen. När
   // originalet inte finns på datorn visar förhandsvisningen dem, och fakta och storlek kommer från dem.
@@ -482,7 +527,9 @@
     }
   }
 
-  const kanPublicera = $derived(kontrollerad && allaFel.length === 0 && !!(rad.fil_klassad || rad.fil_kontinuerlig) && !upptagen && laddat);
+  const kanPublicera = $derived(
+    kontrollerad && allaFel.length === 0 && !!(rad.fil_klassad || rad.fil_kontinuerlig || lagerlista.length) && !upptagen && laddat,
+  );
   const rubrik = $derived(grund?.titel || grund?.id || 'Ny karta');
   const projekt = $derived([...new Set(andraRader.map((r) => r.projekt).filter((p): p is string => !!p))].sort((a, b) => a.localeCompare(b, 'sv')));
   const licenser = $derived([...new Set(andraRader.map((r) => r.licens).filter((p): p is string => !!p))]);
@@ -546,7 +593,22 @@
   </div>
   <div class="spalter">
     <section class="ruta filen" aria-labelledby="h-fil">
-      <h2 id="h-fil">Filen</h2>
+      <h2 id="h-fil">{lagerform ? 'Lager' : 'Filen'}</h2>
+      {#if lagerform}
+        {#if nyVersion}
+          <p class="notis">Kartan får en ny version (v{nastaVersion(publicerad, version)}) när den publiceras. Den gamla versionen finns kvar.</p>
+        {/if}
+        <Lagerlista
+          lager={lagerlista}
+          fel={felPerFalt.get('lager') ?? []}
+          andra={andraAn}
+          publicerade={publiceradeLager}
+          last={upptagen}
+          {laggTillDirekt}
+          startmapp={mappAv(lagerlista.find((l) => l.fil)?.fil ?? null)}
+          onandra={andraLager}
+        />
+      {:else}
       <div class="filkort">
         <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z M14 3v4h4" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linejoin="round" /></svg>
         <div class="filtext">
@@ -623,6 +685,16 @@
           />
         {/if}
       {/each}
+      {#if rad.fil_klassad || rad.fil_kontinuerlig}
+        <div class="fler-lager">
+          <p class="under" id="fler-lager-hjalp">
+            Har modellen fler kartor, till exempel en annan klassning eller osäkerhet? Lägg till dem som lager. Varje lager får
+            ett eget namn och en egen färgskala.
+          </p>
+          <button type="button" class="knapp" aria-describedby="fler-lager-hjalp" disabled={upptagen} onclick={tillLager}>Lägg till lager</button>
+        </div>
+      {/if}
+      {/if}
     </section>
 
     <section class="ruta uppgifter" aria-labelledby="h-upp">
@@ -641,6 +713,7 @@
           {artforslag}
           klasser={klasstabell}
           {kandidater}
+          utanFiler={lagerform}
           onandra={andraFalt}
           onvisas={(v) => (visas = v)}
           onklasser={andraKlasser}
@@ -814,6 +887,15 @@
   }
   .filkort .knapp.ogiltig {
     border: 2px solid var(--fel);
+  }
+  .fler-lager {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px solid var(--kortkant);
   }
   .feltext {
     margin: 0;

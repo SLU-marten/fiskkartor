@@ -1,6 +1,5 @@
 // Permanenta länkar till en kartvy: karta, version, lager, centrum, upplösning, bakgrund, opacitet och språk.
 import type Map from 'ol/Map.js';
-import type { Roll } from './katalog';
 import { byggRutt, type Sprak } from './rutt';
 
 export type Lage = {
@@ -8,7 +7,8 @@ export type Lage = {
   y: number;
   upp: number;
   v?: number;
-  lager: Roll;
+  /** Lagrets id. Utelämnat: kartans första lager. */
+  lager?: string;
   bakgrund: 'carto' | 'ingen';
   opacitet: number;
   lang: Sprak;
@@ -27,7 +27,7 @@ export function kartlage(karta: Map): Pick<Lage, 'x' | 'y' | 'upp'> {
 export function tillUrl(id: string, lage: Lage): string {
   const q = new URLSearchParams();
   if (lage.v !== undefined) q.set('v', String(lage.v));
-  if (lage.lager === 'kontinuerlig') q.set('lager', 'kontinuerlig');
+  if (lage.lager) q.set('lager', lage.lager);
   q.set('x', String(Math.round(lage.x)));
   q.set('y', String(Math.round(lage.y)));
   q.set('upp', String(tre(lage.upp)));
@@ -51,7 +51,7 @@ export function franUrl(q: URLSearchParams): Partial<Lage> {
   if (Number.isFinite(upp) && upp > 0) ut.upp = tre(upp);
   if (Number.isInteger(v) && v >= 1) ut.v = v;
   const lager = q.get('lager');
-  if (lager === 'klassad' || lager === 'kontinuerlig') ut.lager = lager;
+  if (lager && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(lager)) ut.lager = lager;
   const bakgrund = q.get('bakgrund');
   if (bakgrund === 'carto' || bakgrund === 'ingen') ut.bakgrund = bakgrund;
   if (Number.isFinite(o) && o >= 0 && o <= 1) ut.opacitet = o;

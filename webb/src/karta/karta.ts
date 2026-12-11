@@ -10,19 +10,28 @@ import { kartUrl, type KartFil, type Klass, type Roll } from '../lib/katalog';
 import { skapaCarto, skapaOsm } from './bakgrund';
 import { skapaCogLager } from './lager';
 import { registreraProjektioner } from './projektioner';
-import { klassadStil, kontinuerligStil } from './stil';
+import { klassadStil, kontinuerligStil, type Palett } from './stil';
 
 export type { KartFil };
 export type Bakgrund = 'carto' | 'ingen';
+/**
+ * Hur ett lager ritas: färgskala, skalans gränser (i lagrets värden) och lagrets skala (lagrat värde /
+ * skala = värdet; 1000 för sannolikheter, 1 för andra värden). Standard Hav, 0–1 och 1000.
+ */
+export type Utseende = { palett?: Palett; min?: number; max?: number; skala?: number };
 /** Vilken bakgrundskarta som visas när bakgrunden är på: CARTO (portalen) eller OpenStreetMap (redigeringsverktyget). */
 export type Bakgrundskalla = 'carto' | 'osm';
 export const VY = 'EPSG:3006';
 export const NODATA: Record<Roll, number> = { klassad: 255, kontinuerlig: 65535 };
 
+/** Nodata för en fil med rollen roll och skalan skala (float32-filer med skala 1 har NaN). */
+export const nodataFor = (roll: Roll, skala = 1000) => (roll === 'kontinuerlig' && skala === 1 ? Number.NaN : NODATA[roll]);
+
 export type Kartan = {
   karta: Map;
   /** Byter datalager. Vyn ligger kvar. */
-  visa(kf: KartFil, roll: Roll, klasser: Klass[]): WebGLTileLayer;
+  /** `utseende`: färgskala, och för kontinuerliga lager skalans gränser och lagrets skala. */
+  visa(kf: KartFil, roll: Roll, klasser: Klass[], utseende?: Utseende): WebGLTileLayer;
   /** Anpassar vyn efter datalagrets utbredning. */
   passa(): Promise<void>;
   setOpacitet(o: number): void;
@@ -92,9 +101,11 @@ export function skapaKarta(
 
   return {
     karta,
-    visa(kf, roll, klasser) {
-      const stil = roll === 'klassad' ? klassadStil(klasser) : kontinuerligStil(1000, 0, 1, NODATA.kontinuerlig);
-      const ny = skapaCogLager(kartUrl(kf, opt.dataUrl), kf.epsg, NODATA[roll], stil);
+    visa(kf, roll, klasser, utseende = {}) {
+      const { palett, min = 0, max = 1, skala = 1000 } = utseende;
+      const nodata = nodataFor(roll, skala);
+      const stil = roll === 'klassad' ? klassadStil(klasser, palett) : kontinuerligStil(skala, min, max, nodata, palett);
+      const ny = skapaCogLager(kartUrl(kf, opt.dataUrl), kf.epsg, nodata, stil);
       ny.setOpacity(opacitet);
       if (lager) {
         karta.removeLayer(lager);

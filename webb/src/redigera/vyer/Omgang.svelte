@@ -38,7 +38,9 @@
   } from '../api';
   import { Fillage } from '../fillage.svelte';
   import { Jobbkorning } from '../jobb.svelte';
-  import { klasstext, mappAv, medVarden, skrivKlasser, tolkaKlasser, tomRad, uppraknat } from '../kartrad';
+  import { foreslaKlasser, klasstext, mappAv, medVarden, skrivKlasser, tolkaKlasser, tomRad, uppraknat } from '../kartrad';
+  import { lagerNamnUrFil, lagerNyckel, typUrFakta, type LagerInst } from '../lager';
+  import Omgangslager, { type Lagernyckel } from '../komponenter/Omgangslager.svelte';
   import Bekrafta from '../komponenter/Bekrafta.svelte';
   import Filval from '../komponenter/Filval.svelte';
   import Formular from '../komponenter/Formular.svelte';
@@ -69,6 +71,8 @@
     rakna,
     sammanstall,
     slaIhop,
+    slaIhopModeller,
+    tomRadIOmgangen,
     visningsnamn,
     type Omgangsrad,
     type Radvy,
@@ -107,6 +111,8 @@
 
   const KONTINUERLIGA_TEXT =
     'Har du bara kontinuerliga filer (till exempel sannolikheter från en modell) väljer du dem här. Verktyget känner igen dem och publicerar dem som kontinuerliga kartor utan klasser.';
+  const LAGER_TEXT =
+    'Har modellen flera filer för varje art (till exempel klassade kartor, sannolikheter och osäkerhet) väljer du alla. Filer i samma mapp vars namn bara skiljer sig på ett ställe blir en karta med flera lager, och i nästa steg namnger du lagren och väljer färgskala för dem.';
 
   // ---- De gemensamma uppgifterna -----------------------------------------------------------------
   // Förslag från andra kartor i samma mapp fyller fält som är tomma eller fortfarande förslag.
@@ -224,12 +230,24 @@
 
   async function valjFiler(valda: string[]) {
     const unika = valda.filter((f, i) => valda.findIndex((g) => filnyckel(g) === filnyckel(f)) === i);
+    const valdaNycklar = new Set(unika.map(filnyckel));
     const gamla = new Map(omgang.rader.map((r) => [filnyckel(r.fil), r]));
-    const nya = unika.filter((f) => !gamla.has(filnyckel(f)));
-    omgang.rader = unika.map((f) => gamla.get(filnyckel(f)) ?? nyRad(f));
+    // En rad med egna uppgifter behåller sina lagerfiler (de som fortfarande är valda); de blir inga egna
+    // rader. Vill användaren ha varje fil som en egen karta blir alla filer egna rader.
+    const behallna = new Set<string>();
+    for (const r of omgang.rader) {
+      if (omgang.utanLager || tomRadIOmgangen(r) || !valdaNycklar.has(filnyckel(r.fil))) continue;
+      for (const f of r.lagerfiler) if (valdaNycklar.has(filnyckel(f))) behallna.add(filnyckel(f));
+    }
+    const egna = unika.filter((f) => !behallna.has(filnyckel(f)));
+    const nya = egna.filter((f) => !gamla.has(filnyckel(f)));
+    omgang.rader = egna.map((f) => {
+      const g = gamla.get(filnyckel(f));
+      return g ? { ...g, lagerfiler: g.lagerfiler.filter((x) => behallna.has(filnyckel(x))) } : nyRad(f);
+    });
     if (omgang.vald && !omgang.rader.some((r) => filnyckel(r.fil) === omgang.vald)) omgang.vald = null;
     if (omgang.steg === 1) omgang.steg = 2;
-    for (const r of omgang.rader) lasFakta(r.fil);
+    for (const f of unika) lasFakta(f);
     void gorMiniatyrer();
     if (nya.length) {
       try {
@@ -242,15 +260,24 @@
         // Förslag är bara förslag.
       }
     }
-    // En fil som är en annan rads kontinuerliga fil (wmean bredvid binary) blir ingen egen karta.
-    omgang.rader = slaIhop(omgang.rader);
+    // Filer från samma modell (binary och wmean för samma art) blir en karta med ett lager per fil. En fil
+    // som är en annan rads kontinuerliga fil i en annan mapp blir ingen egen karta.
+    omgang.rader = slaIhop(omgang.utanLager ? omgang.rader : slaIhopModeller(omgang.rader));
     if (omgang.vald && !omgang.rader.some((r) => filnyckel(r.fil) === omgang.vald)) omgang.vald = null;
     await andraKlara;
     foreslaGemensamt();
   }
 
+  // Filer från samma modell som en karta med lager, eller varje fil som en egen karta.
+  const allaFiler = () => omgang.rader.flatMap((r) => [r.fil, ...r.lagerfiler]);
+  const harLager = $derived(omgang.rader.some((r) => r.lagerfiler.length > 0));
+  function bytLager(lager: boolean) {
+    omgang.utanLager = !lager;
+    void valjFiler(allaFiler());
+  }
+
   // Fortsätter där omgången var när vyn visas igen.
-  for (const r of omgang.rader) lasFakta(r.fil);
+  for (const r of omgang.rader) for (const f of [r.fil, ...r.lagerfiler]) lasFakta(f);
   if (omgang.rader.length) void gorMiniatyrer();
 
   // ---- Raderna -------------------------------------------------------------------------------------
@@ -264,7 +291,10 @@
       r,
       nyckel: filnyckel(r.fil),
       namn: namn[i],
-      ...sammanstall(omgang.gemensamt, r, arter, omgang.gemForslag, arKontinuerlig(omgang.fakta.get(filnyckel(r.fil))?.fakta) === true),
+      ...sammanstall(omgang.gemensamt, r, arter, omgang.gemForslag, arKontinuerlig(omgang.fakta.get(filnyckel(r.fil))?.fakta) === true, {
+        inst: omgang.lagerinst,
+        fakta: (fil) => omgang.fakta.get(filnyckel(fil))?.fakta,
+      }),
     }));
     const idf = idFel(
       delar.map((d) => ({ id: d.rad.id, grundId: d.r.grund?.id ?? null })),
@@ -278,6 +308,7 @@
         fakta: omgang.fakta.get(d.nyckel) ?? null,
         silhuett: !!silhuettFor(d.rad.art),
         idfel: idf[i],
+        lagerfakta: (fil) => omgang.fakta.get(filnyckel(fil)) ?? null,
       }),
       miniatyr: miniatyrFor(d.nyckel),
     }));
@@ -309,6 +340,50 @@
   const vardena = (v: number[]) => `${v.length === 1 ? 'värdet' : 'värdena'} ${uppraknat(v.map(String))}`;
   const klassfel = $derived(utanNamn.length ? `Skriv vad ${vardena(utanNamn)} betyder under Gemensamt för alla innan kartorna publiceras.` : null);
   const vantande = $derived(vyer.filter((v) => omgang.kontroll.get(v.nyckel)?.text !== jsonFor(v.rad) || !omgang.fakta.has(v.nyckel)).length);
+
+  // ---- Lagren (modeller med flera filer) -----------------------------------------------------------
+  const allaLager = $derived(omgang.rader.length > 0 && omgang.rader.every((r) => r.lagerfiler.length > 0));
+  const lagernycklar = $derived.by((): Lagernyckel[] => {
+    const m = new Map<string, { forslag: string; filer: string[] }>();
+    for (const r of omgang.rader) {
+      if (!r.lagerfiler.length) continue;
+      const filer = [r.fil, ...r.lagerfiler];
+      for (const fil of filer) {
+        const k = lagerNyckel(fil, filer);
+        const post = m.get(k) ?? { forslag: lagerNamnUrFil(fil, filer), filer: [] };
+        post.filer.push(fil);
+        m.set(k, post);
+      }
+    }
+    return [...m.entries()].map(([nyckel, { forslag, filer }]) => {
+      const fakta = filer.map((f) => omgang.fakta.get(filnyckel(f))?.fakta).filter((f) => !!f);
+      const typer = fakta.map(typUrFakta).filter((t) => !!t);
+      // Ett lager är klassat bara när alla dess filer är det; en fil med andra värden gör det kontinuerligt.
+      const typ = !typer.length ? null : typer.some((t) => t.typ === 'kontinuerlig') ? 'kontinuerlig' : 'klassad';
+      const enhet = typer.some((t) => t.enhet) ? 'värde' : null;
+      const varden = typ === 'klassad' ? [...new Set(fakta.flatMap((f) => f.varden ?? []))].sort((a, b) => a - b) : [];
+      return { nyckel, forslag, antal: filer.length, typ, enhet, varden };
+    });
+  });
+  function andraLager(nyckel: string, del: LagerInst) {
+    omgang.lagerinst[nyckel] = { ...omgang.lagerinst[nyckel], ...del };
+  }
+  // Ett klassat lager får egna klasser när filernas värden är lästa: de gemensamma klasserna och namnen
+  // från andra kartor för samma värden.
+  $effect(() => {
+    const nycklar = lagernycklar;
+    untrack(() => {
+      for (const n of nycklar) {
+        if (n.typ !== 'klassad' || !n.varden.length || omgang.lagerinst[n.nyckel]?.klasser !== undefined) continue;
+        const gem = tolkaKlasser(omgang.gemensamt.klasser ?? null, omgang.gemensamt.ofargade_klasser ?? null) ?? [];
+        const t = skrivKlasser(foreslaKlasser(n.varden, gem.filter((k) => n.varden.includes(k.varde)), andraRader));
+        andraLager(n.nyckel, { klasser: t.klasser, ofargade_klasser: t.ofargade });
+      }
+    });
+  });
+  // Lagrens fält visas per lager; de gemensamma fälten för filer och klasser gäller bara kartor med en fil.
+  const LAGERFALT: readonly KatalogKolumn[] = ['skala_kalla', 'enhet', 'klasser', 'ofargade_klasser', 'farg'];
+  const gemensammaFalt = $derived(allaLager ? GEMENSAMMA.filter((f) => !LAGERFALT.includes(f)) : GEMENSAMMA);
 
   function andraRad(n: string, f: KatalogKolumn, v: string | null) {
     const r = omgang.rader.find((x) => filnyckel(x.fil) === n);
@@ -593,6 +668,8 @@
   });
 
   const n = $derived(omgang.rader.length);
+  // Alla valda filer, också de som är lager i en annan fils karta.
+  const antalFiler = $derived(omgang.rader.reduce((a, r) => a + 1 + r.lagerfiler.length, 0));
   const GEMVISNING: [KatalogKolumn, string][] = [
     ['projekt', 'Projekt'],
     ['kalla', 'Källa'],
@@ -603,8 +680,11 @@
     ['sprak', 'Språk'],
     ['klasser', 'Klasser'],
   ];
+  // Kartor med lager har klasserna per lager: sammanfattningen visar lagrens namn i stället.
+  const gemVisning = $derived<[KatalogKolumn, string][]>(allaLager ? [...GEMVISNING.filter(([f]) => f !== 'klasser'), ['lager', 'Lager']] : GEMVISNING);
   const gemVarde = (f: KatalogKolumn) => {
     const v = omgang.gemensamt[f];
+    if (f === 'lager') return lagernycklar.map((k) => omgang.lagerinst[k.nyckel]?.namn?.trim() || k.forslag).join(', ') || null;
     if (f === 'sprak') return v === 'sv' ? 'Svenska' : v === 'en' ? 'Engelska' : (v ?? null);
     if (f === 'klasser') return gemKlasstext;
     // Ett tomt år som varje karta har fått ur sitt filnamn.
@@ -619,7 +699,7 @@
     <li aria-current="page">Ny omgång</li>
   </ol>
 </nav>
-<h1>{n ? `Ny omgång: ${n} ${n === 1 ? 'fil' : 'filer'}` : 'Ny omgång'}</h1>
+<h1>{antalFiler ? `Ny omgång: ${antalFiler} ${antalFiler === 1 ? 'fil' : 'filer'}` : 'Ny omgång'}</h1>
 <Steg steg={STEG} nu={omgang.steg} />
 
 {#if omgang.steg === 1}
@@ -631,9 +711,11 @@
         steg.
       </p>
       <p>{KONTINUERLIGA_TEXT}</p>
+      <p>{LAGER_TEXT}</p>
     {:else}
       <p>Välj de klassade filerna för omgången på den gemensamma disken. Du kan välja flera filer, också i olika mappar, eller alla filer i en mapp.</p>
       <p>{KONTINUERLIGA_TEXT}</p>
+      <p>{LAGER_TEXT}</p>
     {/if}
     <div><button type="button" class="knapp primar" id="omgang-valj" onclick={() => (bladdrare = 'valj')}>Välj filer</button></div>
   </section>
@@ -652,13 +734,21 @@
       {projekt}
       {licenser}
       klasser={omgang.gemKlasser}
-      endast={GEMENSAMMA}
+      endast={gemensammaFalt}
       prefix="gem"
       klasshjalp="Klasserna gäller alla kartor i omgången. Skriv vad varje värde betyder."
       onandra={andraGemensamt}
       onvisas={() => undefined}
       onklasser={andraGemKlasser}
     />
+    {#if lagernycklar.length}
+      <Omgangslager
+        nycklar={lagernycklar}
+        inst={omgang.lagerinst}
+        gemensamma={{ klasser: omgang.gemensamt.klasser ?? null, ofargade: omgang.gemensamt.ofargade_klasser ?? null }}
+        onandra={andraLager}
+      />
+    {/if}
     <div class="knappar">
       {#if filfonster}
         <button type="button" class="knapp" id="omgang-lagg-till" onclick={() => (bladdrare = 'laggTill')}>Lägg till filer</button>
@@ -672,7 +762,7 @@
     <div class="gemtext">
       <h2 id="h-gem">Gemensamt för alla {kartor(n)}</h2>
       <dl>
-        {#each GEMVISNING as [f, etikett] (f)}
+        {#each gemVisning as [f, etikett] (f)}
           {@const v = gemVarde(f)}
           <div>
             <dt>{etikett}</dt>
@@ -728,6 +818,12 @@
   <div class="spalter">
     <section class="ruta tabellruta" aria-labelledby="h-per">
       <h2 id="h-per" tabindex="-1">Uppgifter per karta</h2>
+      {#if harLager || omgang.utanLager}
+        <label class="lagerbyte">
+          <input type="checkbox" checked={!omgang.utanLager} disabled={upptagen} onchange={(e) => bytLager(e.currentTarget.checked)} />
+          <span>Filer från samma modell blir en karta med flera lager (utan bock blir varje fil en egen karta)</span>
+        </label>
+      {/if}
       {#if mini.jobb && mini.pagar}
         <div class="minijobb"><Jobbrad jobb={mini.jobb} etikett="Gör miniatyrerna" onavbryt={() => mini.avbryt()} /></div>
       {/if}
@@ -748,6 +844,7 @@
         onnast={() => valj(vyer[plats + 1].nyckel)}
         onoppna={() => (dialogOppen = true)}
         onforsok={() => valdVy && forsokFakta(valdVy.nyckel)}
+        faktaFor={(fil) => omgang.fakta.get(filnyckel(fil)) ?? null}
       />
     </aside>
   </div>
@@ -774,7 +871,7 @@
     rubrik={bladdrare === 'laggTill' ? 'Lägg till klassade filer' : 'Välj de klassade filerna'}
     flera
     laggTill={bladdrare === 'laggTill'}
-    forval={omgang.rader.map((r) => r.fil)}
+    forval={allaFiler()}
     start={omgang.rader.length ? mappAv(omgang.rader[0].fil) : ''}
     onvalj={(f) => {
       valdes = true;
@@ -942,6 +1039,17 @@
   }
   .minijobb {
     margin: 8px 16px;
+  }
+  .lagerbyte {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 4px 16px 8px;
+    font-size: 0.875rem;
+  }
+  .lagerbyte input {
+    margin: 2px 0 0;
+    accent-color: var(--tema);
   }
   .tabell {
     overflow-x: auto;

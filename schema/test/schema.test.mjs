@@ -36,6 +36,34 @@ test('klassad och kontinuerlig får inte båda vara null', () => {
   assert.equal(validera(k), false);
 });
 
+test('en version med lager validerar, och lager kan inte blandas med klassad', () => {
+  const k = kopia();
+  const v = k.kartor[0].versioner[0];
+  const lager = [
+    { id: 'binar', namn: 'Binär', namn_en: 'Binary', typ: 'klassad', ...v.klassad },
+    { id: 'sannolikhet', namn: 'Sannolikhet', namn_en: 'Probability', typ: 'kontinuerlig', palett: 'hav', ...v.kontinuerlig },
+  ];
+  delete v.klassad; delete v.kontinuerlig; v.lager = lager;
+  assert.equal(validera(k), true, JSON.stringify(validera.errors));
+  v.klassad = null;
+  assert.equal(validera(k), false);
+  delete v.klassad; v.lager[1].palett = 'regnbåge';
+  assert.equal(validera(k), false);
+  v.lager[1].palett = 'lila'; v.lager[0].palett = 'skog';
+  // Ett lager med andra värden än sannolikheter lagras med skala 1 (float32).
+  v.lager[1].skala = 1; v.lager[1].enhet = 'standardavvikelse'; v.lager[1].max = 2500;
+  assert.equal(validera(k), true, JSON.stringify(validera.errors));
+  v.lager[1].skala = 10;
+  assert.equal(validera(k), false);
+  v.lager[1].skala = 1; v.lager[0].id = 'Binär';
+  assert.equal(validera(k), false);
+});
+
+test('en version i den äldre formen har alltid skala 1000', () => {
+  const k = kopia(); k.kartor[0].versioner[0].kontinuerlig.skala = 1;
+  assert.equal(validera(k), false);
+});
+
 test('kontinuerlig får vara null', () => {
   const k = kopia(); k.kartor[0].versioner[0].kontinuerlig = null;
   assert.equal(validera(k), true, JSON.stringify(validera.errors));

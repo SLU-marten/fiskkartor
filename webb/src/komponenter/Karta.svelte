@@ -2,7 +2,7 @@
   import { onDestroy, onMount } from 'svelte';
   import 'ol/ol.css';
   import Pekarvarde from './Pekarvarde.svelte';
-  import { skapaKarta, type Bakgrund, type Bakgrundskalla, type KartFil, type Kartan } from '../karta/karta';
+  import { skapaKarta, type Bakgrund, type Bakgrundskalla, type KartFil, type Kartan, type Utseende } from '../karta/karta';
   import type { Klass, Roll } from '../lib/katalog';
   import { kartlage } from '../lib/permalank';
   import type { Sprak } from '../lib/rutt';
@@ -12,6 +12,8 @@
     kf: KartFil;
     roll: Roll;
     klasser: Klass[];
+    /** Färgskala och skalans gränser (standard Hav och 0–1). */
+    utseende?: Utseende;
     /** Originalets cellstorlek i meter. */
     upplosning: number;
     opacitet: number;
@@ -26,7 +28,7 @@
     /** Bakgrundskartan när bakgrund är 'carto': CARTO (standard) eller OpenStreetMap. Läses bara första gången. */
     bakgrundskalla?: Bakgrundskalla;
   };
-  let { kf, roll, klasser, upplosning, opacitet, bakgrund, cartoNyckel, dataUrl, lang, start, onflytt, onklar, bakgrundskalla }: Props = $props();
+  let { kf, roll, klasser, utseende = {}, upplosning, opacitet, bakgrund, cartoNyckel, dataUrl, lang, start, onflytt, onklar, bakgrundskalla }: Props = $props();
 
   let mal: HTMLDivElement;
   let ram: HTMLDivElement;
@@ -54,13 +56,13 @@
 
   $effect(() => {
     if (!kartan) return;
-    const nyckel = `${kf.fil}|${roll}|${JSON.stringify(klasser)}`;
+    const nyckel = `${kf.fil}|${roll}|${JSON.stringify(klasser)}|${JSON.stringify(utseende)}`;
     if (nyckel === visad) return;
     const forsta = visad === '';
     visad = nyckel;
     fel = false;
     laddar = true;
-    const lager = kartan.visa(kf, roll, klasser);
+    const lager = kartan.visa(kf, roll, klasser, utseende);
     lager.getSource()?.on('change', () => {
       if (lager.getSource()?.getState() === 'error') fel = true;
     });
@@ -98,7 +100,7 @@
     <p class="status" aria-live="polite">{t('laddar_karta', lang)}</p>
   {/if}
   {#if kartan}
-    <Pekarvarde {kartan} {kf} {roll} {klasser} {upplosning} {dataUrl} {lang} />
+    <Pekarvarde {kartan} {kf} {roll} {klasser} {upplosning} {dataUrl} {lang} skala={utseende.skala} />
   {/if}
 </div>
 </div>

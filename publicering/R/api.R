@@ -254,8 +254,12 @@
 # .tif eller .tiff. Hela sökvägar (valda i filfönstret, var som helst) och sökvägar relativa till filrot
 # godtas; att filen finns kontrollerar validera_rad().
 .kontrollera_kallfiler <- function(inst, rad) {
-  for (k in c("fil_klassad", "fil_kontinuerlig")) {
-    f <- rad[[k]][[1]]
+  filer <- c(fil_klassad = rad$fil_klassad[[1]], fil_kontinuerlig = rad$fil_kontinuerlig[[1]])
+  l <- tryCatch(tolka_lager(rad$lager[[1]]), error = function(e) NULL)
+  if (!is.null(l)) filer <- c(filer, stats::setNames(l$fil, rep("lager", nrow(l))))
+  for (i in seq_along(filer)) {
+    f <- filer[[i]]
+    k <- names(filer)[i]
     if (is.na(f)) next
     if (!.sakert_relativ(f)) .http_fel(400, .utanfor_filrot_text(k, f))
     if (!.ar_tif(f)) .http_fel(400, .inte_tif_text(k, f))
@@ -318,8 +322,7 @@
 .kartstatus <- function(lage, inst, df) {
   lokalt <- if (nzchar(inst$data)) .las_kartor(mal_lokal(inst$data)) else list()
   filrot <- if (nzchar(inst$filrot)) inst$filrot else NA_character_
-  rel <- c(df$fil_klassad, df$fil_kontinuerlig)
-  rel <- unique(rel[!is.na(rel)])
+  rel <- radernas_kallfiler(df)
   rel <- rel[vapply(rel, .sakert_relativ, TRUE) & .ar_tif(rel)]
   filer <- unique(vapply(rel, function(r) .kallsokvag(filrot, r), "", USE.NAMES = FALSE))
   filer <- filer[vapply(filer, .kalla_finns, TRUE)]
@@ -354,8 +357,7 @@
 
 # Källfiler som katalogen anger relativt till filrot (äldre kartor): unika, med "/".
 .relativa_kallfiler <- function(df) {
-  rel <- gsub("\\\\", "/", c(df$fil_klassad, df$fil_kontinuerlig))
-  rel <- unique(rel[!is.na(rel) & nzchar(rel)])
+  rel <- radernas_kallfiler(df)
   rel[!.ar_absolut(rel) & vapply(rel, .sakert_relativ, TRUE, USE.NAMES = FALSE)]
 }
 
@@ -562,7 +564,7 @@
   i <- match(id, df$id)
   if (is.na(i)) return(FALSE)
   nfc <- function(x) if (is.na(x)) NA_character_ else stringi::stri_trans_nfc(gsub("\\\\", "/", x))
-  all(vapply(c("fil_klassad", "fil_kontinuerlig"), function(k) identical(nfc(df[[k]][[i]]), nfc(rad[[k]][[1]])), TRUE))
+  all(vapply(c("fil_klassad", "fil_kontinuerlig", "lager"), function(k) identical(nfc(df[[k]][[i]]), nfc(rad[[k]][[1]])), TRUE))
 }
 
 .api_filer <- function(req, lage, delar) {
@@ -645,7 +647,7 @@
   alla <- if (.filrot_nas(inst)) stringi::stri_trans_nfc(enc2utf8(lista_tif(inst$filrot))) else character(0)
   absoluta <- filer[vapply(filer, .ar_absolut, TRUE)]
   if (length(absoluta)) alla <- unique(c(alla, stringi::stri_trans_nfc(enc2utf8(.tif_nara(absoluta)))))
-  upptagna <- c(df$fil_klassad, df$fil_kontinuerlig, filer)
+  upptagna <- c(radernas_kallfiler(df), filer)
   upptagna <- upptagna[!is.na(upptagna)]
   list(forslag = lapply(filer, function(f) {
     s <- forslag_ur_filnamn(f, arter)

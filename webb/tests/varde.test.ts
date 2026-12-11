@@ -28,6 +28,11 @@ describe('formatera', () => {
     expect(formatera(754, 'kontinuerlig', [])).toBe('0.75');
     expect(formatera(1000, 'kontinuerlig', [])).toBe('1.00');
   });
+  it('andra värden (skala 1) med högst tre värdesiffror och sidans decimaltecken', () => {
+    expect(formatera(1234.567, 'kontinuerlig', [], 1, 'en')).toBe('1,235');
+    expect(formatera(0.012345, 'kontinuerlig', [], 1, 'sv')).toBe('0,0123');
+    expect(formatera(Number.NaN, 'kontinuerlig', [], 1)).toBe('—');
+  });
   it('nodata och okänd klass ger —', () => {
     expect(formatera(null, 'klassad', PBS)).toBe('—');
     expect(formatera(7, 'klassad', PBS)).toBe('—');

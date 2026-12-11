@@ -7,7 +7,7 @@
   import type MapBrowserEvent from 'ol/MapBrowserEvent.js';
   import type { EventsKey } from 'ol/events.js';
   import { unByKey } from 'ol/Observable.js';
-  import { NODATA, VY, type KartFil, type Kartan } from '../karta/karta';
+  import { nodataFor, VY, type KartFil, type Kartan } from '../karta/karta';
   import { kartUrl, type Klass, type Roll } from '../lib/katalog';
   import type { Sprak } from '../lib/rutt';
   import { t } from '../lib/text';
@@ -22,8 +22,12 @@
     upplosning: number;
     dataUrl: string;
     lang: Sprak;
+    /** Lagrets skala: 1000 för sannolikheter (uint16), 1 för andra värden (float32). */
+    skala?: number;
   };
-  let { kartan, kf, roll, klasser, upplosning, dataUrl, lang }: Props = $props();
+  let { kartan, kf, roll, klasser, upplosning, dataUrl, lang, skala = 1000 }: Props = $props();
+  const nodata = $derived(nodataFor(roll, skala));
+  const text_for = (v: number | null) => formatera(v, roll, klasser, skala, lang);
 
   let text = $state('');
   let tips = $state(false);
@@ -42,7 +46,7 @@
   function lagrat(data: ArrayLike<number> | null): number | null {
     if (!data || data.length === 0) return null;
     const alfa = data.length > 1 ? data[data.length - 1] : 1;
-    return alfa === 0 || data[0] === NODATA[roll] ? null : data[0];
+    return alfa === 0 || data[0] === nodata || Number.isNaN(data[0]) ? null : data[0];
   }
 
   function rorelse(e: MapBrowserEvent) {
@@ -75,11 +79,11 @@
     // Full upplösning som inte har laddats än: getData kan ha gett en grövre ruta.
     const vantar = lage === 'exakt' && laddar;
     if (lage === 'exakt' && !vantar) {
-      text = formatera(v, roll, klasser);
+      text = text_for(v);
       tips = false;
       return;
     }
-    text = (roll === 'klassad' ? '≈ ' : '≈') + formatera(v, roll, klasser);
+    text = (roll === 'klassad' ? '≈ ' : '≈') + text_for(v);
     tips = lage === 'oversikt';
     // Klassade kartor hämtar inget; värdet räknas om när rutorna har laddat klart.
     if (lage === 'oversikt' || (vantar && roll === 'klassad')) return;
@@ -88,7 +92,7 @@
     timer = setTimeout(async () => {
       try {
         const exakt = await exaktVarde(url, x, y, Number(VY.split(':')[1]), ac.signal);
-        if (!ac.signal.aborted) text = formatera(exakt, roll, klasser);
+        if (!ac.signal.aborted) text = text_for(exakt);
       } catch {
         // Avbruten eller misslyckad hämtning: det ungefärliga värdet står kvar.
       }
@@ -145,6 +149,7 @@
   $effect(() => {
     void kf.fil;
     void roll;
+    void skala;
     lamna();
   });
   onDestroy(avbryt);

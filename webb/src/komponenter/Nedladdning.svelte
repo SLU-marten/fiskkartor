@@ -1,6 +1,6 @@
 <script lang="ts">
   import { nedladdningsnamn } from '../lib/citering';
-  import type { Karta, Version } from '../lib/katalog';
+  import { lagerNamn, versionensLager, type Karta, type Lager, type Version } from '../lib/katalog';
   import { metadataSomText } from '../lib/metadatatext';
   import type { Sprak } from '../lib/rutt';
   import { t } from '../lib/text';
@@ -8,6 +8,10 @@
   let { karta, version, dataUrl, lang }: { karta: Karta; version: Version; dataUrl: string; lang: Sprak } = $props();
 
   const bas = $derived(new URL(dataUrl, location.href));
+  const lager = $derived(versionensLager(version));
+  // En version i den äldre formen behåller länktexterna Klassad karta och Kontinuerlig karta.
+  const lanktext = (l: Lager) =>
+    version.lager?.length ? lagerNamn(l, lang) : t(l.typ === 'klassad' ? 'klassad_karta' : 'kontinuerlig_karta', lang);
   const storlek = (b: number) => {
     const tal = new Intl.NumberFormat(lang === 'en' ? 'en-GB' : 'sv-SE', { maximumFractionDigits: 1 });
     return b < 1e6 ? `${tal.format(b / 1e3)} kB` : `${tal.format(b / 1e6)} MB`;
@@ -24,19 +28,12 @@
 <section id="nedladdning" data-testid="nedladdning">
   <h2>{t('ladda_ned', lang)}</h2>
   <ul>
-    {#if version.klassad}
+    {#each lager as l (l.id)}
       <li>
-        <a href={new URL(version.klassad.fil, bas).href} download={nedladdningsnamn(karta.id, version.version, 'klassad')}>
-          {t('klassad_karta', lang)}</a> <span>(GeoTIFF, {storlek(version.klassad.bytes)})</span>
+        <a href={new URL(l.fil, bas).href} download={nedladdningsnamn(karta.id, version.version, l.id)}>{lanktext(l)}</a>
+        <span>(GeoTIFF, {storlek(l.bytes)})</span>
       </li>
-    {/if}
-    {#if version.kontinuerlig}
-      <li>
-        <a href={new URL(version.kontinuerlig.fil, bas).href}
-          download={nedladdningsnamn(karta.id, version.version, 'kontinuerlig')}>{t('kontinuerlig_karta', lang)}</a>
-        <span>(GeoTIFF, {storlek(version.kontinuerlig.bytes)})</span>
-      </li>
-    {/if}
+    {/each}
     <li>
       <a href={new URL(karta.metadata, bas).href} download={nedladdningsnamn(karta.id, version.version, 'metadata.json')}>
         {t('metadata_json', lang)}</a>
@@ -45,7 +42,7 @@
       <a href={textUrl} download={nedladdningsnamn(karta.id, version.version, 'metadata.txt')}>{t('metadata_text', lang)}</a>
     </li>
   </ul>
-  <p class="info lopande">{t('original_info', lang)} (EPSG:{(version.klassad ?? version.kontinuerlig)?.epsg}).</p>
+  <p class="info lopande">{t('original_info', lang)} (EPSG:{lager[0]?.epsg}).</p>
 </section>
 
 <style>

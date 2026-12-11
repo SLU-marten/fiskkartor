@@ -4,14 +4,16 @@
   import type { Kartan } from '../karta/karta';
   import { sparaSomBild } from '../lib/bild';
   import { citeringstext, versionslank } from '../lib/citering';
-  import type { Karta, Roll, Version } from '../lib/katalog';
+  import { palett } from '../karta/stil';
+  import { lagerNamn, skalgranser, versionensLager, type Karta, type Lager, type Version } from '../lib/katalog';
   import { byggRutt, medParametrar, type Rutt, type Sprak } from '../lib/rutt';
-  import { t, versionSaknas, visaVersion } from '../lib/text';
+  import { lagerEnhet, skaltal, t, versionSaknas, visaVersion } from '../lib/text';
 
   type Props = {
     karta: Karta;
     version: Version;
-    roll: Roll;
+    /** Lagret som visas i kartan. */
+    lager: Lager;
     dataUrl: string;
     lang: Sprak;
     kartan: Kartan | null;
@@ -21,7 +23,7 @@
     /** Knappen Ladda ned i snabbraden (bara på mobil): drar upp panelen och visar nedladdningen. */
     onladdaned: () => void;
   };
-  let { karta, version, roll, dataUrl, lang, kartan, rutt, uppe, onladdaned }: Props = $props();
+  let { karta, version, lager, dataUrl, lang, kartan, rutt, uppe, onladdaned }: Props = $props();
 
   // ?v= med en version som inte finns: den aktuella visas, och det sägs.
   const begard = $derived(rutt.q.get('v'));
@@ -33,12 +35,21 @@
     if (!kartan || sparar) return;
     bildstatus = '';
     sparar = true;
-    const enhet =
-      !version.kontinuerlig || version.kontinuerlig.enhet === 'sannolikhet' ? t('sannolikhet', lang) : version.kontinuerlig.enhet;
+    // Med flera lager står lagrets namn efter titeln, så att bilden säger vilket lager den visar.
+    const flera = versionensLager(version, karta.farg).length > 1;
+    const granser = skalgranser(lager);
     try {
       const { blob, utanBakgrund } = await sparaSomBild(
         kartan.karta,
-        { titel: karta.titel, roll, klasser: version.klassad?.klasser ?? [], enhet },
+        {
+          titel: flera ? `${karta.titel} – ${lagerNamn(lager, lang)}` : karta.titel,
+          roll: lager.typ,
+          klasser: lager.typ === 'klassad' ? lager.klasser : [],
+          enhet: lagerEnhet(lager, lang),
+          palett: palett(lager.palett),
+          min: skaltal(granser.min, lang),
+          max: skaltal(granser.max, lang),
+        },
         `${t('kartdata', lang)}: SLU Aqua, ${karta.kalla}. ${karta.titel}, version ${version.version}.`,
       );
       const url = URL.createObjectURL(blob);

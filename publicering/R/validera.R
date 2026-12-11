@@ -109,7 +109,8 @@ validera_rad <- function(rad, filrot, saknas_ok = FALSE) {
   stopifnot(is.data.frame(rad), nrow(rad) == 1)
   v <- function(k) rad[[k]][[1]]
   cellfel <- if ("cellfel" %in% names(rad)) v("cellfel") else NA_character_
-  har_filer <- !.tom(v("fil_klassad")) || !.tom(v("fil_kontinuerlig"))
+  ny_form <- "lager" %in% names(rad) && !.tom(v("lager"))
+  har_filer <- !.tom(v("fil_klassad")) || !.tom(v("fil_kontinuerlig")) || ny_form
   if (isFALSE(v("visas")) && !har_filer && is.na(cellfel)) return(character(0))
 
   fel <- if (is.na(cellfel)) character(0) else strsplit(cellfel, "; ", fixed = TRUE)[[1]]
@@ -126,28 +127,30 @@ validera_rad <- function(rad, filrot, saknas_ok = FALSE) {
   if (!is.na(ar) && (ar < 1900 || ar > 2100)) fel <- c(fel, sprintf("ar måste ligga mellan 1900 och 2100, inte %s", ar))
   sprak <- v("sprak")
   if (!.tom(sprak) && !sprak %in% c("sv", "en")) fel <- c(fel, sprintf("sprak måste vara sv eller en, inte '%s'", sprak))
-  skala <- v("skala_kalla")
-  if (!.tom(skala) && !trimws(skala) %in% c("1", "1000")) {
-    fel <- c(fel, sprintf("skala_kalla måste vara 1 eller 1000, inte '%s'", skala))
+  filfel <- function(k, f) {
+    if (.tom(f)) return(character(0))
+    if (!.sakert_relativ(f)) return(.utanfor_filrot_text(k, f))
+    if (!.ar_tif(f)) return(.inte_tif_text(k, f))
+    if (isTRUE(saknas_ok)) return(character(0))
+    sokvag <- .kallsokvag(filrot, f)
+    if (!.kalla_finns(sokvag)) return(sprintf("%s: hittar inte filen %s", k, if (is.na(sokvag)) f else sokvag))
+    character(0)
   }
-  # En kontinuerlig karta (till exempel en modells sannolikhet) behöver ingen klassad fil.
-  if (.tom(v("fil_klassad")) && .tom(v("fil_kontinuerlig"))) fel <- c(fel, "fil_klassad saknas")
-  for (k in c("fil_klassad", "fil_kontinuerlig")) {
-    f <- v(k)
-    if (!.tom(f) && !.sakert_relativ(f)) {
-      fel <- c(fel, .utanfor_filrot_text(k, f))
-    } else if (!.tom(f) && !.ar_tif(f)) {
-      fel <- c(fel, .inte_tif_text(k, f))
-    } else if (!.tom(f) && !isTRUE(saknas_ok)) {
-      sokvag <- .kallsokvag(filrot, f)
-      if (!.kalla_finns(sokvag)) {
-        fel <- c(fel, sprintf("%s: hittar inte filen %s", k, if (is.na(sokvag)) f else sokvag))
-      }
+  if (ny_form) {
+    # Kartan har sina lager i kolumnen lager (se lager.R).
+    fel <- c(fel, .lagerfel(rad, filfel))
+  } else {
+    skala <- v("skala_kalla")
+    if (!.tom(skala) && !trimws(skala) %in% c("1", "1000")) {
+      fel <- c(fel, sprintf("skala_kalla måste vara 1 eller 1000, inte '%s'", skala))
     }
+    # En kontinuerlig karta (till exempel en modells sannolikhet) behöver ingen klassad fil.
+    if (.tom(v("fil_klassad")) && .tom(v("fil_kontinuerlig"))) fel <- c(fel, "fil_klassad saknas")
+    for (k in c("fil_klassad", "fil_kontinuerlig")) fel <- c(fel, filfel(k, v(k)))
+    klasser <- tryCatch(tolka_klasser(v("klasser"), v("ofargade_klasser")),
+                        error = function(e) conditionMessage(e))
+    if (is.character(klasser)) fel <- c(fel, klasser)
   }
-  klasser <- tryCatch(tolka_klasser(v("klasser"), v("ofargade_klasser")),
-                      error = function(e) conditionMessage(e))
-  if (is.character(klasser)) fel <- c(fel, klasser)
 
   if (length(fel) == 0) return(character(0))
   paste0(if (.tom(id)) "(rad utan id)" else id, ": ", fel)

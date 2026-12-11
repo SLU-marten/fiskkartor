@@ -4,19 +4,21 @@
   // fokus; ett klick utanför stänger den. Valen skrivs i adressen som tidigare.
   import Ikon from './Ikon.svelte';
   import type { Bakgrund } from '../karta/karta';
-  import type { Roll, Version } from '../lib/katalog';
+  import { lagerNamn, type Lager } from '../lib/katalog';
   import type { Sprak } from '../lib/rutt';
   import { t } from '../lib/text';
 
   type Props = {
-    version: Version;
-    roll: Roll;
+    /** Kartans lager i visningsordning. */
+    lager: Lager[];
+    /** Lagret som visas. */
+    valt: Lager;
     opacitet: number;
     bakgrund: Bakgrund;
     lang: Sprak;
     satt: (andra: Record<string, string | null>) => void;
   };
-  let { version, roll, opacitet, bakgrund, lang, satt }: Props = $props();
+  let { lager, valt, opacitet, bakgrund, lang, satt }: Props = $props();
 
   let oppen = $state(false);
   let rot: HTMLDivElement;
@@ -57,15 +59,15 @@
     {t('lagerval', lang)}
   </button>
   <div id="lagerval-ruta" class="ruta" hidden={!oppen}>
-    {#if version.kontinuerlig && version.klassad}
+    {#if lager.length > 1}
       <fieldset>
         <legend>{t('visa_lager', lang)}</legend>
-        <div class="delad">
-          {#each ['klassad', 'kontinuerlig'] as const as r (r)}
+        <div class="delad" class:manga={lager.length > 2}>
+          {#each lager as l, i (l.id)}
             <label>
-              <input class="radio" type="radio" name="lager" value={r} checked={roll === r}
-                onchange={() => satt({ lager: r === 'klassad' ? null : r })} />
-              {t(r === 'klassad' ? 'lager_klassad' : 'lager_kontinuerlig', lang)}
+              <input class="radio" type="radio" name="lager" value={l.id} checked={valt.id === l.id}
+                onchange={() => satt({ lager: i === 0 ? null : l.id })} />
+              {lagerNamn(l, lang)}
             </label>
           {/each}
         </div>
@@ -168,6 +170,25 @@
   .delad label:last-child {
     border-radius: 0 4px 4px 0;
     border-left: 0;
+  }
+  /* Fler än två lager: en knapp per rad, i en sammanhängande kolumn. */
+  .delad.manga {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .delad.manga label {
+    justify-content: flex-start;
+    padding: 0 0.75rem;
+    border-radius: 0;
+    border-left: 1px solid var(--tema);
+  }
+  .delad.manga label + label {
+    border-top: 0;
+  }
+  .delad.manga label:first-child {
+    border-radius: 4px 4px 0 0;
+  }
+  .delad.manga label:last-child {
+    border-radius: 0 0 4px 4px;
   }
   .delad label:has(input:checked) {
     background: var(--tema);

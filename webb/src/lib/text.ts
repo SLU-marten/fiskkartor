@@ -1,5 +1,5 @@
 // Gränssnittets texter på svenska och engelska. Kartornas metadata visas på det språk den är skriven på.
-import type { Faltnamn } from './katalog';
+import type { Faltnamn, Lager } from './katalog';
 import type { Sprak } from './rutt';
 
 export const TEXT = {
@@ -136,6 +136,22 @@ export type Nyckel = keyof typeof TEXT;
 
 export function t(nyckel: Nyckel, lang: Sprak): string {
   return TEXT[nyckel][lang];
+}
+
+/** Enheten för ett kontinuerligt lager: "Sannolikhet" / "Probability", annars lagrets egen enhet. */
+export function lagerEnhet(l: Lager, lang: Sprak): string {
+  if (l.typ !== 'kontinuerlig' || l.enhet === 'sannolikhet') return t('sannolikhet', lang);
+  return l.enhet.charAt(0).toUpperCase() + l.enhet.slice(1);
+}
+
+/**
+ * Ett tal på skalan (teckenförklaring, värde under pekaren): högst tre värdesiffror, men aldrig färre
+ * heltalssiffror än talet har, med sidans decimaltecken. 0,5 / 0.5, 0,0123, 2 500 / 2,500.
+ */
+export function skaltal(x: number, lang: Sprak): string {
+  if (!Number.isFinite(x)) return '—';
+  const avrundat = Math.abs(x) >= 100 ? Math.round(x) : Number(x.toPrecision(3));
+  return new Intl.NumberFormat(lang === 'en' ? 'en-GB' : 'sv-SE', { maximumFractionDigits: 10 }).format(avrundat);
 }
 
 /** Sidans titel: "Om portalen – Fiskkartor", eller bara portalens namn. */

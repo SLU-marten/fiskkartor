@@ -18,10 +18,12 @@
 }
 
 #' Skriver en källfil som Cloud-Optimized GeoTIFF enligt portalens format.
-#' Klassad: uint8, nodata 255. Kontinuerlig: uint16 med värde × 1000, nodata 65535.
+#' Klassad: uint8, nodata 255. Kontinuerlig (sannolikhet): uint16 med värde × 1000, nodata 65535.
+#' Värde (ett kontinuerligt lager med andra värden än sannolikheter, till exempel osäkerhet): float32 med
+#' källans värden orörda, nodata NaN.
 #' Klassade filer får MAX-översikter (se .skriv_klassad_cog). Filen skrivs först till en tillfällig
 #' fil i samma mapp och byter namn sist, så ett avbrott lämnar aldrig en halvskriven fil.
-skriv_cog <- function(kalla, mal, roll = c("klassad", "kontinuerlig"), skala_kalla = NA_integer_,
+skriv_cog <- function(kalla, mal, roll = c("klassad", "kontinuerlig", "varde"), skala_kalla = NA_integer_,
                       klasser = NULL) {
   roll <- match.arg(roll)
   kontroll <- .kontrollera_raster(kalla, roll, klasser, skala_kalla)
@@ -38,6 +40,8 @@ skriv_cog <- function(kalla, mal, roll = c("klassad", "kontinuerlig"), skala_kal
       r <- round(r)
     }
     skala <- 1000L
+  } else if (roll == "varde") {
+    skala <- 1L
   }
   .skriv_portal_cog(r, mal, roll)
 
@@ -53,8 +57,17 @@ skriv_cog <- function(kalla, mal, roll = c("klassad", "kontinuerlig"), skala_kal
 
 #' Legendstatistik från en skriven COG. Klassad: förekommande klassvärden.
 #' Kontinuerlig: min, max, p2 och p98 på skalan 0–1, från terra::freq() (högst 1001 olika värden).
-statistik <- function(cog, roll = c("klassad", "kontinuerlig")) {
+#' Värde: min och max ur hela rastret, p2 och p98 ur ett jämnt urval på högst en miljon celler.
+statistik <- function(cog, roll = c("klassad", "kontinuerlig", "varde")) {
   roll <- match.arg(roll)
+  if (roll == "varde") {
+    r <- terra::rast(cog)
+    mm <- terra::global(r, c("min", "max"), na.rm = TRUE)
+    prov <- terra::spatSample(r, min(1e6, terra::ncell(r)), method = "regular", values = TRUE)[[1]]
+    prov <- prov[is.finite(prov)]
+    p <- if (length(prov)) stats::quantile(prov, c(0.02, 0.98), names = FALSE, type = 1) else c(mm$min, mm$max)
+    return(list(min = signif(mm$min, 6), max = signif(mm$max, 6), p2 = signif(p[1], 6), p98 = signif(p[2], 6)))
+  }
   f <- terra::freq(terra::rast(cog))
   f <- f[order(f$value), , drop = FALSE]
   if (roll == "klassad") return(list(varden = as.integer(f$value)))
@@ -71,17 +84,18 @@ statistik <- function(cog, roll = c("klassad", "kontinuerlig")) {
 #' Visningskopia i SWEREF 99 TM av en publicerad COG i ett annat koordinatsystem. Närmaste granne
 #' vid källans cellstorlek i markmeter. Rastret är redan på portalens skala och skrivs med samma
 #' regler (.skriv_portal_cog), aldrig genom skriv_cog():s skalning.
-.skriv_vy3006 <- function(cog, mal, roll = c("klassad", "kontinuerlig"), upplosning) {
+.skriv_vy3006 <- function(cog, mal, roll = c("klassad", "kontinuerlig", "varde"), upplosning) {
   roll <- match.arg(roll)
   .varna_stor_kopia(cog, mal, upplosning)
   # gdalwarp läser och skriver i block. terra::project lägger hela källan i minnet, och en
   # 25 m-karta över kusten (1,9 miljarder celler) ryms inte där.
   tmp <- tempfile("vy3006", fileext = ".tif")
   on.exit(unlink(tmp), add = TRUE)
-  klassad <- roll == "klassad"
+  typ <- c(klassad = "Byte", kontinuerlig = "UInt16", varde = "Float32")[[roll]]
+  nodata <- c(klassad = "255", kontinuerlig = "65535", varde = "nan")[[roll]]
   ok <- sf::gdal_utils("warp", cog, tmp, options = c(
     "-t_srs", "EPSG:3006", "-tr", upplosning, upplosning, "-tap", "-r", "near",
-    "-ot", if (klassad) "Byte" else "UInt16", "-dstnodata", if (klassad) "255" else "65535",
+    "-ot", typ, "-dstnodata", nodata,
     "-wm", "512", as.vector(rbind("-co", c(.ARBETSFIL, "BIGTIFF=IF_SAFER")))))
   if (!isTRUE(ok) || !file.exists(tmp)) stop(sprintf("GDAL kunde inte projicera %s", cog), call. = FALSE)
   .skriv_portal_cog(terra::rast(tmp), mal, roll)
