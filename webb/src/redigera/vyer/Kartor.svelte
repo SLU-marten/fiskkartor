@@ -8,15 +8,16 @@
 
 <script lang="ts">
   // Startvyn (Red-Kartor): alla kartor i katalogen med status, sökning, filter, markering och
-  // massåtgärderna "Ändra fält" och "Dölj markerade". Högst 50 rader åt gången ("Visa fler"). Syns några
-  // av de markerade kartorna inte med filtren frågar "Dölj markerade" först.
+  // massåtgärderna "Ändra fält", "Dölj markerade" och "Ta bort". Högst 50 rader åt gången ("Visa fler"). Syns
+  // några av de markerade kartorna inte med filtren frågar "Dölj markerade" först. "Ta bort" frågar alltid
+  // och tar bara bort kartor som aldrig har publicerats (version saknas); publicerade kan bara döljas.
   // Källfiler som ännu inte är kontrollerade har status "Kontrolleras"; servern hashar dem i bakgrunden
   // (`jobb` i svaret) och listan läses på nytt när jobbet är klart.
   import { onDestroy, onMount, untrack } from 'svelte';
   import Artikon from '../../komponenter/Artikon.svelte';
   import { anvandSilhuetter, type Silhuett } from '../../lib/arter';
   import { normalisera } from '../../lib/sok';
-  import { ApiFel, andra, hamta, type DoljSvar, type KartorSvar, type KartRad, type Status } from '../api';
+  import { ApiFel, andra, hamta, type DoljSvar, type KartorSvar, type KartRad, type Status, type TaBortSvar } from '../api';
   import Bekrafta from '../komponenter/Bekrafta.svelte';
   import Jobbrad from '../komponenter/Jobbrad.svelte';
   import StatusPille from '../komponenter/Status.svelte';
@@ -35,6 +36,8 @@
   let doljNotis = $state(false);
   let meddelanden = $state<string[]>([]);
   let fragaDolj = $state(false);
+  let fragaTaBort = $state(false);
+  let borttagna = $state(0);
   let utokat = $state({ nyckel: '', n: SIDSTORLEK });
 
   const hash = new Jobbkorning();
@@ -141,6 +144,7 @@
     upptagen = true;
     doljFel = null;
     doljNotis = false;
+    borttagna = 0;
     meddelanden = [];
     try {
       const svar = await andra<DoljSvar>('POST', '/api/dolj', { ids });
@@ -152,6 +156,60 @@
       void laddaLage();
     } catch (e) {
       doljFel = e instanceof ApiFel ? e.message : 'Kartorna gick inte att dölja.';
+    } finally {
+      upptagen = false;
+    }
+  }
+
+  // Ta bort: bara kartor som aldrig har publicerats. En publicerad karta kan bara döljas, så att länkar
+  // och citeringar till den fortsätter att fungera.
+  const markeradeRader = $derived(sorterade.filter((k) => markerade.has(k.rad.id!)));
+  const attTaBort = $derived(markeradeRader.filter((k) => k.version == null));
+  const publiceradeMarkerade = $derived(markeradeRader.length - attTaBort.length);
+  const LISTMAX = 10;
+  // Namnen i dialogen; två kartor med samma titel skiljs åt med id (listan i Bekrafta är nycklad på texten).
+  const taBortLista = $derived([
+    ...attTaBort.slice(0, LISTMAX).map((k) => {
+      const t = k.rad.titel;
+      return t && attTaBort.filter((x) => x.rad.titel === t).length === 1 ? t : t ? `${t} (${k.rad.id})` : k.rad.id!;
+    }),
+    ...(attTaBort.length > LISTMAX ? [`och ${attTaBort.length - LISTMAX} till`] : []),
+  ]);
+  const taBortText = $derived(
+    'Raderna tas bort ur katalogen. Rasterfilerna rörs inte. Det går inte att ångra.' +
+      (publiceradeMarkerade > 0
+        ? ` ${publiceradeMarkerade} av de markerade ${publiceradeMarkerade === 1 ? 'är publicerad' : 'är publicerade'} och tas inte bort; publicerade kartor kan bara döljas.`
+        : ''),
+  );
+
+  function taBortMarkerade() {
+    if (markeradeIds.length === 0 || upptagen) return;
+    doljFel = null;
+    doljNotis = false;
+    borttagna = 0;
+    if (attTaBort.length === 0) {
+      doljFel =
+        (markeradeRader.length === 1 ? 'Kartan är publicerad' : 'De markerade kartorna är publicerade') +
+        ' och kan inte tas bort, bara döljas. Då fortsätter länkar och citeringar att fungera. Använd Dölj markerade.';
+      return;
+    }
+    fragaTaBort = true;
+  }
+
+  async function taBort() {
+    const ids = attTaBort.map((k) => k.rad.id!);
+    if (ids.length === 0 || upptagen) return;
+    upptagen = true;
+    meddelanden = [];
+    try {
+      const svar = await andra<TaBortSvar>('POST', '/api/ta-bort', { ids });
+      const bort = new Set(svar.borttagna);
+      kartor = (kartor ?? []).filter((k) => !bort.has(k.rad.id!));
+      for (const id of bort) markerade.delete(id);
+      borttagna = bort.size;
+      void laddaLage();
+    } catch (e) {
+      doljFel = e instanceof ApiFel ? e.message : 'Kartorna gick inte att ta bort.';
     } finally {
       upptagen = false;
     }
@@ -187,6 +245,9 @@
     {#each meddelanden as m (m)}
       <p class="notis">{m}</p>
     {/each}
+  {/if}
+  {#if borttagna > 0}
+    <p class="notis">{borttagna === 1 ? 'Kartan är borttagen' : `${borttagna} kartor är borttagna`} ur katalogen. Ändringen följer med när du skickar.</p>
   {/if}
 </div>
 {#if doljFel}
@@ -244,6 +305,7 @@
       </strong>
       <a class="knapp primar" href={flera}>Ändra fält</a>
       <button type="button" class="knapp" disabled={upptagen} onclick={doljMarkerade}>Dölj markerade</button>
+      <button type="button" class="knapp" disabled={upptagen} onclick={taBortMarkerade}>Ta bort</button>
       <button type="button" class="knapp text" onclick={() => markerade.clear()}>Avmarkera</button>
     </div>
   {/if}
@@ -308,6 +370,21 @@
       void dolj();
     }}
     onnej={() => (fragaDolj = false)}
+  />
+{/if}
+
+{#if fragaTaBort}
+  <Bekrafta
+    rubrik={attTaBort.length === 1 ? 'Ta bort kartan?' : `Ta bort ${attTaBort.length} kartor?`}
+    text={taBortText}
+    lista={taBortLista}
+    ja={attTaBort.length === 1 ? 'Ta bort' : `Ta bort ${attTaBort.length}`}
+    nej="Avbryt"
+    onja={() => {
+      fragaTaBort = false;
+      void taBort();
+    }}
+    onnej={() => (fragaTaBort = false)}
   />
 {/if}
 

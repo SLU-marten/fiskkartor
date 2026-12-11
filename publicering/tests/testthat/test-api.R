@@ -568,6 +568,34 @@ test_that("POST /api/dolj: en rad som aldrig publicerats och saknar filer blir d
   expect_false("utan-fil" %in% ids)
 })
 
+test_that("POST /api/ta-bort tar bort rader som aldrig publicerats, men inte publicerade", {
+  m <- api_miljo()
+  rad <- anropa(m, "GET", paste0("/api/kartor/", GADDA))$json$rad
+  rad$id <- "utkast-bort"
+  rad$visas <- "utkast"
+  expect_equal(anropa(m, "PUT", "/api/kartor/utkast-bort", list(rad = rad, grund = NULL))$status, 200L)
+  fore <- las_katalog(m$katalog)
+  expect_true("utkast-bort" %in% fore$id)
+
+  s <- anropa(m, "POST", "/api/ta-bort", list(ids = I(c("utkast-bort", TORSK))))
+  expect_equal(s$status, 409L)
+  expect_match(s$json$fel, "bara döljas", fixed = TRUE)
+  expect_true("utkast-bort" %in% las_katalog(m$katalog)$id)
+
+  s <- anropa(m, "POST", "/api/ta-bort", list(ids = I("utkast-bort")))
+  expect_equal(s$status, 200L)
+  expect_equal(s$json$borttagna, list("utkast-bort"))
+  efter <- las_katalog(m$katalog)
+  expect_false("utkast-bort" %in% efter$id)
+  expect_equal(efter$id, setdiff(fore$id, "utkast-bort"))
+  expect_false(any(grepl("utkast-bort", readLines(file.path(dirname(m$katalog), "katalog.csv"), encoding = "UTF-8"))))
+  ids <- vapply(anropa(m, "GET", "/api/kartor")$json$kartor, function(k) k$rad$id, "")
+  expect_false("utkast-bort" %in% ids)
+
+  expect_equal(anropa(m, "POST", "/api/ta-bort", list(ids = I("finns-inte")))$status, 404L)
+  expect_equal(anropa(m, "POST", "/api/ta-bort", list(ids = list()))$status, 400L)
+})
+
 test_that("JSON-nycklarna följer typerna: POST /api/forslag ger artKand och omrade", {
   m <- api_miljo()
   .miljo_raster(file.path(m$filrot, "rst", "Torsk_vuxen_vastkusten_2019.tif"), c(5, 10))
