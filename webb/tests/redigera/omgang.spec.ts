@@ -516,6 +516,46 @@ test('en kontinuerlig fil blir en kontinuerlig karta utan klasser och sparas som
   expect(kolja).toMatchObject({ fil_klassad: sokvag(KOLJA), fil_kontinuerlig: null });
 });
 
+test('en fil som inte gick att läsa första gången läses en gång till', async ({ page }) => {
+  // Det första jobbet för Elritsas sannolikhet dör (som när många jobb startar samtidigt); det andra går.
+  const filer = ['Elritsa', 'Gärs'].flatMap((a) => [`${a}_ensemble_binary_d0-6m.tif`, `${a}_ensemble_wmean_d0-6m.tif`]);
+  const fakta = (f: string): Filfakta =>
+    f.includes('wmean') ? { ...FAKTA, varden: null, min: 0.001, max: 0.92, nodata: null } : { ...FAKTA, varden: [0, 1], min: 0, max: 1 };
+  const jobb = new Map<string, string>();
+  let dott = false;
+  await oppna(
+    page,
+    {
+      'POST /api/filfakta': (f: Fraga) => {
+        const id = `fakta-${jobb.size}`;
+        jobb.set(id, f.json.fil);
+        return { jobb: id };
+      },
+      'GET /api/jobb/:id': (f: Fraga) => {
+        const id = f.sokvag.split('/').pop()!;
+        const fil_ = jobb.get(id);
+        if (!fil_) return svar(404, { fel: `Okänt jobb ${id}` });
+        if (fil_.includes('Elritsa_ensemble_wmean') && !dott) {
+          dott = true;
+          return { id, typ: 'filfakta', tillstand: 'fel', andel: null, meddelande: 'Jobbets process stannade oväntat.', resultat: null };
+        }
+        return klar(id, 'filfakta', fakta(fil_));
+      },
+    },
+    filer,
+    fakta,
+  );
+  await valjFiler(page);
+  const binary = page.getByRole('group', { name: 'Lager' }).getByRole('region', { name: /Filer med ”binary”/ });
+  await binary.getByLabel('Betydelse för värdet 1 i lagret Binary').fill('Lämpligt');
+  await binary.getByLabel('Betydelse för värdet 0 i lagret Binary').fill('Inte lämpligt');
+  await gemensamt(page);
+  await expect(kontroll(page, 'Elritsa_ensemble')).toHaveText('Klar');
+  await expect(kontroll(page, 'Gärs_ensemble')).toHaveText('Klar');
+  expect(dott).toBe(true);
+  expect([...jobb.values()].filter((f) => f.includes('Elritsa_ensemble_wmean'))).toHaveLength(2);
+});
+
 test('ett lager vars fil inte har några värden visar det, inte att typen saknas', async ({ page }) => {
   // Elritsas sannolikhet har bara nodata: lagrets typ går inte att avgöra. Kontrollen (som i R) säger att
   // typen saknas, men raden visar vad som är fel med filen.
