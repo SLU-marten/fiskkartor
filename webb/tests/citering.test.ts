@@ -56,10 +56,16 @@ describe('metadataSomText', () => {
     expect(text).toContain('Rödlistan: Starkt hotad (EN)');
     expect(text).not.toContain('Fiskbarometern');
     expect(text).toContain('Licens: CC BY 4.0');
-    expect(text).toContain(`SHA-256: ${TORSK.versioner[0].klassad.sha256}`);
+    expect(text).toContain(`SHA-256: ${TORSK.versioner[0].klassad!.sha256}`);
     expect(text).toContain('5 = Viktigt');
     expect(text).toContain('EPSG:3006, 25 m');
     expect(text).toContain('Version 1, publicerad 2026-11-01');
+  });
+  it('en kontinuerlig karta utan klassad fil har inga klasser i texten', () => {
+    const v = { ...TORSK.versioner[0], klassad: null };
+    const text = metadataSomText(TORSK, v, 'sv');
+    expect(text).not.toContain('Klassad fil');
+    expect(text).not.toContain('5 = Viktigt');
   });
   it('engelska etiketter', () => {
     const text = metadataSomText(PBS, PBS.versioner[1], 'en');

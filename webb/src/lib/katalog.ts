@@ -28,7 +28,8 @@ export type Version = {
   version: number;
   publicerad: string;
   format?: number;
-  klassad: KlassadFil;
+  /** null för en kontinuerlig karta utan klassad fil. */
+  klassad: KlassadFil | null;
   kontinuerlig: KontinuerligFil | null;
 };
 

@@ -26,6 +26,16 @@ test('klassad krävs', () => {
   assert.equal(validera(k), false);
 });
 
+test('klassad får vara null när kontinuerlig finns', () => {
+  const k = kopia(); k.kartor[0].versioner[0].klassad = null;
+  assert.equal(validera(k), true, JSON.stringify(validera.errors));
+});
+
+test('klassad och kontinuerlig får inte båda vara null', () => {
+  const k = kopia(); k.kartor[0].versioner[0].klassad = null; k.kartor[0].versioner[0].kontinuerlig = null;
+  assert.equal(validera(k), false);
+});
+
 test('kontinuerlig får vara null', () => {
   const k = kopia(); k.kartor[0].versioner[0].kontinuerlig = null;
   assert.equal(validera(k), true, JSON.stringify(validera.errors));

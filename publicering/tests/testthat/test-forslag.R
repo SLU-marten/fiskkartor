@@ -17,3 +17,29 @@ test_that("para_kontinuerlig hittar filer med samma namn på annan sökväg", {
   expect_equal(para_kontinuerlig(alla[1], alla, upptagna = alla[c(1, 4)]), alla[2])
   expect_equal(para_kontinuerlig(alla[4], alla, upptagna = alla[c(1, 4)]), alla[3])
 })
+
+test_that("para_kontinuerlig parar inte en fil med sig själv när den finns både relativt och som hel sökväg", {
+  rot <- normalizePath(withr::local_tempdir(), winslash = "/")
+  dir.create(file.path(rot, "annan"))
+  file.create(file.path(rot, c("abborre.tif", "annan/abborre.tif")))
+  vald <- file.path(rot, "abborre.tif")
+  alla <- c("abborre.tif", "annan/abborre.tif", vald)
+  expect_equal(para_kontinuerlig(vald, alla, upptagna = vald, filrot = rot), "annan/abborre.tif")
+  expect_equal(para_kontinuerlig(vald, c("abborre.tif", vald), upptagna = vald, filrot = rot), character(0))
+})
+
+test_that("para_kontinuerlig parar binary med wmean i samma mapp, också bland filerna i samma omgång", {
+  rot <- normalizePath(withr::local_tempdir(), winslash = "/")
+  namn <- c("abborre_ensemble_binary_d0-6m.tif", "abborre_ensemble_wmean_d0-6m.tif",
+            "gadda_ensemble_binary_d0-6m.tif", "gadda_ensemble_wmean_d0-6m.tif")
+  file.create(file.path(rot, namn))
+  valda <- file.path(rot, namn)
+  alla <- c(namn, valda)
+  expect_equal(para_kontinuerlig(valda[1], alla, upptagna = valda, filrot = rot, fria = valda), valda[2])
+  expect_equal(para_kontinuerlig(valda[3], alla, upptagna = valda, filrot = rot, fria = valda), valda[4])
+  # wmean är ingen klassad fil och får ingen kontinuerlig motsvarighet på rollordet.
+  expect_equal(para_kontinuerlig(valda[2], alla, upptagna = valda, filrot = rot, fria = valda), character(0))
+  # Utan fria är en upptagen wmean-fil inget förslag; utan filrot och bara relativa namn hittas den.
+  expect_equal(para_kontinuerlig(valda[1], alla, upptagna = valda, filrot = rot), character(0))
+  expect_equal(para_kontinuerlig(namn[1], namn), namn[2])
+})

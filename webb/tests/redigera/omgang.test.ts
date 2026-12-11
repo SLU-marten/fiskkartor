@@ -7,6 +7,7 @@ import { tomRad } from '../../src/redigera/kartrad';
 import {
   GEMENSAMMA,
   Ko,
+  arKontinuerlig,
   artensUppgifter,
   bedom,
   bortvalda,
@@ -22,6 +23,7 @@ import {
   rakna,
   sammanfatta,
   sammanstall,
+  slaIhop,
   visningsnamn,
   type Bedomning,
 } from '../../src/redigera/omgang';
@@ -177,6 +179,49 @@ describe('bedom', () => {
   it('räknar raderna', () => {
     const b = (typ: Bedomning['typ']): Bedomning => ({ typ, fel: [], varningar: [] });
     expect(rakna([b('klar'), b('klar'), b('varning'), b('fel'), b('vantar')])).toEqual({ klar: 2, varning: 1, fel: 1, vantar: 1 });
+  });
+});
+
+describe('kontinuerliga filer', () => {
+  const KONT: Filfakta = { ...FAKTA, varden: null, min: 0.0013, max: 0.02, nodata: null };
+  it('arKontinuerlig: många värden eller värden som inte kan vara klasser', () => {
+    expect(arKontinuerlig(KONT)).toBe(true);
+    expect(arKontinuerlig({ ...FAKTA, varden: [0.5, 1] })).toBe(true);
+    expect(arKontinuerlig({ ...FAKTA, varden: [0, 300] })).toBe(true);
+    expect(arKontinuerlig(FAKTA)).toBe(false);
+    expect(arKontinuerlig(null)).toBe(null);
+    expect(arKontinuerlig({ ...FAKTA, varden: [], min: null, max: null })).toBe(null);
+  });
+  it('sammanstall gör filen till kartans kontinuerliga fil, utan klassad fil, parad fil eller klasser', () => {
+    const r = { ...nyRad(FORSLAG.fil), ...franForslag(FORSLAG) };
+    const a = sammanstall({ klasser: '5=Viktigt;10=Mycket viktigt', ofargade_klasser: null }, r, undefined, [], true);
+    expect(a.rad).toMatchObject({ fil_klassad: null, fil_kontinuerlig: FORSLAG.fil, klasser: null, ofargade_klasser: null });
+    expect(a.kalla.fil_kontinuerlig).toBeUndefined();
+    expect(a.kalla.klasser).toBeUndefined();
+  });
+  it('bedom kontrollerar inte klasserna för en kontinuerlig fil och lägger filens fel på den kontinuerliga filen', () => {
+    const kont = rad({ id: 'torsk', art: 'Torsk', fil_kontinuerlig: 'a.tif', klasser: '5=Viktigt' });
+    const fakta = { ...KONT, varden: [0.5, 1], kontroll: [{ typ: 'fel' as const, text: 'Rastret saknar koordinatsystem' }] };
+    const b = bedom({ rad: kont, server: { id: 'torsk', fel: [] }, fakta: { fakta, fel: null }, silhuett: true, idfel: null });
+    expect(b.fel).toEqual([{ falt: 'fil_kontinuerlig', text: 'Rastret saknar koordinatsystem' }]);
+    const ok = bedom({ rad: kont, server: { id: 'torsk', fel: [] }, fakta: { fakta: KONT, fel: null }, silhuett: true, idfel: null });
+    expect(ok.typ).toBe('klar');
+  });
+  it('fyllFranExcel parar en rad utan klassad fil på den kontinuerliga filen', () => {
+    const res = fyllFranExcel([nyRad('a/sannolikhet.tif')], [rad({ fil_kontinuerlig: 'a/sannolikhet.tif', titel: 'Abborre' })]);
+    expect(res.ifyllda).toBe(1);
+    expect(res.rader[0].excel.titel).toBe('Abborre');
+  });
+});
+
+describe('slaIhop', () => {
+  it('en fil som en annan rad har som kontinuerlig fil blir ingen egen rad, utom när den har egna uppgifter', () => {
+    const bin = { ...nyRad('R/abborre_binary.tif'), forslag: { fil_kontinuerlig: 'R/abborre_wmean.tif' } };
+    const wmean = nyRad('R/abborre_wmean.tif');
+    const gadda = nyRad('R/gadda_binary.tif');
+    expect(slaIhop([bin, wmean, gadda]).map((r) => r.fil)).toEqual(['R/abborre_binary.tif', 'R/gadda_binary.tif']);
+    const skriven = { ...wmean, egna: { titel: 'Abborre' } };
+    expect(slaIhop([bin, skriven]).map((r) => r.fil)).toEqual(['R/abborre_binary.tif', 'R/abborre_wmean.tif']);
   });
 });
 

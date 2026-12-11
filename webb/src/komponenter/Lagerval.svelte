@@ -57,7 +57,7 @@
     {t('lagerval', lang)}
   </button>
   <div id="lagerval-ruta" class="ruta" hidden={!oppen}>
-    {#if version.kontinuerlig}
+    {#if version.kontinuerlig && version.klassad}
       <fieldset>
         <legend>{t('visa_lager', lang)}</legend>
         <div class="delad">

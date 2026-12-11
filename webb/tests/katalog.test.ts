@@ -34,7 +34,7 @@ it('lasKatalog ger ett begripligt fel när katalogen saknas', async () => {
 it('kartfil ger visningskopian med EPSG 3006 när den finns, annars originalet', async () => {
   const [karta] = await lasKatalog(`${server.url}/`);
   const v = aktuellVersion(karta);
-  expect(kartfil(v.klassad)).toEqual({
+  expect(kartfil(v.klassad!)).toEqual({
     fil: 'kartor/nmk/berggylta-uppvaxt-vastkusten-2021/v1/visning_3006.tif',
     epsg: 3006,
     hash: 'cccccccccccc',

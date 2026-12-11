@@ -241,6 +241,31 @@ test_that("en karta med källfiler på hela sökvägar utanför filrot publicera
   expect_identical(publicera("a-1", m$katalog, NA_character_, m$mal, idag = IDAG)$version, 2L)
 })
 
+test_that("en kontinuerlig karta utan klassad fil publiceras utan klasskontroll", {
+  # Sannolikheter som 0.0013 är inga klasser: kartan publiceras bara som kontinuerlig.
+  m <- publiceringsmiljo(kontinuerlig = seq(0.001, 0.02, length.out = 400))
+  andra_rad(m, "a-1", fil_klassad = NA_character_)
+  res <- pub(m)
+  expect_identical(res$status, "publicerad")
+  expect_false(file.exists(kartmapp(m, "v1", "visning.tif")))
+  expect_true(file.exists(kartmapp(m, "v1", "radata.tif")))
+  v <- post(m)[[1]]$versioner[[1]]
+  expect_null(v$klassad)
+  expect_false(is.null(v$kontinuerlig))
+  expect_true(schema_giltig(i_mal(m, "katalog", "katalog.json")))
+
+  # Samma anrop igen är oförändrat, och nya klasser i katalogen rör inte kartan.
+  expect_identical(pub(m)$status, "oförändrad")
+  andra_rad(m, "a-1", klasser = "1=Ett", ofargade_klasser = NA_character_)
+  expect_identical(pub(m)$version, 1L)
+
+  # En klassad fil som läggs till senare ger en ny version med båda.
+  andra_rad(m, "a-1", fil_klassad = "källor/Torsk lek_klassad.tif", klasser = "0=Ej viktigt område;5=Viktigt;10=Mycket viktigt")
+  res <- pub(m)
+  expect_identical(res$version, 2L)
+  expect_true(file.exists(kartmapp(m, "v2", "visning.tif")))
+})
+
 test_that("en NFD-källfil publiceras", {
   m <- publiceringsmiljo()
   gammal <- file.path(m$rot, "källor", "Torsk lek_klassad.tif")

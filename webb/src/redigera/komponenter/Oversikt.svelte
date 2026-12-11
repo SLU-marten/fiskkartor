@@ -109,7 +109,9 @@
       p('kvalitet'),
       p('farg'),
     ];
-    return lista.filter((x) => x.varde || KRAVDA.has(x.falt) || felFalt.has(x.falt));
+    // En kontinuerlig karta behöver ingen klassad fil (eller klasser).
+    const bara = !r.fil_klassad && !!r.fil_kontinuerlig;
+    return lista.filter((x) => x.varde || (KRAVDA.has(x.falt) && !(bara && x.falt === 'fil_klassad')) || felFalt.has(x.falt));
   });
 
   function folj(e: MouseEvent, falt: string) {

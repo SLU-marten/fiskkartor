@@ -80,6 +80,7 @@ export function sammanstall(
   r: Omgangsrad,
   arter: (art: string | null) => Lager = () => ({}),
   gemForslag: readonly KatalogKolumn[] = [],
+  kontinuerlig = false,
 ): { rad: Rad; kalla: Partial<Record<KatalogKolumn, Kalla>> } {
   const rad = tomRad();
   const kalla: Partial<Record<KatalogKolumn, Kalla>> = {};
@@ -129,8 +130,46 @@ export function sammanstall(
       delete kalla.id;
     }
   }
-  rad.fil_klassad = r.fil;
+  if (kontinuerlig) {
+    // En kontinuerlig fil (till exempel en modells sannolikhet) blir kartans kontinuerliga fil. Kartan har
+    // ingen klassad fil och därför inga klasser.
+    rad.fil_klassad = null;
+    rad.fil_kontinuerlig = r.fil;
+    for (const f of ['fil_kontinuerlig', 'klasser', 'ofargade_klasser'] as const) delete kalla[f];
+    rad.klasser = null;
+    rad.ofargade_klasser = null;
+  } else {
+    rad.fil_klassad = r.fil;
+  }
   return { rad, kalla };
+}
+
+/**
+ * Raderna utan de filer som en annan rad i omgången använder som sin kontinuerliga fil (till exempel
+ * abborre_ensemble_wmean_d0-6m.tif bredvid abborre_ensemble_binary_d0-6m.tif): de blir inga egna kartor.
+ * En rad med något inskrivet, värden ur en tabell eller ett sparat utkast behålls alltid.
+ */
+export function slaIhop(rader: Omgangsrad[]): Omgangsrad[] {
+  const kont = new Map<string, string>();
+  for (const r of rader) {
+    const k = 'fil_kontinuerlig' in r.egna ? r.egna.fil_kontinuerlig : r.forslag.fil_kontinuerlig;
+    if (k) kont.set(filnyckel(k), filnyckel(r.fil));
+  }
+  return rader.filter((r) => {
+    const agare = kont.get(filnyckel(r.fil));
+    const tom = !Object.keys(r.egna).length && !Object.keys(r.excel).length && r.grund === null;
+    return !(agare && agare !== filnyckel(r.fil) && tom);
+  });
+}
+
+/**
+ * Om filen är kontinuerlig: fler än 50 olika värden, eller värden som inte är heltal mellan 0 och 254 och
+ * alltså inte kan vara klasser. null medan filens fakta läses eller när filen inte gick att läsa.
+ */
+export function arKontinuerlig(fakta: Filfakta | null | undefined): boolean | null {
+  if (!fakta || fakta.min === null || fakta.max === null) return null;
+  if (fakta.varden === null) return true;
+  return fakta.varden.some((v) => v !== Math.round(v) || v < 0 || v > 254);
 }
 
 /**
@@ -188,13 +227,16 @@ export function bedom(o: {
   const fel: FelPost[] = (o.server?.fel ?? []).map((t) => tolkaFel(t, o.server!.id));
   const varningar: Varning[] = [];
   if (o.idfel) fel.push({ falt: 'id', text: o.idfel });
-  if (o.fakta?.fel) fel.push({ falt: 'fil_klassad', text: `Filen gick inte att läsa: ${o.fakta.fel}` });
+  const kontinuerlig = !o.rad.fil_klassad && !!o.rad.fil_kontinuerlig;
+  const filfalt = kontinuerlig ? 'fil_kontinuerlig' : 'fil_klassad';
+  if (o.fakta?.fel) fel.push({ falt: filfalt, text: `Filen gick inte att läsa: ${o.fakta.fel}` });
   if (o.fakta?.fakta) {
     for (const k of o.fakta.fakta.kontroll) {
-      if (k.typ === 'fel') fel.push({ falt: 'fil_klassad', text: k.text });
+      if (k.typ === 'fel') fel.push({ falt: filfalt, text: k.text });
       else if (k.typ === 'varning') varningar.push({ text: k.text });
     }
-    const k = klassfel(o.fakta.fakta.varden, o.rad);
+    // En kontinuerlig fil har inga klasser att kontrollera.
+    const k = kontinuerlig ? null : klassfel(o.fakta.fakta.varden, o.rad);
     if (k) fel.push(k);
   }
   if (har(o.rad.art) && !o.silhuett) varningar.push({ text: 'Arten saknar silhuett.', silhuett: true });
@@ -238,7 +280,7 @@ export function idFel(rader: { id: string | null; grundId: string | null }[], ka
 
 /**
  * Fyller i raderna ur en Exceltabell (POST /api/excel). Tabellens rader paras med omgångens på
- * fil_klassad (NFC, snedstreck). Tabellens ifyllda värden blir radens Excellager och ersätter det man
+ * fil_klassad, eller på fil_kontinuerlig för en rad utan klassad fil (NFC, snedstreck). Tabellens ifyllda värden blir radens Excellager och ersätter det man
  * skrivit på raden i samma fält; den klassade filen och visas tas inte från tabellen. Ger de nya raderna,
  * hur många som fylldes i och tabellens filer som inte finns i omgången.
  */
@@ -248,7 +290,8 @@ export function fyllFranExcel(rader: Omgangsrad[], tabell: Rad[]): { rader: Omga
   const ifyllda = new Set<number>();
   const okanda: string[] = [];
   for (const t of tabell) {
-    const nyckel = filnyckel(t.fil_klassad);
+    // En kontinuerlig karta utan klassad fil paras på sin kontinuerliga fil.
+    const nyckel = filnyckel(t.fil_klassad) || filnyckel(t.fil_kontinuerlig);
     if (!nyckel) continue;
     const i = index.get(nyckel);
     if (i === undefined) {

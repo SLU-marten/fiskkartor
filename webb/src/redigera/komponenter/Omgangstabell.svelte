@@ -28,7 +28,12 @@
   const markning = (v: Radvy, i: number, f: KatalogKolumn) =>
     v.kalla[f] === 'forslag' ? fid(i, `${f}-forslag`) : v.kalla[f] === 'excel' ? fid(i, `${f}-excel`) : undefined;
   const satt = (v: Radvy, f: KatalogKolumn, varde: string) => onandra(v.nyckel, f, varde === '' ? null : varde);
-  const kontinuerlig = (v: Radvy) => (v.rad.fil_kontinuerlig ? `Kontinuerlig fil: ${filnyckel(v.rad.fil_kontinuerlig).split('/').pop()}` : 'Ingen kontinuerlig fil hittades');
+  const kontinuerlig = (v: Radvy) =>
+    !v.rad.fil_klassad && v.rad.fil_kontinuerlig
+      ? 'Kontinuerlig karta (utan klasser)'
+      : v.rad.fil_kontinuerlig
+        ? `Kontinuerlig fil: ${filnyckel(v.rad.fil_kontinuerlig).split('/').pop()}`
+        : 'Ingen kontinuerlig fil hittades';
 </script>
 
 {#snippet marke(v: Radvy, i: number, f: KatalogKolumn)}
