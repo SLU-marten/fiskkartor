@@ -3,10 +3,12 @@
   // filnamnet som skiljer modellens filer åt, till exempel "binary" och "wmean"), med namn på svenska och
   // engelska, färgskala och värden eller klasser. Det som anges här gäller lagret i alla omgångens kartor.
   // Inget namn är bestämt i förväg: förslaget är delen av filnamnet, och användaren skriver det riktiga.
-  import { legendfarger, palett as tillPalett, kontinuerligaSteg } from '../../karta/stil';
+  import { fargskala, klassHex } from '../../karta/stil';
   import type { Klass } from '../../lib/katalog';
   import { medVarden, skrivKlasser, tolkaKlasser } from '../kartrad';
-  import { PALETTVAL, type LagerInst } from '../lager';
+  import { efterKlassbyte, medKlassfarg, type LagerInst } from '../lager';
+  import Fargskalaval from './Fargskalaval.svelte';
+  import Klassfarg from './Klassfarg.svelte';
 
   export type Lagernyckel = {
     nyckel: string;
@@ -53,10 +55,11 @@
   function andraKlass(n: Lagernyckel, i: number, del: Partial<Klass>) {
     const k = klasser(n);
     if (!k) return;
-    const t = skrivKlasser(k.map((x, j) => (j === i ? { ...x, ...del } : x)));
-    onandra(n.nyckel, { klasser: t.klasser, ofargade_klasser: t.ofargade });
+    const nya = k.map((x, j) => (j === i ? { ...x, ...del } : x));
+    const t = skrivKlasser(nya);
+    const palett = inst[n.nyckel]?.palett ?? null;
+    onandra(n.nyckel, { klasser: t.klasser, ofargade_klasser: t.ofargade, ...(palett ? { palett: efterKlassbyte(k, nya, palett) } : {}) });
   }
-  const svep = (p: string | null | undefined) => `linear-gradient(to right, ${kontinuerligaSteg(tillPalett(p)).join(', ')})`;
   const kartor = (n: number) => `${n} ${n === 1 ? 'karta' : 'kartor'}`;
 </script>
 
@@ -68,7 +71,7 @@
   </p>
   {#each nycklar as n, i (n.nyckel)}
     {@const k = typ(n) === 'klassad' ? klasser(n) : null}
-    {@const farger = new Map((k ? legendfarger(k, tillPalett(inst[n.nyckel]?.palett)) : []).map(({ klass, rgb }) => [klass.varde, rgb]))}
+    {@const farger = k ? klassHex(k, fargskala(inst[n.nyckel]?.palett)) : new Map<number, string>()}
     <section class="kort" aria-labelledby={fid(i, 'rubrik')}>
       <h3 id={fid(i, 'rubrik')}>
         Filer med ”{n.nyckel}” <span class="antal">({kartor(n.antal)}, {typ(n) === 'klassad' ? 'klassade' : typ(n) === 'kontinuerlig' ? 'kontinuerliga' : 'läses …'})</span>
@@ -95,12 +98,12 @@
         </div>
         <div class="falt">
           <label for={fid(i, 'palett')}>Färgskala</label>
-          <div class="palettrad">
-            <select id={fid(i, 'palett')} value={tillPalett(inst[n.nyckel]?.palett)} onchange={(e) => onandra(n.nyckel, { palett: e.currentTarget.value })}>
-              {#each PALETTVAL as [v, t] (v)}<option value={v}>{t}</option>{/each}
-            </select>
-            <span class="svep" aria-hidden="true" style:background={svep(inst[n.nyckel]?.palett)}></span>
-          </div>
+          <Fargskalaval
+            id={fid(i, 'palett')}
+            palett={inst[n.nyckel]?.palett}
+            klasser={k}
+            onandra={(p) => onandra(n.nyckel, { palett: p })}
+          />
         </div>
         {#if typ(n) === 'kontinuerlig'}
           <div class="falt">
@@ -138,11 +141,12 @@
               <tr>
                 <td>{x.varde}</td>
                 <td>
-                  {#if farger.has(x.varde)}
-                    <span class="farg" aria-hidden="true" style:background={farger.get(x.varde)}></span>
-                  {:else}
-                    <span class="farg ingen" role="img" aria-label="ingen färg"></span>
-                  {/if}
+                  <Klassfarg
+                    varde={x.varde}
+                    farg={farger.get(x.varde)}
+                    etikett="Färg för värdet {x.varde} i lagret {inst[n.nyckel]?.namn ?? n.forslag}"
+                    onvalj={(f) => onandra(n.nyckel, { palett: medKlassfarg(k, inst[n.nyckel]?.palett, x.varde, f) })}
+                  />
                 </td>
                 <td>
                   <input
@@ -231,17 +235,6 @@
   [aria-invalid='true'] {
     border: 2px solid var(--fel);
   }
-  .palettrad {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-  .svep {
-    flex: none;
-    width: 64px;
-    height: 14px;
-    border-radius: 3px;
-  }
   table {
     width: 100%;
     margin-top: 10px;
@@ -258,15 +251,5 @@
   td {
     padding: 4px 6px;
     border-top: 1px solid var(--kortkant);
-  }
-  .farg {
-    display: inline-block;
-    width: 18px;
-    height: 18px;
-    border-radius: 3px;
-    vertical-align: middle;
-  }
-  .farg.ingen {
-    border: 1px dashed var(--kant);
   }
 </style>

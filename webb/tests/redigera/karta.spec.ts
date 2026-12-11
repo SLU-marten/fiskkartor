@@ -608,6 +608,55 @@ test('en karta får fler lager, med egna namn, färgskalor och andra värden än
   expect(await granska(page)).toEqual([]);
 });
 
+test('en egen färgskala väljs med färgväljare: vid klasserna och längs skalan för andra värden', async ({ page }) => {
+  await oppna(page, '#/ny', LAGER_API);
+  await fyllNyKarta(page);
+  // En karta utan lager: färgen vid en klass gör kartans färgskala till en egen, och de andra klasserna behåller sina färger.
+  const tio = page.getByLabel('Färg för värdet 10', { exact: true });
+  await expect(tio).toHaveValue('#004851');
+  await tio.fill('#ff0000');
+  await page.locator('summary', { hasText: 'Fler uppgifter' }).click();
+  await expect(page.getByLabel('Färgskala')).toHaveValue('egen');
+  await expect(page.getByText('Välj färgen vid varje klass i tabellen.')).toBeVisible();
+  await expect(page.getByLabel('Färg för värdet 5', { exact: true })).toHaveValue('#00b0b9');
+  // En klass utan färg tar sin färg ur skalan; de andra står kvar.
+  await page.getByLabel('Värdet 5 utan färg').check();
+  await expect(page.getByLabel('Färg för värdet 5', { exact: true })).toHaveCount(0);
+  await expect(tio).toHaveValue('#ff0000');
+
+  // Med lager: kartans färgskala följer med till lagren, och ett lager med andra värden får färgerna längs skalan.
+  await filen(page).getByRole('button', { name: 'Lägg till lager' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('checkbox', { name: /Torsk_sd\.tif/ }).check();
+  await dialog.getByRole('button', { name: 'Välj 1 fil' }).click();
+  await expect(dialog).toHaveCount(0);
+  const lagren = page.getByRole('region', { name: 'Lager' });
+  await expect(lagren.getByLabel('Värden', { exact: true })).toHaveValue('andra');
+  await lagren.getByLabel('Färgskala').selectOption('egen');
+  const egna = lagren.getByRole('group', { name: 'Egna färger, från lägsta till högsta värde' });
+  // Egen färgskala börjar med stegen i skalan som lagret hade (Hav).
+  await expect(egna.getByLabel(/^Färg \d av 4$/)).toHaveCount(4);
+  await egna.getByLabel('Färg 1 av 4').fill('#ffffff');
+  await egna.getByRole('button', { name: 'Ta bort färg 2' }).click();
+  await egna.getByRole('button', { name: 'Ta bort färg 2' }).click();
+  await expect(egna.getByLabel(/^Färg \d av 2$/)).toHaveCount(2);
+  await expect(egna.getByRole('button', { name: /Ta bort färg/ })).toHaveCount(0);
+  await egna.getByRole('button', { name: 'Lägg till färg' }).click();
+  await egna.getByLabel('Färg 3 av 3').fill('#000000');
+
+  await page.getByRole('button', { name: 'Spara utkast' }).click();
+  await expect(page.getByText('Utkastet är sparat.')).toBeVisible();
+  const rad = r!.fragor('PUT', `/api/kartor/${ID}`)[0].json.rad as Rad;
+  const lager = JSON.parse(rad.lager!) as { id: string; palett?: string; ofargade_klasser?: string }[];
+  expect(lager.map((l) => [l.id, l.palett])).toEqual([
+    ['klassad', '#ff0000'],
+    ['kontinuerlig', '#ff0000'],
+    ['sd', '#ffffff,#004851,#000000'],
+  ]);
+  expect(lager[0].ofargade_klasser).toContain('5');
+  expect(await granska(page)).toEqual([]);
+});
+
 test('Spara utkast sparar med visas utkast', async ({ page }) => {
   await oppna(page, '#/ny', { 'PUT /api/kartor/:id': ekoSpara('utkast', null) });
   await fyllNyKarta(page);

@@ -9,7 +9,7 @@
   import Traffar from '../komponenter/Traffar.svelte';
   import type { Bakgrund, Kartan } from '../karta/karta';
   import { aktuellVersion, FALTNAMN, kartfil, skalgranser, synliga, valtLager, versionensLager, type Karta as KartaTyp } from '../lib/katalog';
-  import { palett } from '../karta/stil';
+  import { fargskala } from '../karta/stil';
   import { franUrl } from '../lib/permalank';
   import { filterFranQ, sok } from '../lib/sok';
   import { byggRutt, medParametrar, skrivRutt, type Rutt, type Sprak } from '../lib/rutt';
@@ -33,7 +33,7 @@
   const fil = $derived(lager.length ? valtLager(lager, rutt.q.get('lager')) : null);
   const roll = $derived(fil?.typ ?? 'klassad');
   const utseende = $derived(
-    fil ? { palett: palett(fil.palett), ...skalgranser(fil), skala: fil.typ === 'kontinuerlig' ? fil.skala : undefined } : {},
+    fil ? { palett: fargskala(fil.palett), ...skalgranser(fil), skala: fil.typ === 'kontinuerlig' ? fil.skala : undefined } : {},
   );
   const opacitet = $derived.by(() => {
     const o = Number(rutt.q.get('opacitet') ?? 1);

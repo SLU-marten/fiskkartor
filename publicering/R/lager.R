@@ -23,6 +23,21 @@ LAGER_FALT <- c("id", "namn", "namn_en", "typ", "fil", "klasser", "ofargade_klas
 #' standard.
 LAGER_PALETTER <- c("hav", "skog", "varme", "lila", "gra", "viridis")
 
+#' En egen färgskala, som användaren väljer färg för färg i redigeringsverktyget: färgerna som #rrggbb
+#' med komma emellan, till exempel "#fde725,#21918c,#440154" (EGEN_SKALA i webb/src/karta/stil.ts). Ett
+#' klassat lager har en färg per färgad klass i värdeordning, ett kontinuerligt går genom färgerna.
+EGEN_FARGSKALA <- "^#[0-9a-f]{6}(,#[0-9a-f]{6})*$"
+
+# En egen färgskala utan mellanslag och med gemener (som den skrivs i katalog.json), annars texten som den är.
+.normalisera_palett <- function(p) {
+  if (length(p) != 1 || is.na(p)) return(p)
+  t <- tolower(gsub("[[:space:]]+", "", p))
+  if (grepl(EGEN_FARGSKALA, t)) t else p
+}
+
+# Om p är ett av palettnamnen eller en egen färgskala.
+.giltig_palett <- function(p) p %in% LAGER_PALETTER || grepl(EGEN_FARGSKALA, .normalisera_palett(p))
+
 # Kolumnerna som beskriver lager i en rad utan `lager`. De ska vara tomma när `lager` är ifylld.
 .GAMLA_LAGERKOLUMNER <- c("fil_klassad", "fil_kontinuerlig", "skala_kalla", "klasser", "ofargade_klasser", "enhet")
 
@@ -146,8 +161,9 @@ radernas_kallfiler <- function(df) {
     if (!is.na(l$skala_kalla[i]) && !l$skala_kalla[i] %in% c("1", "1000")) {
       lf <- c(lf, sprintf("skala_kalla måste vara 1 eller 1000, inte '%s'", l$skala_kalla[i]))
     }
-    if (!is.na(l$palett[i]) && !l$palett[i] %in% LAGER_PALETTER) {
-      lf <- c(lf, sprintf("palett måste vara en av %s, inte '%s'", paste(LAGER_PALETTER, collapse = ", "), l$palett[i]))
+    if (!is.na(l$palett[i]) && !.giltig_palett(l$palett[i])) {
+      lf <- c(lf, sprintf("palett måste vara en av %s eller egna färger som #fde725,#21918c,#440154, inte '%s'",
+                          paste(LAGER_PALETTER, collapse = ", "), l$palett[i]))
     }
     if (length(lf)) fel <- c(fel, paste0(namn, ": ", lf))
   }

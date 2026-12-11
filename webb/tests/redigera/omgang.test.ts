@@ -30,7 +30,9 @@ import {
   visningsnamn,
   type Bedomning,
 } from '../../src/redigera/omgang';
-import { grupperaModeller, lagerNamnUrFil, lagerNyckel, modellensLager, tolkaLager, typUrFakta } from '../../src/redigera/lager';
+import {
+  efterKlassbyte, grupperaModeller, lagerNamnUrFil, lagerNyckel, medKlassfarg, modellensLager, startEgen, tolkaLager, typUrFakta,
+} from '../../src/redigera/lager';
 
 const rad = (delar: Partial<Rad>): Rad => ({ ...tomRad(), ...delar });
 const NFD = 'NMK Trål/Gädda uppväxt.tif';
@@ -596,5 +598,26 @@ describe('Ko', () => {
     await tick();
     await tick();
     expect(startade).toEqual(['b']);
+  });
+});
+
+describe('egen färgskala i redigeringsverktyget', () => {
+  const k = (varde: number, farg = true) => ({ varde, namn: String(varde), farg });
+  it('börjar med klassernas färger som de är, eller med skalans steg', () => {
+    expect(startEgen('hav', [k(0, false), k(5), k(10)])).toBe('#00b0b9,#004851');
+    expect(startEgen('hav', null)).toBe('#6ad1e3,#00b0b9,#007681,#004851');
+    expect(startEgen('#ff0000,#00ff00', null)).toBe('#ff0000,#00ff00');
+  });
+  it('en färg vid en klass gör skalan egen med de andra klassernas färger kvar', () => {
+    expect(medKlassfarg([k(0, false), k(5), k(10)], 'hav', 10, '#FF0000')).toBe('#00b0b9,#ff0000');
+    expect(medKlassfarg([k(5), k(10)], '#111111,#222222', 5, '#333333')).toBe('#333333,#222222');
+  });
+  it('klasserna behåller sina färger när en klass tappar eller får färg', () => {
+    const fore = [k(0, false), k(5), k(10)];
+    expect(efterKlassbyte(fore, [k(0, false), k(5, false), k(10)], '#111111,#222222')).toBe('#222222');
+    const tre = efterKlassbyte(fore, [k(0), k(5), k(10)], '#111111,#222222');
+    expect(tre.split(',').slice(1)).toEqual(['#111111', '#222222']);
+    expect(efterKlassbyte(fore, [k(0), k(5), k(10)], 'skog')).toBe('skog');
+    expect(efterKlassbyte(fore, [k(0), k(5), k(10)], null)).toBeNull();
   });
 });

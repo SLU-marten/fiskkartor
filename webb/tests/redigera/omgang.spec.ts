@@ -540,6 +540,9 @@ test('filer från samma modell blir en karta med ett lager per fil, med namn och
   await kort('binary').getByLabel('Betydelse för värdet 0 i lagret Lämpligt område').fill('Inte lämpligt');
   await kort('binary').getByLabel('Betydelse för värdet 1 i lagret Lämpligt område').fill('Lämpligt');
   await kort('binary').getByLabel('Värdet 0 utan färg i lagret Lämpligt område').check();
+  // En egen färg för klassen, ur färgväljaren.
+  await kort('binary').getByLabel('Färg för värdet 1 i lagret Lämpligt område').fill('#e66101');
+  await expect(kort('binary').getByLabel('Färgskala')).toHaveValue('egen');
   await kort('wmean').getByLabel('Lagrets namn').fill('Sannolikhet');
   await kort('wmean').getByLabel('Färgskala').selectOption('skog');
   await expect(kort('wmean').getByLabel('Värden', { exact: true })).toHaveValue('sannolikhet');
@@ -590,7 +593,7 @@ test('filer från samma modell blir en karta med ett lager per fil, med namn och
   expect(torsk).toMatchObject({ fil_klassad: null, fil_kontinuerlig: null, klasser: null, enhet: null });
   const lager = JSON.parse(torsk.lager!) as Record<string, unknown>[];
   expect(lager.map((l) => [l.id, l.namn, l.typ, l.fil, l.palett ?? null])).toEqual([
-    ['binary', 'Lämpligt område', 'klassad', sokvag('Torsk_ensemble_binary_d0-6m.tif'), null],
+    ['binary', 'Lämpligt område', 'klassad', sokvag('Torsk_ensemble_binary_d0-6m.tif'), '#e66101'],
     ['sd', 'Osäkerhet', 'kontinuerlig', sokvag('Torsk_ensemble_sd.tif'), 'lila'],
     ['wmean', 'Sannolikhet', 'kontinuerlig', sokvag('Torsk_ensemble_wmean_d0-6m.tif'), 'skog'],
   ]);
