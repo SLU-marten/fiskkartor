@@ -1,0 +1,100 @@
+{
+  "id": "lager-test",
+  "titel": "Torsk med tre lager (test)",
+  "projekt": "NMK",
+  "kalla": "Nationell marin kartering (Ryssja)",
+  "citering": "Fredriksson m fl 2021",
+  "ar": 2021,
+  "kvalitet": null,
+  "licens": "CC BY 4.0",
+  "kontakt": "SLU-Aqua-fiskkartor@slu.se",
+  "sprak": "sv",
+  "doi": null,
+  "farg": "YlGnBu",
+  "visas": true,
+  "metadata": "kartor/nmk/lager-test/metadata.json",
+  "falt": {
+    "art": "Torsk",
+    "vetenskapligt_namn": null,
+    "livsstadium": null,
+    "havsomrade": null,
+    "omrade": null,
+    "rodlista": null,
+    "fiskbarometern": null,
+    "simblasa": null,
+    "livsmiljo": null
+  },
+  "aktuellVersion": 1,
+  "versioner": [
+    {
+      "version": 1,
+      "publicerad": "2026-12-11",
+      "format": 2,
+      "lager": [
+        {
+          "id": "klassad",
+          "namn": "Viktiga områden",
+          "namn_en": "Important areas",
+          "typ": "klassad",
+          "fil": "kartor/nmk/lager-test/v1/klassad.tif",
+          "sha256": "359d56910aaac93d0e9ac93956684cb868f857ebd596fc8929ab903a9d7d63df",
+          "kallaSha256": "58921423e4e04e4e09e68d700560fba85daab84c70925ebd31ce3d3ac84b23ff",
+          "bytes": 1199,
+          "epsg": 3006,
+          "upplosning": 25,
+          "palett": "skog",
+          "klasser": [
+            {
+              "varde": 5,
+              "namn": "Viktigt",
+              "farg": true
+            },
+            {
+              "varde": 10,
+              "namn": "Mycket viktigt",
+              "farg": true
+            }
+          ]
+        },
+        {
+          "id": "sannolikhet",
+          "namn": "Sannolikhet",
+          "namn_en": "Probability",
+          "typ": "kontinuerlig",
+          "fil": "kartor/nmk/lager-test/v1/sannolikhet.tif",
+          "sha256": "a22fa019a3312299e60d1cef87c59c09119ddd550237b378199d0cda84f2179f",
+          "kallaSha256": "a22fa019a3312299e60d1cef87c59c09119ddd550237b378199d0cda84f2179f",
+          "bytes": 2650,
+          "epsg": 3006,
+          "upplosning": 25,
+          "skala": 1000,
+          "enhet": "sannolikhet",
+          "palett": "hav",
+          "min": 0,
+          "max": 1,
+          "p2": 0.02,
+          "p98": 0.985
+        },
+        {
+          "id": "osakerhet",
+          "namn": "Osäkerhet",
+          "namn_en": "Uncertainty",
+          "typ": "kontinuerlig",
+          "fil": "kartor/nmk/lager-test/v1/osakerhet.tif",
+          "sha256": "daa64fe2a087c580c3ab105a0d8ca3950177be373f636d6c48dccd22cf755558",
+          "kallaSha256": "ad0f6f928403edc7cb0002175a2ded68b785ece88e27f99420aadf50e1f92ad8",
+          "bytes": 3825,
+          "epsg": 3006,
+          "upplosning": 25,
+          "skala": 1,
+          "enhet": "standardavvikelse",
+          "palett": "lila",
+          "min": -5,
+          "max": 399995,
+          "p2": 7995,
+          "p98": 393995
+        }
+      ]
+    }
+  ]
+}

@@ -3,11 +3,12 @@
   // namn och titeln, arten med ikonen, livsstadiet, året och kontrollen. Fälten heter efter filen ("Art för
   // Torsk_vuxen.tif"), så att varje rads fält går att skilja åt. Ett förslag ur filnamnet beskrivs för
   // skärmläsare; ett värde ur Exceltabellen märks "Från Excel". Kontrollen är text med ikon, och för
-  // skärmläsare börjar den med "Varning:" eller "Att rätta:". Under titeln står om en kontinuerlig fil
-  // hittades. En miniatyr som inte är klar än visar "Skapas …", en som inte gick att göra "Ingen bild".
+  // skärmläsare börjar den med "Varning:" eller "Att rätta:". Under titeln står kartans lager (när
+  // flera filer från samma modell blev en karta) eller om en kontinuerlig fil hittades. En miniatyr som inte är klar än visar "Skapas …", en som inte gick att göra "Ingen bild".
   // Tabellen ändrar inget själv: ändringar går till `onandra`.
   import Artikon from '../../komponenter/Artikon.svelte';
   import type { KatalogKolumn } from '../api';
+  import { tolkaLager } from '../lager';
   import { filnyckel, type Radvy } from '../omgang';
   import { lank } from '../rutt';
   import StatusPille from './Status.svelte';
@@ -28,12 +29,15 @@
   const markning = (v: Radvy, i: number, f: KatalogKolumn) =>
     v.kalla[f] === 'forslag' ? fid(i, `${f}-forslag`) : v.kalla[f] === 'excel' ? fid(i, `${f}-excel`) : undefined;
   const satt = (v: Radvy, f: KatalogKolumn, varde: string) => onandra(v.nyckel, f, varde === '' ? null : varde);
-  const kontinuerlig = (v: Radvy) =>
-    !v.rad.fil_klassad && v.rad.fil_kontinuerlig
+  function kontinuerlig(v: Radvy): string {
+    const lager = tolkaLager(v.rad.lager);
+    if (lager?.length) return `${lager.length} lager: ${lager.map((l) => l.namn || l.id).join(', ')}`;
+    return !v.rad.fil_klassad && v.rad.fil_kontinuerlig
       ? 'Kontinuerlig karta (utan klasser)'
       : v.rad.fil_kontinuerlig
         ? `Kontinuerlig fil: ${filnyckel(v.rad.fil_kontinuerlig).split('/').pop()}`
         : 'Ingen kontinuerlig fil hittades';
+  }
 </script>
 
 {#snippet marke(v: Radvy, i: number, f: KatalogKolumn)}

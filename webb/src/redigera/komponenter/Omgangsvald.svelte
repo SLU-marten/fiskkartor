@@ -4,9 +4,15 @@
   // uppgifter som kartan sparas med, kontrollen och fakta om filerna i en utfällbar ruta. Den
   // kontinuerliga filens fakta läses först när rutan fälls ut. "Öppna alla uppgifter för den här kartan"
   // öppnar dialogen där varje fält går att ändra för just den kartan.
+  //
+  // En karta med lager (flera filer från samma modell) visar sina lager i stället för klasser och
+  // kontinuerlig fil, och "Lager som visas" väljer vilket lager förhandsvisningen visar. Valet följer med
+  // till nästa karta när den har ett lager med samma id, så att det går att bläddra mellan arterna i samma
+  // lager.
   import type { Jobb, KatalogKolumn } from '../api';
   import { Fillage } from '../fillage.svelte';
   import { crsText, ETIKETT, klasstext, tolkaKlasser } from '../kartrad';
+  import { arSannolikhet, tolkaLager, type LagerRad } from '../lager';
   import { filnyckel, type Radvy } from '../omgang';
   import type { Faktapost } from '../omgang.svelte';
   import Faktaruta from './Faktaruta.svelte';
@@ -25,15 +31,24 @@
     onnast: () => void;
     onoppna: () => void;
     onforsok: () => void;
+    /** Fakta om en annan fil i omgången (kartans övriga lager). */
+    faktaFor?: (fil: string) => Faktapost | null;
   };
-  let { vy, plats, antal, fakta, faktajobb, upptagen, onforeg, onnast, onoppna, onforsok }: Props = $props();
+  let { vy, plats, antal, fakta, faktajobb, upptagen, onforeg, onnast, onoppna, onforsok, faktaFor = () => null }: Props = $props();
+
+  const lager = $derived(vy ? (tolkaLager(vy.rad.lager) ?? []) : []);
+  let valtLager = $state<string | null>(null);
+  const visat = $derived<LagerRad | null>(lager.find((l) => l.id === valtLager) ?? lager[0] ?? null);
+  const visatFakta = $derived(visat?.fil ? faktaFor(visat.fil) : null);
+  const typtext = (l: LagerRad) =>
+    l.typ === 'klassad' ? 'klassad' : arSannolikhet(l) ? 'sannolikhet' : `värden${l.enhet && l.enhet !== 'värde' ? `: ${l.enhet}` : ''}`;
 
   const kont = new Fillage();
   let oppen = $state(false);
   /** En kontinuerlig karta utan klassad fil: filen i tabellen är den kontinuerliga. */
-  const bara = $derived(!!vy && !vy.rad.fil_klassad && !!vy.rad.fil_kontinuerlig);
+  const bara = $derived(!!vy && !lager.length && !vy.rad.fil_klassad && !!vy.rad.fil_kontinuerlig);
   $effect(() => {
-    const fil = oppen && !bara ? (vy?.rad.fil_kontinuerlig ?? null) : null;
+    const fil = oppen && !bara && !lager.length ? (vy?.rad.fil_kontinuerlig ?? null) : null;
     if (oppen) void kont.las(fil);
   });
   $effect(() => () => kont.avsluta());
@@ -49,7 +64,9 @@
     const p = (f: KatalogKolumn, varde: string | null = r[f], etikett: string = ETIKETT[f]) => ({ etikett, varde, saknas: !varde && KRAVDA.has(f) });
     const art = r.art ? `${r.art}${r.vetenskapligt_namn ? ` (${r.vetenskapligt_namn})` : ''}${r.livsstadium ? `, ${r.livsstadium.toLocaleLowerCase('sv')}` : ''}` : null;
     const ut = [
-      { etikett: 'Fil', varde: filnyckel(r.fil_klassad ?? r.fil_kontinuerlig) },
+      lager.length
+        ? { etikett: 'Lager', varde: lager.map((l) => `${l.namn || l.id} (${typtext(l)})`).join('; ') }
+        : { etikett: 'Fil', varde: filnyckel(r.fil_klassad ?? r.fil_kontinuerlig) },
       p('id'),
       { etikett: 'Art', varde: art },
       p('projekt'),
@@ -59,14 +76,17 @@
       p('licens'),
       p('kontakt'),
       p('sprak', r.sprak === 'sv' ? 'Svenska' : r.sprak === 'en' ? 'Engelska' : r.sprak, 'Språk'),
-      ...(!r.fil_klassad && r.fil_kontinuerlig
+      ...(lager.length
+        ? []
+        : !r.fil_klassad && r.fil_kontinuerlig
         ? [{ etikett: 'Karta', varde: 'Kontinuerlig (utan klasser)' }]
         : [
             { etikett: 'Klasser', varde: klasser ? klasstext(klasser) : r.klasser },
             { etikett: 'Kontinuerlig fil', varde: r.fil_kontinuerlig ? filnyckel(r.fil_kontinuerlig) : 'Ingen' },
           ]),
       { etikett: 'Koordinatsystem', varde: fakta?.fakta ? crsText(fakta.fakta.epsg, fakta.fakta.crs, false) : fakta?.fel ? 'Okänt' : 'Läser filen …' },
-      ...OVRIGA.filter((f) => r[f] || KRAVDA.has(f)).map((f) => p(f)),
+      // En karta med lager har färgskalan per lager.
+      ...OVRIGA.filter((f) => (r[f] || KRAVDA.has(f)) && !(lager.length && f === 'farg')).map((f) => p(f)),
     ];
     return ut.filter((x) => x.varde || ('saknas' in x && x.saknas));
   });
@@ -82,6 +102,26 @@
 
   {#if !vy}
     <p class="tom">Välj en karta i tabellen för att se den större med alla uppgifter. Kartan görs då för förhandsvisningen, så det kan ta en stund.</p>
+  {:else if visat}
+    {#if lager.length > 1}
+      <label class="lagerval">
+        <span>Lager som visas</span>
+        <select value={visat.id} onchange={(e) => (valtLager = e.currentTarget.value)}>
+          {#each lager as l (l.id)}<option value={l.id}>{l.namn || l.id}</option>{/each}
+        </select>
+      </label>
+    {/if}
+    <Forhandsvisning
+      fil={visat.fil}
+      roll={visat.typ === 'klassad' ? 'klassad' : 'kontinuerlig'}
+      klasser={visat.klasser}
+      ofargadeKlasser={visat.ofargade_klasser}
+      skalaKalla={visat.skala_kalla}
+      klasstabell={tolkaKlasser(visat.klasser, visat.ofargade_klasser) ?? []}
+      enhet={visat.enhet}
+      palett={visat.palett}
+      upplosning={visatFakta?.fakta?.upplosning ?? null}
+    />
   {:else}
     <Forhandsvisning
       fil={vy.rad.fil_klassad ?? vy.rad.fil_kontinuerlig}
@@ -93,6 +133,8 @@
       enhet={vy.rad.enhet}
       upplosning={fakta?.fakta?.upplosning ?? null}
     />
+  {/if}
+  {#if vy}
     <dl>
       {#each poster as post (post.etikett)}
         <div>
@@ -121,10 +163,17 @@
       </div>
     </dl>
     <details bind:open={oppen}>
-      <summary>Om filen</summary>
-      <Faktaruta fakta={fakta?.fakta ?? null} jobb={faktajobb} fel={fakta?.fel ?? null} namn={vy.rad.fil_kontinuerlig && !bara ? 'den klassade filen' : 'filen'} {onforsok} />
-      {#if vy.rad.fil_kontinuerlig && !bara}
-        <Faktaruta fakta={kont.fakta} jobb={kont.korning.jobb} fel={kont.fel} namn="den kontinuerliga filen" onforsok={() => void kont.forsok()} />
+      <summary>{lager.length ? 'Om filerna' : 'Om filen'}</summary>
+      {#if lager.length}
+        {#each lager as l (l.id)}
+          {@const f = l.fil ? faktaFor(l.fil) : null}
+          <Faktaruta fakta={f?.fakta ?? null} fel={f?.fel ?? null} namn={`lagret ${l.namn || l.id}`} {onforsok} />
+        {/each}
+      {:else}
+        <Faktaruta fakta={fakta?.fakta ?? null} jobb={faktajobb} fel={fakta?.fel ?? null} namn={vy.rad.fil_kontinuerlig && !bara ? 'den klassade filen' : 'filen'} {onforsok} />
+        {#if vy.rad.fil_kontinuerlig && !bara}
+          <Faktaruta fakta={kont.fakta} jobb={kont.korning.jobb} fel={kont.fel} namn="den kontinuerliga filen" onforsok={() => void kont.forsok()} />
+        {/if}
       {/if}
     </details>
     <div>
@@ -154,6 +203,25 @@
   .pil {
     padding: 0 10px;
     font-size: 1.25rem;
+  }
+  .lagerval {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.875rem;
+    color: var(--dampad);
+  }
+  .lagerval select {
+    flex: 1;
+    min-width: 0;
+    min-height: 36px;
+    padding: 5px 10px;
+    border: 1px solid var(--kant);
+    border-radius: 4px;
+    background: var(--yta);
+    color: var(--text);
+    font: inherit;
+    font-size: 0.95rem;
   }
   .tom {
     margin: 0;

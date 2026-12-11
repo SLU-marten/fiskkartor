@@ -19,7 +19,7 @@ export const PALETTVAL: [Palett, string][] = (Object.keys(PALETTER) as Palett[])
 
 const text = (v: unknown): string | null => {
   if (v === null || v === undefined) return null;
-  const t = String(v).replaceAll(' ', ' ').trim().normalize('NFC');
+  const t = String(v).replaceAll('\u00a0', ' ').trim().normalize('NFC');
   return t ? t : null;
 };
 
@@ -99,17 +99,81 @@ const delar = (fil: string) =>
     .split(/[_\-\s.]+/)
     .filter(Boolean);
 
+// De delar av filnamnet som skiljer filen från modellens andra filer, annars hela namnet.
+function skiljande(fil: string, andra: string[]): string[] {
+  const egna = delar(fil);
+  const ovriga = andra.filter((a) => a !== fil).map(delar);
+  const skiljer = ovriga.length ? egna.filter((d) => !ovriga.every((o) => o.includes(d))) : [];
+  return skiljer.length ? skiljer : egna;
+}
+
 /**
  * Ett förslag på lagrets namn ur filnamnet: de delar av namnet som skiljer filen från modellens andra
  * filer ("Abborre_ensemble_binary_d0-6m.tif" bland en wmean-fil ger "Binary"), annars hela namnet.
  * Användaren byter namnet; inga ord är bestämda i förväg.
  */
 export function lagerNamnUrFil(fil: string, andra: string[]): string {
-  const egna = delar(fil);
-  const ovriga = andra.filter((a) => a !== fil).map(delar);
-  const skiljer = ovriga.length ? egna.filter((d) => !ovriga.every((o) => o.includes(d))) : [];
-  const namn = (skiljer.length ? skiljer : egna).join(' ');
+  const namn = skiljande(fil, andra).join(' ');
   return namn.charAt(0).toUpperCase() + namn.slice(1);
+}
+
+/**
+ * Lagrets nyckel i en omgång: samma del av filnamnet ger samma nyckel för alla modeller ("binary" för
+ * Abborre_ensemble_binary och Gadda_ensemble_binary), så att lagrets namn och färgskala anges en gång.
+ */
+export const lagerNyckel = (fil: string, andra: string[]) => skiljande(fil, andra).join('-').toLowerCase().normalize('NFC');
+
+/**
+ * Filer som hör till samma modell, ur filnamnen och inga bestämda ord: filer i samma mapp vars namn bara
+ * skiljer sig i en del (Abborre_ensemble_binary_d0-6m och Abborre_ensemble_wmean_d0-6m). Delen som
+ * skiljer är den som ger flest filer i grupper; vid lika den med minst antal olika värden (binary/wmean
+ * snarare än 20 arter). `karta` är vad förslaget ur filnamnet säger om kartan (art, livsstadium, område,
+ * år): filer där det skiljer sig är olika kartor, så 20 arters binary-filer, Torsk_lek och Torsk_vuxen
+ * eller två år blir aldrig en karta. Ger grupperna i filernas ordning; en fil utan grupp är en egen grupp.
+ */
+export function grupperaModeller(filer: { fil: string; karta: string | null }[]): string[][] {
+  const grupp = new Map<string, number>();
+  const grupper: string[][] = [];
+  const klasser = new Map<string, { fil: string; d: string[]; art: string }[]>();
+  for (const { fil, karta: art } of filer) {
+    const d = delar(fil).map((x) => x.toLowerCase().normalize('NFC'));
+    const mapp = fil.replaceAll('\\', '/').split('/').slice(0, -1).join('/').normalize('NFC');
+    const k = `${mapp}|${d.length}`;
+    klasser.set(k, [...(klasser.get(k) ?? []), { fil, d, art: (art ?? '').trim().toLocaleLowerCase('sv') }]);
+  }
+  for (const poster of klasser.values()) {
+    if (poster.length < 2) continue;
+    let bast: { tackta: number; olika: number; hinkar: (typeof poster)[] } | null = null;
+    for (let p = 0; p < poster[0].d.length; p++) {
+      const hinkar = new Map<string, typeof poster>();
+      for (const x of poster) {
+        const k = x.d.filter((_, i) => i !== p).join('\u0001');
+        hinkar.set(k, [...(hinkar.get(k) ?? []), x]);
+      }
+      const flera = [...hinkar.values()].filter((h) => h.length > 1);
+      // Olika kartor (art, livsstadium, område eller år) längs delen: den skiljer kartor åt, inte lager.
+      if (!flera.length || flera.some((h) => h.some((x) => x.art !== h[0].art))) continue;
+      const tackta = flera.reduce((n, h) => n + h.length, 0);
+      const olika = new Set(flera.flatMap((h) => h.map((x) => x.d[p]))).size;
+      if (!bast || tackta > bast.tackta || (tackta === bast.tackta && olika < bast.olika)) bast = { tackta, olika, hinkar: flera };
+    }
+    for (const h of bast?.hinkar ?? []) {
+      const n = grupper.push([]) - 1;
+      for (const x of h) grupp.set(x.fil, n);
+    }
+  }
+  const ut: string[][] = [];
+  const sedda = new Set<number>();
+  for (const { fil } of filer) {
+    const n = grupp.get(fil);
+    if (n === undefined) {
+      ut.push([fil]);
+    } else if (!sedda.has(n)) {
+      sedda.add(n);
+      ut.push(filer.map((f) => f.fil).filter((f) => grupp.get(f) === n));
+    }
+  }
+  return ut;
 }
 
 /**
@@ -129,3 +193,39 @@ export function typUrFakta(fakta: Filfakta | null | undefined): Pick<LagerRad, '
 /** Klassade lager först, i övrigt samma ordning (sorteringen är stabil). */
 export const klassadeForst = (lager: LagerRad[]) =>
   [...lager].sort((a, b) => Number(a.typ === 'kontinuerlig') - Number(b.typ === 'kontinuerlig'));
+
+/** Ett lagers inställningar i en omgång (per lagernyckel). De gäller lagret i alla omgångens modeller. */
+export type LagerInst = Partial<Pick<LagerRad, 'namn' | 'namn_en' | 'palett' | 'typ' | 'enhet' | 'klasser' | 'ofargade_klasser'>>;
+
+/**
+ * En modells lager i en omgång, klassade först: namn, typ och färgskala ur omgångens inställningar för
+ * lagernyckeln, annars förslagen ur filnamnet och filens värden. Klassade lager utan egna klasser får de
+ * gemensamma (`klasser`).
+ */
+export function modellensLager(
+  filer: string[],
+  inst: Record<string, LagerInst>,
+  fakta: (fil: string) => Filfakta | null | undefined,
+  klasser: { klasser: string | null; ofargade: string | null },
+): LagerRad[] {
+  const ids: string[] = [];
+  const lager = filer.map((fil) => {
+    const nyckel = lagerNyckel(fil, filer);
+    const i = inst[nyckel] ?? {};
+    const t = typUrFakta(fakta(fil));
+    const typ = i.typ ?? t?.typ ?? null;
+    const namn = i.namn ?? lagerNamnUrFil(fil, filer);
+    const id = nyttLagerId(nyckel, ids);
+    ids.push(id);
+    const l = tomtLager({ id, namn, namn_en: i.namn_en ?? namn, typ, fil, palett: i.palett ?? null });
+    if (typ === 'klassad') {
+      const egna = i.klasser !== undefined;
+      l.klasser = egna ? (i.klasser ?? null) : klasser.klasser;
+      l.ofargade_klasser = egna ? (i.ofargade_klasser ?? null) : klasser.ofargade;
+    } else if (typ === 'kontinuerlig') {
+      l.enhet = i.enhet !== undefined ? i.enhet : (t?.enhet ?? null);
+    }
+    return l;
+  });
+  return klassadeForst(lager);
+}

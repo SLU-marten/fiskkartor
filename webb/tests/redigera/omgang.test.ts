@@ -24,9 +24,11 @@ import {
   sammanfatta,
   sammanstall,
   slaIhop,
+  slaIhopModeller,
   visningsnamn,
   type Bedomning,
 } from '../../src/redigera/omgang';
+import { grupperaModeller, lagerNamnUrFil, lagerNyckel, modellensLager, tolkaLager, typUrFakta } from '../../src/redigera/lager';
 
 const rad = (delar: Partial<Rad>): Rad => ({ ...tomRad(), ...delar });
 const NFD = 'NMK Trål/Gädda uppväxt.tif';
@@ -222,6 +224,123 @@ describe('slaIhop', () => {
     expect(slaIhop([bin, wmean, gadda]).map((r) => r.fil)).toEqual(['R/abborre_binary.tif', 'R/gadda_binary.tif']);
     const skriven = { ...wmean, egna: { titel: 'Abborre' } };
     expect(slaIhop([bin, skriven]).map((r) => r.fil)).toEqual(['R/abborre_binary.tif', 'R/abborre_wmean.tif']);
+  });
+});
+
+describe('lager i en omgång', () => {
+  const f = (fil: string, karta: string | null) => ({ fil, karta });
+  const KONT: Filfakta = { ...FAKTA, varden: null, min: 0, max: 0.98, nodata: null };
+  const SD: Filfakta = { ...FAKTA, varden: null, min: -5, max: 2500, nodata: null };
+
+  it('grupperaModeller: filer i samma mapp vars namn skiljer sig på ett ställe, utan bestämda ord', () => {
+    const filer = [
+      f('R/Abborre_ensemble_binary_d0-6m.tif', 'Abborre'),
+      f('R/Abborre_ensemble_wmean_d0-6m.tif', 'Abborre'),
+      f('R/Abborre_ensemble_sd_d0-6m.tif', 'Abborre'),
+      f('R/Gadda_ensemble_binary_d0-6m.tif', 'Gädda'),
+      f('R/Gadda_ensemble_wmean_d0-6m.tif', 'Gädda'),
+      f('R/Gadda_ensemble_sd_d0-6m.tif', 'Gädda'),
+      f('R/Torsk_vuxen.tif', 'Torsk'),
+    ];
+    expect(grupperaModeller(filer)).toEqual([
+      ['R/Abborre_ensemble_binary_d0-6m.tif', 'R/Abborre_ensemble_wmean_d0-6m.tif', 'R/Abborre_ensemble_sd_d0-6m.tif'],
+      ['R/Gadda_ensemble_binary_d0-6m.tif', 'R/Gadda_ensemble_wmean_d0-6m.tif', 'R/Gadda_ensemble_sd_d0-6m.tif'],
+      ['R/Torsk_vuxen.tif'],
+    ]);
+    // Helt andra ord i nästa modellering fungerar likadant.
+    expect(grupperaModeller([f('X/torsk-prob-2030.tif', 'Torsk'), f('X/torsk-klass3-2030.tif', 'Torsk'), f('X/torsk-klass5-2030.tif', 'Torsk')])).toEqual([
+      ['X/torsk-prob-2030.tif', 'X/torsk-klass3-2030.tif', 'X/torsk-klass5-2030.tif'],
+    ]);
+  });
+  it('grupperaModeller: olika arter, olika mappar och olika många delar blir olika kartor', () => {
+    expect(grupperaModeller([f('R/Abborre_binary.tif', 'Abborre'), f('R/Gadda_binary.tif', 'Gädda'), f('R/Torsk_binary.tif', 'Torsk')])).toEqual([
+      ['R/Abborre_binary.tif'],
+      ['R/Gadda_binary.tif'],
+      ['R/Torsk_binary.tif'],
+    ]);
+    expect(grupperaModeller([f('A/Abborre_binary.tif', 'Abborre'), f('B/Abborre_wmean.tif', 'Abborre')])).toEqual([['A/Abborre_binary.tif'], ['B/Abborre_wmean.tif']]);
+    expect(grupperaModeller([f('A/Abborre_binary.tif', 'Abborre'), f('A/Abborre_wmean_x.tif', 'Abborre')])).toEqual([['A/Abborre_binary.tif'], ['A/Abborre_wmean_x.tif']]);
+  });
+  it('slaIhopModeller: olika livsstadium, område, år eller titel i förslaget ur filnamnet är olika kartor', () => {
+    const r = (fil: string, forslag: Record<string, string>) => ({ ...nyRad(fil), forslag });
+    const rader = [
+      r('R/Torsk_lek.tif', { titel: 'Torsk lek', art: 'Torsk', livsstadium: 'Lek' }),
+      r('R/Torsk_vuxen.tif', { titel: 'Torsk vuxen', art: 'Torsk', livsstadium: 'Vuxen' }),
+      r('R/Torsk_2020.tif', { titel: 'Torsk', art: 'Torsk', ar: '2020' }),
+      r('R/Torsk_2021.tif', { titel: 'Torsk', art: 'Torsk', ar: '2021' }),
+    ];
+    expect(slaIhopModeller(rader).every((x) => !x.lagerfiler.length)).toBe(true);
+    expect(slaIhopModeller(rader)).toHaveLength(4);
+  });
+  it('lagrets namn och nyckel ur det som skiljer filen från modellens andra filer', () => {
+    const filer = ['R/Abborre_ensemble_binary_d0-6m.tif', 'R/Abborre_ensemble_wmean_d0-6m.tif'];
+    expect(lagerNamnUrFil(filer[0], filer)).toBe('Binary');
+    expect(lagerNyckel(filer[1], filer)).toBe('wmean');
+    expect(lagerNyckel('R/Gadda_ensemble_wmean_d0-6m.tif', ['R/Gadda_ensemble_binary_d0-6m.tif', 'R/Gadda_ensemble_wmean_d0-6m.tif'])).toBe('wmean');
+  });
+  it('typUrFakta: klasser, sannolikheter och andra värden', () => {
+    expect(typUrFakta(FAKTA)).toEqual({ typ: 'klassad', enhet: null });
+    expect(typUrFakta(KONT)).toEqual({ typ: 'kontinuerlig', enhet: null });
+    expect(typUrFakta(SD)).toEqual({ typ: 'kontinuerlig', enhet: 'värde' });
+    expect(typUrFakta(null)).toBeNull();
+  });
+  it('slaIhopModeller: modellens filer blir en rad med lagerfiler, utom rader med egna uppgifter', () => {
+    const r = (fil: string, art: string) => ({ ...nyRad(fil), forslag: { art } });
+    const rader = [r('R/Abborre_binary.tif', 'Abborre'), r('R/Abborre_wmean.tif', 'Abborre'), r('R/Abborre_sd.tif', 'Abborre'), r('R/Gadda_binary.tif', 'Gädda')];
+    const ut = slaIhopModeller(rader);
+    expect(ut.map((x) => [x.fil, x.lagerfiler])).toEqual([
+      ['R/Abborre_binary.tif', ['R/Abborre_wmean.tif', 'R/Abborre_sd.tif']],
+      ['R/Gadda_binary.tif', []],
+    ]);
+    const skriven = { ...rader[1], egna: { titel: 'Abborre sannolikhet' } };
+    expect(slaIhopModeller([rader[0], skriven, rader[2]]).map((x) => [x.fil, x.lagerfiler])).toEqual([
+      ['R/Abborre_binary.tif', ['R/Abborre_sd.tif']],
+      ['R/Abborre_wmean.tif', []],
+    ]);
+  });
+  it('sammanstall ger en modell med lagerfiler kolumnen lager, med omgångens namn och färgskalor, och tomma äldre kolumner', () => {
+    const r = { ...nyRad('R/Abborre_wmean.tif'), forslag: { art: 'Abborre' }, lagerfiler: ['R/Abborre_binary.tif', 'R/Abborre_sd.tif'] };
+    const fakta = (fil: string) => (fil.includes('binary') ? FAKTA : fil.includes('sd') ? SD : KONT);
+    const inst = { wmean: { namn: 'Sannolikhet', palett: 'skog' as const }, sd: { namn: 'Osäkerhet', palett: 'lila' as const } };
+    const a = sammanstall({ klasser: '5=Viktigt;10=Mycket viktigt', ofargade_klasser: '5' }, r, undefined, [], false, { inst, fakta });
+    expect(a.rad).toMatchObject({ fil_klassad: null, fil_kontinuerlig: null, klasser: null, ofargade_klasser: null, enhet: null, farg: 'hav' });
+    const lager = tolkaLager(a.rad.lager)!;
+    expect(lager.map((l) => [l.id, l.namn, l.typ, l.fil, l.palett, l.enhet])).toEqual([
+      ['binary', 'Binary', 'klassad', 'R/Abborre_binary.tif', null, null],
+      ['wmean', 'Sannolikhet', 'kontinuerlig', 'R/Abborre_wmean.tif', 'skog', null],
+      ['sd', 'Osäkerhet', 'kontinuerlig', 'R/Abborre_sd.tif', 'lila', 'värde'],
+    ]);
+    // Det klassade lagret får de gemensamma klasserna.
+    expect(lager[0]).toMatchObject({ klasser: '5=Viktigt;10=Mycket viktigt', ofargade_klasser: '5' });
+    // Egna klasser för lagret går före de gemensamma.
+    const egna = modellensLager(['R/a_binary.tif', 'R/a_wmean.tif'], { binary: { klasser: '1=Ja', ofargade_klasser: null } }, fakta, { klasser: '5=X', ofargade: null });
+    expect(egna[0]).toMatchObject({ id: 'binary', klasser: '1=Ja', ofargade_klasser: null });
+  });
+  it('bedom kontrollerar varje lagers fil och ett klassat lagers värden mot dess klasser', () => {
+    const lager = JSON.stringify([
+      { id: 'binary', namn: 'Binär', typ: 'klassad', fil: 'R/a_binary.tif', klasser: '5=Viktigt' },
+      { id: 'sd', namn: 'Osäkerhet', typ: 'kontinuerlig', fil: 'R/a_sd.tif', enhet: 'värde' },
+    ]);
+    const lr = rad({ id: 'a', art: 'Abborre', lager });
+    const varning = { ...SD, kontroll: [{ typ: 'varning' as const, text: 'Upplösningen är grov' }] };
+    const fakta = (fil: string) => ({ fakta: fil.includes('binary') ? FAKTA : varning, fel: null });
+    const b = bedom({ rad: lr, server: { id: 'a', fel: [] }, fakta: null, silhuett: true, idfel: null, lagerfakta: fakta });
+    expect(b.typ).toBe('fel');
+    expect(b.fel).toEqual([{ falt: 'lager', text: 'Lagret Binär: skriv vad värdet 10 betyder under Lager i Gemensamt för alla.' }]);
+    expect(b.varningar).toEqual([{ text: 'Lagret Osäkerhet: Upplösningen är grov' }]);
+    const vantar = bedom({ rad: lr, server: { id: 'a', fel: [] }, fakta: null, silhuett: true, idfel: null, lagerfakta: (fil) => (fil.includes('sd') ? null : fakta(fil)) });
+    expect(vantar.fel).toHaveLength(1);
+    const ok = bedom({
+      rad: rad({ id: 'a', art: 'Abborre', lager: lager.replace('5=Viktigt', '5=Viktigt;10=Mycket viktigt') }),
+      server: { id: 'a', fel: [] },
+      fakta: null,
+      silhuett: true,
+      idfel: null,
+      lagerfakta: (fil) => ({ fakta: fil.includes('binary') ? FAKTA : SD, fel: null }),
+    });
+    expect(ok).toEqual({ typ: 'klar', fel: [], varningar: [] });
+    const lases = bedom({ rad: lr, server: { id: 'a', fel: [] }, fakta: null, silhuett: true, idfel: null, lagerfakta: () => null });
+    expect(lases.typ).toBe('vantar');
   });
 });
 
