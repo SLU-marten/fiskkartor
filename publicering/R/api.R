@@ -743,6 +743,30 @@
   list(kartor = .kartrader(lage, inst, ids), meddelanden = I(c(medd$varningar, as.character(medd$varde))))
 }
 
+# Tar bort rader som aldrig har publicerats (varken i dataträdets katalog.json eller på grenen) ur
+# katalogen. En publicerad karta ger 409: den kan bara döljas, så att länkar och citeringar fortsätter
+# att fungera. Källfilerna rörs inte. Svaret är `{ borttagna }` med de borttagna id:na.
+.api_ta_bort <- function(req, lage, delar) {
+  inst <- .inst(lage)
+  .kraver_data(inst)
+  .inte_under_borja_om(lage)
+  if (.jobb_pagar(.jobbmapp_i(lage))) .upptagen()
+  ids <- unique(.textlista(.las_json(req)$ids))
+  if (!length(ids)) .http_fel(400, "Välj minst en karta.")
+  katalog <- .katalogfil(inst)
+  df <- las_katalog(katalog)
+  saknas <- setdiff(ids, df$id)
+  if (length(saknas)) .http_fel(404, sprintf("Hittar inte kartan %s.", saknas[1]))
+  publicerade <- intersect(ids, c(names(.las_kartor(mal_lokal(inst$data))), names(.grundposter(inst))))
+  if (length(publicerade)) {
+    .http_fel(409, sprintf(paste("Kartan %s är publicerad och kan inte tas bort, bara döljas.",
+                                 "Då fortsätter länkar och citeringar till den att fungera."), publicerade[1]))
+  }
+  rader <- which(!is.na(df$id) & df$id %in% ids)
+  ta_bort_rader(katalog, lapply(rader, function(i) df[i, , drop = FALSE]))
+  list(borttagna = I(ids))
+}
+
 .api_publicera <- function(req, lage, delar) {
   inst <- .inst(lage)
   .kraver_data(inst)
@@ -865,6 +889,7 @@
     .rutt("POST", "^/api/flera/forhandsvisa$", .api_flera_forhandsvisa),
     .rutt("POST", "^/api/flera/spara$", .api_flera_spara),
     .rutt("POST", "^/api/dolj$", .api_dolj),
+    .rutt("POST", "^/api/ta-bort$", .api_ta_bort),
     .rutt("POST", "^/api/publicera$", .api_publicera),
     .rutt("GET", "^/api/skicka$", .api_vad_skickas),
     .rutt("POST", "^/api/skicka$", .api_skicka),

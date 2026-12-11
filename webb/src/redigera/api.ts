@@ -87,6 +87,8 @@ export type KartaSvar = KartRad & { publicerad: Karta | null };
 export type SparaSvar = KartRad & { meddelanden?: string[] };
 export type FlerasvarMedMeddelanden = { andringar: Andring[]; meddelanden?: string[] };
 export type DoljSvar = { kartor: KartRad[]; meddelanden?: string[] };
+/** POST /api/ta-bort: id:na för de rader som togs bort ur katalogen (bara kartor som aldrig publicerats). */
+export type TaBortSvar = { borttagna: string[] };
 export type JobbSvar = { jobb: string };
 // fil: Excelfilen med de egna raderna (null när inga rader behövde sparas); mapp: mappen mina-andringar
 // (null när inget kopierades); kopior: alla kopierade filer (api-tillagg.md).

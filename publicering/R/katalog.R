@@ -209,6 +209,34 @@ spara_rader <- function(sokvag, rader, grunder) {
   invisible(sokvag)
 }
 
+#' Tar bort rader ur katalogen utan att röra de andra. Läser filen på nytt, som spara_rader(). `grunder`
+#' är raderna som de lästes (en data.frame-rad per post); stoppar med klassen `fiskkartor_konflikt` om
+#' en rad saknas i filen eller har ändrats sedan dess.
+ta_bort_rader <- function(sokvag, grunder) {
+  if (length(readxl::excel_sheets(sokvag)) > 1) {
+    stop(sprintf("%s har flera blad. Verktyget kan bara spara ett blad; flytta de andra till en egen fil.",
+                 basename(sokvag)), call. = FALSE)
+  }
+  fil <- las_katalog(sokvag)
+  ratext <- attr(fil, "ratext")
+  fil$utkast <- .utkast_kolumn(fil)
+  bort <- vapply(grunder, function(grund) {
+    p <- which(!is.na(fil$id) & fil$id == grund$id[[1]])
+    if (length(p) == 0 || !.rad_lika(fil[p[1], , drop = FALSE], grund)) {
+      stop(structure(class = c("fiskkartor_konflikt", "error", "condition"),
+                     list(message = sprintf("Raden %s har ändrats i Excel sedan du öppnade den. Läs in den på nytt.",
+                                            grund$id[[1]]), call = NULL)))
+    }
+    p[1]
+  }, 1L)
+  behall <- setdiff(seq_len(nrow(fil)), bort)
+  ny_fil <- fil[behall, c(KATALOG_KOLUMNER, "utkast"), drop = FALSE]
+  tab <- .katalogtabell(ny_fil, list(visas = ratext$visas[behall], ar = ratext$ar[behall]), TRUE)
+  .skriv_atomiskt(function(tmp) writexl::write_xlsx(list(katalog = tab), tmp), sokvag)
+  exportera_csv(sokvag)
+  invisible(sokvag)
+}
+
 .csv_falt <- function(x) {
   x <- ifelse(is.na(x), "", as.character(x))
   behov <- grepl("[;\"\n\r]", x)

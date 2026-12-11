@@ -474,6 +474,29 @@ test('id låses för en publicerad karta', async ({ page }) => {
   await expect(page.getByLabel('År', { exact: true })).toHaveValue('2021');
 });
 
+test('en karta som aldrig publicerats går att ta bort efter en fråga', async ({ page }) => {
+  const utkastRad = { ...PUBLICERAD_RAD, visas: 'utkast' };
+  await oppna(page, KARTA_ADRESS, {
+    'GET /api/kartor/:id': { ...kartrad(utkastRad, 'utkast', null), publicerad: null },
+    'POST /api/ta-bort': (f: Fraga) => ({ borttagna: f.json.ids }),
+    ...FAKTA_2021,
+  });
+  await expect(page.getByText('Utkast', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Ta bort kartan' }).click();
+  const fraga = page.getByRole('alertdialog', { name: 'Ta bort kartan?' });
+  await expect(fraga).toHaveAccessibleDescription('Raden tas bort ur katalogen. Rasterfilerna rörs inte. Det går inte att ångra.');
+  await expect(fraga.getByRole('button', { name: 'Avbryt' })).toBeFocused();
+  await fraga.getByRole('button', { name: 'Ta bort', exact: true }).click();
+  await expect(page).toHaveURL(/#\/kartor$/);
+  expect(r!.fragor('POST', '/api/ta-bort')[0].json).toEqual({ ids: ['torsk-uppvaxt-ostkusten-2021'] });
+});
+
+test('en publicerad karta har ingen Ta bort-knapp', async ({ page }) => {
+  await oppna(page, KARTA_ADRESS, { 'GET /api/kartor/:id': KARTA_SVAR, ...FAKTA_2021 });
+  await expect(page.getByText('Publicerad', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Ta bort kartan' })).toHaveCount(0);
+});
+
 const ekoSpara = (status: Status, version: number | null) => (f: Fraga) => ({ ...kartrad(f.json.rad as Rad, status, version), meddelanden: [] });
 
 async function fyllNyKarta(page: Page) {
@@ -524,7 +547,8 @@ test('en karta får fler lager, med egna namn, färgskalor och andra värden än
   await expect(dialog).toHaveCount(0);
 
   const lagren = page.getByRole('region', { name: 'Lager' });
-  const kort = lagren.getByRole('listitem');
+  // Lagrens lista (inte förhandsvisningens eller filens rader).
+  const kort = lagren.getByRole('group', { name: /^Lager/ }).getByRole('listitem');
   await expect(kort).toHaveCount(3);
   await expect(kort.nth(0)).toContainText('Klassad');
   await expect(kort.nth(1)).toContainText('Kontinuerlig');
