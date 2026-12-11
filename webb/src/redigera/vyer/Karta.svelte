@@ -712,6 +712,7 @@
           {artinfo}
           {artforslag}
           klasser={klasstabell}
+          filvarden={filer.klassad.fakta?.varden ?? null}
           {kandidater}
           utanFiler={lagerform}
           onandra={andraFalt}

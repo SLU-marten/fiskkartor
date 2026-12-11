@@ -317,7 +317,10 @@
 
   // Filernas värden för raderna som använder de gemensamma klasserna. Ett värde utan klass får en rad
   // utan namn bland de gemensamma klasserna (aldrig ett påhittat namn), och Publicera väntar tills det
-  // har fått ett namn.
+  // har fått ett namn. Utan inskrivna klasser är tabellen från början standardklasserna (5 Viktigt och
+  // 10 Mycket viktigt, som en tom klasstext betyder) eller förslaget från andra kartor: de som inte finns
+  // i filerna tas bort. En klass som
+  // inte finns i filerna går också att ta bort för hand (Formular).
   const anvandaVarden = $derived(
     gemensammaVarden(
       vyer.map((v) => ({
@@ -329,11 +332,22 @@
   );
   $effect(() => {
     const varden = anvandaVarden;
+    // Också när klasserna byts (till exempel mot förslaget från andra kartor, som kommer efter filerna).
+    const k = omgang.gemKlasser;
     untrack(() => {
-      const k = omgang.gemKlasser;
       if (!k || !varden.length) return;
-      const ny = medVarden(k, varden);
-      if (ny !== k) omgang.gemKlasser = ny;
+      // Inskrivna klasser behålls; standardklasserna och förslag från andra kartor bara för filernas värden.
+      const forslaget = omgang.gemForslag.includes('klasser');
+      const egna = !!omgang.gemensamt.klasser?.trim() && !forslaget;
+      const bas = egna ? k : k.filter((x) => varden.includes(x.varde));
+      const ny = medVarden(bas, varden);
+      if (ny === k) return;
+      omgang.gemKlasser = ny;
+      if (forslaget && bas.length !== k.length) {
+        const t = skrivKlasser(ny);
+        omgang.gemensamt.klasser = t.klasser;
+        omgang.gemensamt.ofargade_klasser = t.ofargade;
+      }
     });
   });
   const utanNamn = $derived(obenamnda(omgang.gemKlasser, anvandaVarden));
@@ -734,6 +748,8 @@
       {projekt}
       {licenser}
       klasser={omgang.gemKlasser}
+      filvarden={anvandaVarden}
+      filord="filerna"
       endast={gemensammaFalt}
       prefix="gem"
       klasshjalp="Klasserna gäller alla kartor i omgången. Skriv vad varje värde betyder."

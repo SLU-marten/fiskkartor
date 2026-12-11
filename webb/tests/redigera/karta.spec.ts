@@ -440,6 +440,20 @@ const FAKTA_2021 = {
   'POST /api/forhandsvisning': (f: Fraga) => ({ jobb: f.json.fil === PUBLICERAD_RAD.fil_klassad ? 'visning-torsk' : jobbFor(f.json.fil, 'visning') }),
 };
 
+test('en klass för ett värde som inte finns i filen går att ta bort', async ({ page }) => {
+  const rad = { ...PUBLICERAD_RAD, klasser: '5=Viktigt;10=Mycket viktigt;20=Extra' };
+  await oppna(page, KARTA_ADRESS, { 'GET /api/kartor/:id': { ...KARTA_SVAR, ...kartrad(rad, 'publicerad', 1) }, ...FAKTA_2021, 'PUT /api/kartor/:id': ekoSpara('andrad', 1) });
+  // Filen har värdena 5 och 10: bara klassen 20 går att ta bort.
+  const bort = page.getByRole('button', { name: 'Ta bort värdet 20' });
+  await expect(bort).toBeVisible();
+  await expect(bort).toHaveAccessibleDescription('Finns inte i filen.');
+  await expect(page.getByRole('button', { name: /^Ta bort värdet (5|10)$/ })).toHaveCount(0);
+  await bort.click();
+  await expect(page.getByLabel('Betydelse för värdet 20')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Spara', exact: true }).click();
+  await expect.poll(() => r!.fragor('PUT').at(-1)?.json.rad.klasser).toBe('5=Viktigt;10=Mycket viktigt');
+});
+
 test('en art som är skriven utan å, ä, ö får ett förslag på arten med silhuett', async ({ page }) => {
   const s = { w: 100, h: 40, d: 'M0 0 L100 10 L90 40 L0 30Z' };
   await oppna(page, '#/ny', { 'GET /api/silhuetter': { Siklöja: s, Torsk: s } });

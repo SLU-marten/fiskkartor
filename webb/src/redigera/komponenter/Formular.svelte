@@ -39,6 +39,13 @@
     artforslag?: string | null;
     /** Klasstabellen, eller null när katalogens klasstext inte går att tolka. */
     klasser: Klass[] | null;
+    /**
+     * Värdena i filen eller filerna, när de är lästa. En klass för ett värde som inte finns där (till
+     * exempel 5 och 10, som en tom klasstext betyder) går då att ta bort.
+     */
+    filvarden?: number[] | null;
+    /** "filen" eller "filerna", i texten vid en klass som går att ta bort. */
+    filord?: string;
     /** Kontinuerliga filer med samma namn som den klassade (POST /api/forslag). */
     kandidater?: string[];
     endast?: readonly KatalogKolumn[];
@@ -64,6 +71,8 @@
     artinfo = null,
     artforslag = null,
     klasser,
+    filvarden = null,
+    filord = 'filen',
     kandidater = [],
     endast,
     utanFiler = false,
@@ -147,6 +156,11 @@
   });
 
   const farger = $derived(new Map((klasser ? legendfarger(klasser, palett(rad.farg)) : []).map(({ klass, rgb }) => [klass.varde, rgb])));
+  const kanTasBort = (k: Klass) => !!filvarden?.length && !filvarden.includes(k.varde);
+  function taBortKlass(i: number) {
+    if (!klasser) return;
+    onklasser?.(klasser.filter((_, j) => j !== i));
+  }
   function andraKlass(i: number, del: Partial<Klass>) {
     if (!klasser) return;
     onklasser?.(klasser.map((k, j) => (j === i ? { ...k, ...del } : k)));
@@ -419,6 +433,12 @@
                     oninput={(e) => andraKlass(i, { namn: e.currentTarget.value })}
                   />
                   {@render felrad(`klass-${k.varde}`)}
+                  {#if kanTasBort(k)}
+                    <p class="inte-i-fil">
+                      <span id="{fid(`klass-${k.varde}`)}-inte">Finns inte i {filord}.</span>
+                      <button type="button" class="lanknapp" aria-label="Ta bort värdet {k.varde}" aria-describedby="{fid(`klass-${k.varde}`)}-inte" onclick={() => taBortKlass(i)}>Ta bort</button>
+                    </p>
+                  {/if}
                 </td>
                 <td>
                   <input type="checkbox" aria-label="Värdet {k.varde} utan färg" checked={!k.farg} onchange={(e) => andraKlass(i, { farg: !e.currentTarget.checked })} />
@@ -625,6 +645,23 @@
   td:nth-child(2),
   td:last-child {
     padding-top: 12px;
+  }
+  .inte-i-fil {
+    margin: 4px 0 0;
+    font-size: 0.8125rem;
+    color: var(--dampad);
+  }
+  .lanknapp {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--tema);
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+  .lanknapp:hover {
+    color: var(--tema-mork);
   }
   .farg {
     display: block;
