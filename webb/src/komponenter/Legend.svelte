@@ -16,7 +16,7 @@
   <p class="rubrik" id="legend-rubrik">{t('legend', lang)}</p>
   {#if roll === 'klassad'}
     <ul>
-      {#each legendfarger(version.klassad.klasser) as { klass, rgb } (klass.varde)}
+      {#each legendfarger(version.klassad?.klasser ?? []) as { klass, rgb } (klass.varde)}
         <li><span class="ruta" style:background={rgb}></span>{klass.namn}</li>
       {/each}
     </ul>

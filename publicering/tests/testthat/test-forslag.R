@@ -17,3 +17,13 @@ test_that("para_kontinuerlig hittar filer med samma namn på annan sökväg", {
   expect_equal(para_kontinuerlig(alla[1], alla, upptagna = alla[c(1, 4)]), alla[2])
   expect_equal(para_kontinuerlig(alla[4], alla, upptagna = alla[c(1, 4)]), alla[3])
 })
+
+test_that("para_kontinuerlig parar inte en fil med sig själv när den finns både relativt och som hel sökväg", {
+  rot <- normalizePath(withr::local_tempdir(), winslash = "/")
+  dir.create(file.path(rot, "annan"))
+  file.create(file.path(rot, c("abborre.tif", "annan/abborre.tif")))
+  vald <- file.path(rot, "abborre.tif")
+  alla <- c("abborre.tif", "annan/abborre.tif", vald)
+  expect_equal(para_kontinuerlig(vald, alla, upptagna = vald, filrot = rot), "annan/abborre.tif")
+  expect_equal(para_kontinuerlig(vald, c("abborre.tif", vald), upptagna = vald, filrot = rot), character(0))
+})

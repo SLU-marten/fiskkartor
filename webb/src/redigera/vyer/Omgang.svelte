@@ -61,6 +61,7 @@
     fyllFranExcel,
     gemensammaForslag,
     gemensammaVarden,
+    arKontinuerlig,
     idFel,
     kartor,
     nyRad,
@@ -102,6 +103,9 @@
   const katalogIds = $derived(new Set(andraRader.map((r) => r.id).filter((x): x is string => !!x)));
   const projekt = $derived([...new Set(andraRader.map((r) => r.projekt).filter((p): p is string => !!p))].sort((a, b) => a.localeCompare(b, 'sv')));
   const licenser = $derived([...new Set(andraRader.map((r) => r.licens).filter((p): p is string => !!p))]);
+
+  const KONTINUERLIGA_TEXT =
+    'Har du bara kontinuerliga filer (till exempel sannolikheter från en modell) väljer du dem här. Verktyget känner igen dem och publicerar dem som kontinuerliga kartor utan klasser.';
 
   // ---- De gemensamma uppgifterna -----------------------------------------------------------------
   // Förslag från andra kartor i samma mapp fyller fält som är tomma eller fortfarande förslag.
@@ -252,7 +256,12 @@
   const vyer = $derived.by((): Radvy[] => {
     void silhuetter;
     const namn = visningsnamn(omgang.rader.map((r) => r.fil));
-    const delar = omgang.rader.map((r, i) => ({ r, nyckel: filnyckel(r.fil), namn: namn[i], ...sammanstall(omgang.gemensamt, r, arter, omgang.gemForslag) }));
+    const delar = omgang.rader.map((r, i) => ({
+      r,
+      nyckel: filnyckel(r.fil),
+      namn: namn[i],
+      ...sammanstall(omgang.gemensamt, r, arter, omgang.gemForslag, arKontinuerlig(omgang.fakta.get(filnyckel(r.fil))?.fakta) === true),
+    }));
     const idf = idFel(
       delar.map((d) => ({ id: d.rad.id, grundId: d.r.grund?.id ?? null })),
       katalogIds,
@@ -277,7 +286,8 @@
   const anvandaVarden = $derived(
     gemensammaVarden(
       vyer.map((v) => ({
-        varden: omgang.fakta.get(v.nyckel)?.fakta?.varden ?? null,
+        // En kontinuerlig fil har inga klasser.
+        varden: v.rad.fil_klassad ? (omgang.fakta.get(v.nyckel)?.fakta?.varden ?? null) : null,
         egnaKlasser: v.kalla.klasser === 'excel' || v.kalla.klasser === 'egen',
       })),
     ),
@@ -616,8 +626,10 @@
         Välj de klassade filerna för omgången, på din dator eller på servern. Du kan välja flera filer i samma mapp. Filer i andra mappar lägger du till i nästa
         steg.
       </p>
+      <p>{KONTINUERLIGA_TEXT}</p>
     {:else}
       <p>Välj de klassade filerna för omgången på den gemensamma disken. Du kan välja flera filer, också i olika mappar, eller alla filer i en mapp.</p>
+      <p>{KONTINUERLIGA_TEXT}</p>
     {/if}
     <div><button type="button" class="knapp primar" id="omgang-valj" onclick={() => (bladdrare = 'valj')}>Välj filer</button></div>
   </section>

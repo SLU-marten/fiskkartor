@@ -27,8 +27,11 @@
   // På smala skärmar är listan hopfälld, så att kartan syns direkt.
   const bred = typeof matchMedia === 'function' ? matchMedia('(min-width: 60rem)').matches : true;
   const version = $derived(karta ? aktuellVersion(karta, rutt.q.has('v') ? Number(rutt.q.get('v')) : undefined) : null);
-  const roll = $derived<Roll>(rutt.q.get('lager') === 'kontinuerlig' && version?.kontinuerlig ? 'kontinuerlig' : 'klassad');
-  const fil = $derived(version ? (roll === 'kontinuerlig' ? version.kontinuerlig! : version.klassad) : null);
+  // En kontinuerlig karta utan klassad fil visas alltid kontinuerligt.
+  const roll = $derived<Roll>(
+    version?.kontinuerlig && (rutt.q.get('lager') === 'kontinuerlig' || !version.klassad) ? 'kontinuerlig' : 'klassad',
+  );
+  const fil = $derived(version ? (roll === 'kontinuerlig' ? version.kontinuerlig! : version.klassad!) : null);
   const opacitet = $derived.by(() => {
     const o = Number(rutt.q.get('opacitet') ?? 1);
     return Number.isFinite(o) ? Math.min(1, Math.max(0, o)) : 1;
@@ -102,7 +105,7 @@
       <Karta
         kf={kartfil(fil)}
         {roll}
-        klasser={version.klassad.klasser}
+        klasser={version.klassad?.klasser ?? []}
         upplosning={fil.upplosning}
         {opacitet}
         {bakgrund}

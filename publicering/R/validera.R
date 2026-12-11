@@ -130,7 +130,8 @@ validera_rad <- function(rad, filrot, saknas_ok = FALSE) {
   if (!.tom(skala) && !trimws(skala) %in% c("1", "1000")) {
     fel <- c(fel, sprintf("skala_kalla måste vara 1 eller 1000, inte '%s'", skala))
   }
-  if (.tom(v("fil_klassad"))) fel <- c(fel, "fil_klassad saknas")
+  # En kontinuerlig karta (till exempel en modells sannolikhet) behöver ingen klassad fil.
+  if (.tom(v("fil_klassad")) && .tom(v("fil_kontinuerlig"))) fel <- c(fel, "fil_klassad saknas")
   for (k in c("fil_klassad", "fil_kontinuerlig")) {
     f <- v(k)
     if (!.tom(f) && !.sakert_relativ(f)) {

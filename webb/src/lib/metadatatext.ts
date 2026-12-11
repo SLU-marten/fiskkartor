@@ -43,9 +43,11 @@ export function metadataSomText(k: Karta, v: Version, lang: Sprak): string {
     ut.push(...rad(faltetikett(nyckel, lang) ?? nyckel, varde));
   }
   ut.push('', `${e.version} ${v.version}, ${e.publicerad} ${v.publicerad}`);
-  ut.push(...filrader(e.klassad, v.klassad));
-  ut.push(`  ${e.klasser}:`);
-  for (const kl of v.klassad.klasser) ut.push(`    ${kl.varde} = ${kl.namn}${kl.farg ? '' : ` (${e.ofargad})`}`);
+  if (v.klassad) {
+    ut.push(...filrader(e.klassad, v.klassad));
+    ut.push(`  ${e.klasser}:`);
+    for (const kl of v.klassad.klasser) ut.push(`    ${kl.varde} = ${kl.namn}${kl.farg ? '' : ` (${e.ofargad})`}`);
+  }
   if (v.kontinuerlig) ut.push(...filrader(e.kontinuerlig, v.kontinuerlig));
   return `${ut.join('\n')}\n`;
 }

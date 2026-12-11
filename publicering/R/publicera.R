@@ -99,8 +99,13 @@ mal_lokal <- function(mapp) list(typ = "lokal", mapp = mapp)
   klar <- FALSE
   on.exit(if (!klar) unlink(mapp, recursive = TRUE), add = TRUE)
 
-  k <- skriv_cog(kallor[["klassad"]], file.path(mapp, "visning.tif"), "klassad", klasser = klasser)
-  vy_k <- .vy3006(k, mapp, rel, "visning.tif", "klassad")
+  # En kontinuerlig karta (till exempel en modells sannolikhet) kan sakna klassad fil.
+  klassad <- NULL
+  if (!is.na(kallor[["klassad"]])) {
+    k <- skriv_cog(kallor[["klassad"]], file.path(mapp, "visning.tif"), "klassad", klasser = klasser)
+    klassad <- c(.fil_post(paste(rel, "visning.tif", sep = "/"), k, .vy3006(k, mapp, rel, "visning.tif", "klassad")),
+                 list(klasser = .klasser_json(klasser)))
+  }
   kontinuerlig <- NULL
   if (!is.na(kallor[["kontinuerlig"]])) {
     radata <- file.path(mapp, "radata.tif")
@@ -114,9 +119,7 @@ mal_lokal <- function(mapp) list(typ = "lokal", mapp = mapp)
   }
   klar <- TRUE
   list(version = n, publicerad = format(idag, "%Y-%m-%d"), format = .cog_format(),
-       klassad = c(.fil_post(paste(rel, "visning.tif", sep = "/"), k, vy_k),
-                   list(klasser = .klasser_json(klasser))),
-       kontinuerlig = kontinuerlig)
+       klassad = klassad, kontinuerlig = kontinuerlig)
 }
 
 # Publicerar en rad mot kartorna i katalog.json. Skriver kartfiler och metadata.json,
@@ -178,7 +181,7 @@ mal_lokal <- function(mapp) list(typ = "lokal", mapp = mapp)
   if (!is.null(gammal)) {
     i <- which(nummer == gammal$aktuellVersion)
     akt <- versioner[[i]]
-    akt_sha <- c(akt$klassad$kallaSha256,
+    akt_sha <- c(if (is.null(akt$klassad)) NA_character_ else akt$klassad$kallaSha256,
                  if (is.null(akt$kontinuerlig)) NA_character_ else akt$kontinuerlig$kallaSha256)
     # Ett original som inte hittas räknas som oförändrat: de publicerade filerna används. En fil som inte
     # var publicerad förut (till exempel en ny kontinuerlig fil) behöver däremot sitt original.
@@ -189,20 +192,23 @@ mal_lokal <- function(mapp) list(typ = "lokal", mapp = mapp)
     if (identical(unname(sha), akt_sha) && .version_format(akt) >= .cog_format()) {
       ny_version <- FALSE
       # Klassnamn och enhet är text: de följer katalogen utan ny version. Ändrade klassvärden eller
-      # färgval styr vad som ritas och kontrolleras därför mot rastret först.
-      fore <- akt$klassad$klasser
-      samma_varden <- length(fore) == nrow(klasser) &&
-        identical(vapply(fore, function(k) as.integer(k$varde), 1L), klasser$varde) &&
-        identical(vapply(fore, function(k) isTRUE(k$farg), TRUE), klasser$farg)
-      if (!samma_varden) {
-        if (!finns[["klassad"]]) kraver_original("nya klassvärden eller färgval")
-        fel <- validera_raster(kallor[["klassad"]], "klassad", klasser)
-        if (length(fel)) {
-          stop(paste(c(sprintf("Kan inte publicera %s med de nya klasserna:", id), fel), collapse = "\n"),
-               call. = FALSE)
+      # färgval styr vad som ritas och kontrolleras därför mot rastret först. En karta utan klassad fil
+      # har inga klasser att jämföra.
+      if (!is.null(akt$klassad)) {
+        fore <- akt$klassad$klasser
+        samma_varden <- length(fore) == nrow(klasser) &&
+          identical(vapply(fore, function(k) as.integer(k$varde), 1L), klasser$varde) &&
+          identical(vapply(fore, function(k) isTRUE(k$farg), TRUE), klasser$farg)
+        if (!samma_varden) {
+          if (!finns[["klassad"]]) kraver_original("nya klassvärden eller färgval")
+          fel <- validera_raster(kallor[["klassad"]], "klassad", klasser)
+          if (length(fel)) {
+            stop(paste(c(sprintf("Kan inte publicera %s med de nya klasserna:", id), fel), collapse = "\n"),
+                 call. = FALSE)
+          }
         }
+        versioner[[i]]$klassad$klasser <- .klasser_json(klasser)
       }
-      versioner[[i]]$klassad$klasser <- .klasser_json(klasser)
       if (!is.null(akt$kontinuerlig)) versioner[[i]]$kontinuerlig$enhet <- .enhet(rad)
     }
   }

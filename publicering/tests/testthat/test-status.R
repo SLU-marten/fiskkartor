@@ -128,3 +128,13 @@ test_that("en dold publicerad karta jämförs bara på visas, inte på texten", 
   expect_equal(status_av(m), "dold")
   expect_equal(status_av(m, webb = list()), "inte_skickad")
 })
+
+test_that("en publicerad kontinuerlig karta utan klassad fil är publicerad", {
+  filrot <- testfilrot()
+  file.copy(testraster(seq(0.001, 0.02, length.out = 400), typ = "FLT4S", nodata = NaN), file.path(filrot, "sannolikhet.tif"))
+  rad <- testrad(fil_klassad = NA_character_, fil_kontinuerlig = "sannolikhet.tif")
+  lokalt <- .publicera_rad(rad, list(), filrot, mal_lokal(tempfile("data")), as.Date("2026-11-25"))$kartor
+  hashar <- kallhash(file.path(filrot, "sannolikhet.tif"), cache = withr::local_tempfile(fileext = ".json"))
+  res <- karta_status(rad, lokalt, lokalt, hashar, filrot)
+  expect_equal(res$status, "publicerad")
+})

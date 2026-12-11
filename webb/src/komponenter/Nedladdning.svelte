@@ -24,10 +24,12 @@
 <section id="nedladdning" data-testid="nedladdning">
   <h2>{t('ladda_ned', lang)}</h2>
   <ul>
-    <li>
-      <a href={new URL(version.klassad.fil, bas).href} download={nedladdningsnamn(karta.id, version.version, 'klassad')}>
-        {t('klassad_karta', lang)}</a> <span>(GeoTIFF, {storlek(version.klassad.bytes)})</span>
-    </li>
+    {#if version.klassad}
+      <li>
+        <a href={new URL(version.klassad.fil, bas).href} download={nedladdningsnamn(karta.id, version.version, 'klassad')}>
+          {t('klassad_karta', lang)}</a> <span>(GeoTIFF, {storlek(version.klassad.bytes)})</span>
+      </li>
+    {/if}
     {#if version.kontinuerlig}
       <li>
         <a href={new URL(version.kontinuerlig.fil, bas).href}
@@ -43,7 +45,7 @@
       <a href={textUrl} download={nedladdningsnamn(karta.id, version.version, 'metadata.txt')}>{t('metadata_text', lang)}</a>
     </li>
   </ul>
-  <p class="info lopande">{t('original_info', lang)} (EPSG:{version.klassad.epsg}).</p>
+  <p class="info lopande">{t('original_info', lang)} (EPSG:{(version.klassad ?? version.kontinuerlig)?.epsg}).</p>
 </section>
 
 <style>

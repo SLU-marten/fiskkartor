@@ -38,7 +38,7 @@
     try {
       const { blob, utanBakgrund } = await sparaSomBild(
         kartan.karta,
-        { titel: karta.titel, roll, klasser: version.klassad.klasser, enhet },
+        { titel: karta.titel, roll, klasser: version.klassad?.klasser ?? [], enhet },
         `${t('kartdata', lang)}: SLU Aqua, ${karta.kalla}. ${karta.titel}, version ${version.version}.`,
       );
       const url = URL.createObjectURL(blob);

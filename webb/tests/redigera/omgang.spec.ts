@@ -499,6 +499,23 @@ test('Publicera N kartor publicerar bara de klara', async ({ page }) => {
   expect(r!.fragor('PUT')[7].json.rad.visas).toBe('utkast');
 });
 
+test('en kontinuerlig fil blir en kontinuerlig karta utan klasser och sparas som fil_kontinuerlig', async ({ page }) => {
+  // Torsk är en sannolikhetskarta (flyttal med många värden), Kolja är klassad.
+  const kont = (f: string): Filfakta => (f.includes('Torsk') ? { ...FAKTA, varden: null, min: 0.0013, max: 0.02, nodata: null } : FAKTA);
+  await oppna(page, { 'POST /api/publicera': { jobb: 'p1' }, ...jobbForlopp('p1', [{ tillstand: 'klar', typ: 'publicera', andel: 1, resultat: [] }]) }, undefined, kont);
+  await valjFiler(page, [TORSK, KOLJA]);
+  await gemensamt(page);
+
+  await expect(raden(page, TORSK)).toContainText('Kontinuerlig karta (utan klasser)');
+  await expect(raden(page, KOLJA)).toContainText('Ingen kontinuerlig fil hittades');
+  await expect(fot(page)).toContainText('2 klara');
+  await fot(page).getByRole('button', { name: 'Publicera 2 kartor' }).click();
+  await expect.poll(() => r!.fragor('PUT').length).toBe(2);
+  const [torsk, kolja] = r!.fragor('PUT').map((f) => f.json.rad as Rad);
+  expect(torsk).toMatchObject({ fil_klassad: null, fil_kontinuerlig: sokvag(TORSK), klasser: null });
+  expect(kolja).toMatchObject({ fil_klassad: sokvag(KOLJA), fil_kontinuerlig: null });
+});
+
 test('ett fel på en rad stoppar inte de andra', async ({ page }) => {
   const upptaget = `Det finns redan en karta med id:t ${ID(KOLJA)}.`;
   await oppna(page, {

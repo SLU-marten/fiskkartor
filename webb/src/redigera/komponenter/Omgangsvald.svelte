@@ -30,8 +30,10 @@
 
   const kont = new Fillage();
   let oppen = $state(false);
+  /** En kontinuerlig karta utan klassad fil: filen i tabellen är den kontinuerliga. */
+  const bara = $derived(!!vy && !vy.rad.fil_klassad && !!vy.rad.fil_kontinuerlig);
   $effect(() => {
-    const fil = oppen ? (vy?.rad.fil_kontinuerlig ?? null) : null;
+    const fil = oppen && !bara ? (vy?.rad.fil_kontinuerlig ?? null) : null;
     if (oppen) void kont.las(fil);
   });
   $effect(() => () => kont.avsluta());
@@ -47,7 +49,7 @@
     const p = (f: KatalogKolumn, varde: string | null = r[f], etikett: string = ETIKETT[f]) => ({ etikett, varde, saknas: !varde && KRAVDA.has(f) });
     const art = r.art ? `${r.art}${r.vetenskapligt_namn ? ` (${r.vetenskapligt_namn})` : ''}${r.livsstadium ? `, ${r.livsstadium.toLocaleLowerCase('sv')}` : ''}` : null;
     const ut = [
-      { etikett: 'Fil', varde: filnyckel(r.fil_klassad) },
+      { etikett: 'Fil', varde: filnyckel(r.fil_klassad ?? r.fil_kontinuerlig) },
       p('id'),
       { etikett: 'Art', varde: art },
       p('projekt'),
@@ -57,8 +59,12 @@
       p('licens'),
       p('kontakt'),
       p('sprak', r.sprak === 'sv' ? 'Svenska' : r.sprak === 'en' ? 'Engelska' : r.sprak, 'Språk'),
-      { etikett: 'Klasser', varde: klasser ? klasstext(klasser) : r.klasser },
-      { etikett: 'Kontinuerlig fil', varde: r.fil_kontinuerlig ? filnyckel(r.fil_kontinuerlig) : 'Ingen' },
+      ...(!r.fil_klassad && r.fil_kontinuerlig
+        ? [{ etikett: 'Karta', varde: 'Kontinuerlig (utan klasser)' }]
+        : [
+            { etikett: 'Klasser', varde: klasser ? klasstext(klasser) : r.klasser },
+            { etikett: 'Kontinuerlig fil', varde: r.fil_kontinuerlig ? filnyckel(r.fil_kontinuerlig) : 'Ingen' },
+          ]),
       { etikett: 'Koordinatsystem', varde: fakta?.fakta ? crsText(fakta.fakta.epsg, fakta.fakta.crs, false) : fakta?.fel ? 'Okänt' : 'Läser filen …' },
       ...OVRIGA.filter((f) => r[f] || KRAVDA.has(f)).map((f) => p(f)),
     ];
@@ -78,8 +84,8 @@
     <p class="tom">Välj en karta i tabellen för att se den större med alla uppgifter. Kartan görs då för förhandsvisningen, så det kan ta en stund.</p>
   {:else}
     <Forhandsvisning
-      fil={vy.rad.fil_klassad}
-      roll="klassad"
+      fil={vy.rad.fil_klassad ?? vy.rad.fil_kontinuerlig}
+      roll={bara ? 'kontinuerlig' : 'klassad'}
       klasser={vy.rad.klasser}
       ofargadeKlasser={vy.rad.ofargade_klasser}
       skalaKalla={vy.rad.skala_kalla}
@@ -116,8 +122,8 @@
     </dl>
     <details bind:open={oppen}>
       <summary>Om filen</summary>
-      <Faktaruta fakta={fakta?.fakta ?? null} jobb={faktajobb} fel={fakta?.fel ?? null} namn={vy.rad.fil_kontinuerlig ? 'den klassade filen' : 'filen'} {onforsok} />
-      {#if vy.rad.fil_kontinuerlig}
+      <Faktaruta fakta={fakta?.fakta ?? null} jobb={faktajobb} fel={fakta?.fel ?? null} namn={vy.rad.fil_kontinuerlig && !bara ? 'den klassade filen' : 'filen'} {onforsok} />
+      {#if vy.rad.fil_kontinuerlig && !bara}
         <Faktaruta fakta={kont.fakta} jobb={kont.korning.jobb} fel={kont.fel} namn="den kontinuerliga filen" onforsok={() => void kont.forsok()} />
       {/if}
     </details>

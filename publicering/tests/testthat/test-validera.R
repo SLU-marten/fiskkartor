@@ -24,9 +24,16 @@ test_that("en dold rad utan filer valideras inte", {
   expect_identical(validera_rad(rad, testfilrot()), character(0))
 })
 
-test_that("en synlig rad utan klassad fil underkänns", {
+test_that("en synlig rad utan någon fil underkänns", {
   fel <- validera_rad(testrad(fil_klassad = NA_character_), testfilrot())
   expect_match(fel, "fil_klassad saknas", all = FALSE)
+})
+
+test_that("en kontinuerlig karta utan klassad fil godkänns", {
+  rot <- testfilrot()
+  file.copy(testraster(seq(0, 1, length.out = 400), typ = "FLT4S", nodata = NaN), file.path(rot, "sannolikhet.tif"))
+  rad <- testrad(fil_klassad = NA_character_, fil_kontinuerlig = "sannolikhet.tif")
+  expect_identical(validera_rad(rad, rot), character(0))
 })
 
 test_that("skala_kalla får bara vara 1 eller 1000", {

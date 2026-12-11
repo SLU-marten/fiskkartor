@@ -61,14 +61,22 @@ forslag_ur_filnamn <- function(fil, arter) {
 
 #' Hitta kontinuerliga motsvarigheter till en klassad fil
 #'
-#' Filer i `alla_filer` (relativa sökvägar) med samma filnamn (utan skiftläge,
-#' NFC) men annan sökväg, som inte redan finns i `upptagna`.
-para_kontinuerlig <- function(fil_klassad, alla_filer, upptagna = character()) {
+#' Filer i `alla_filer` (relativa till `filrot` eller hela sökvägar) med samma filnamn (utan skiftläge,
+#' NFC) men som är en annan fil, och som inte redan finns i `upptagna`. Med `filrot` jämförs filerna på
+#' hela sökvägen, så att en fil som valts i filfönstret (hel sökväg) aldrig paras med sig själv när den
+#' också listas relativt till filrot.
+para_kontinuerlig <- function(fil_klassad, alla_filer, upptagna = character(), filrot = NA_character_) {
   nfc <- function(x) stringi::stri_trans_nfc(as.character(x))
   namn <- function(x) tolower(basename(nfc(x)))
+  nyckel <- function(x) {
+    x <- gsub("\\\\", "/", nfc(x))
+    if (is.na(filrot) || !nzchar(filrot)) return(x)
+    hel <- ifelse(.ar_absolut(x), x, file.path(gsub("\\\\", "/", filrot), x))
+    nfc(gsub("\\\\", "/", normalizePath(hel, winslash = "/", mustWork = FALSE)))
+  }
   traff <- namn(alla_filer) == namn(fil_klassad) &
-    nfc(alla_filer) != nfc(fil_klassad) &
-    !(nfc(alla_filer) %in% nfc(upptagna))
+    nyckel(alla_filer) != nyckel(fil_klassad) &
+    !(nyckel(alla_filer) %in% nyckel(upptagna))
   alla_filer[traff]
 }
 

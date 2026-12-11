@@ -649,7 +649,7 @@
     s <- forslag_ur_filnamn(f, arter)
     list(fil = f, titel = s$titel, id = s$id, art = s$art, artKand = isTRUE(s$art_kand),
          livsstadium = s$livsstadium, omrade = s$omrade, ar = s$ar,
-         kontinuerlig = I(para_kontinuerlig(f, alla, upptagna)))
+         kontinuerlig = I(para_kontinuerlig(f, alla, upptagna, if (.filrot_nas(inst)) inst$filrot else NA_character_)))
   }))
 }
 

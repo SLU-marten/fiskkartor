@@ -34,6 +34,7 @@
     type Status,
   } from '../api';
   import { Fillage, samma } from '../fillage.svelte';
+  import { arKontinuerlig } from '../omgang';
   import { Jobbkorning } from '../jobb.svelte';
   import {
     crsText,
@@ -182,6 +183,26 @@
   // läggs bara de värden till som klasserna saknar.
   async function klasserUrFilen() {
     await andraKlara;
+    // En kontinuerlig fil (till exempel en modells sannolikhet) har inga klasser: den blir kartans
+    // kontinuerliga fil, och kartan publiceras utan klassad fil.
+    if (
+      arKontinuerlig(filer.klassad.fakta) &&
+      rad.fil_klassad &&
+      samma(filer.klassad.fil, rad.fil_klassad) &&
+      (!rad.fil_kontinuerlig || forslag.has('fil_kontinuerlig'))
+    ) {
+      rad.fil_kontinuerlig = rad.fil_klassad;
+      rad.fil_klassad = null;
+      forslag.set('fil_kontinuerlig', 'eftersom filen är kontinuerlig');
+      if (forslag.has('klasser')) {
+        rad.klasser = null;
+        rad.ofargade_klasser = null;
+        forslag.delete('klasser');
+        klasstabell = klasserFranRad(false);
+      }
+      kandidater = [];
+      return;
+    }
     const varden = filer.klassad.fakta?.varden;
     const nu = tolkaKlasser(rad.klasser, rad.ofargade_klasser);
     if (!varden?.length || !nu) return;
@@ -229,7 +250,9 @@
   }
 
   let visaRoll = $state<Roll>('klassad');
-  const roll = $derived<Roll>(rad.fil_kontinuerlig ? visaRoll : 'klassad');
+  /** En kontinuerlig karta utan klassad fil. */
+  const baraKontinuerlig = $derived(!rad.fil_klassad && !!rad.fil_kontinuerlig);
+  const roll = $derived<Roll>(baraKontinuerlig ? 'kontinuerlig' : rad.fil_kontinuerlig ? visaRoll : 'klassad');
 
   let bladdrare = $state<Roll | null>(null);
   async function stangBladdrare() {
@@ -269,11 +292,11 @@
   });
   // Originalet hittas inte, men kartan är publicerad med samma fil: de publicerade filerna räcker.
   const utanOriginal = (r: Roll) => filer[r].fakta?.finns === false && !!publiceradeFiler[r];
-  const saknadeOriginal = $derived((['klassad', 'kontinuerlig'] as const).filter((r) => (r === 'klassad' || rad.fil_kontinuerlig) && utanOriginal(r)));
+  const saknadeOriginal = $derived((['klassad', 'kontinuerlig'] as const).filter((r) => (r === 'klassad' ? rad.fil_klassad : rad.fil_kontinuerlig) && utanOriginal(r)));
   const saknasText = $derived(
     saknadeOriginal.length > 1
       ? 'Originalfilerna hittas'
-      : !rad.fil_kontinuerlig
+      : !rad.fil_kontinuerlig || !rad.fil_klassad
         ? 'Originalfilen hittas'
         : saknadeOriginal[0] === 'klassad'
           ? 'Den klassade originalfilen hittas'
@@ -432,7 +455,7 @@
     }
   }
 
-  const kanPublicera = $derived(kontrollerad && allaFel.length === 0 && !!rad.fil_klassad && !upptagen && laddat);
+  const kanPublicera = $derived(kontrollerad && allaFel.length === 0 && !!(rad.fil_klassad || rad.fil_kontinuerlig) && !upptagen && laddat);
   const rubrik = $derived(grund?.titel || grund?.id || 'Ny karta');
   const projekt = $derived([...new Set(andraRader.map((r) => r.projekt).filter((p): p is string => !!p))].sort((a, b) => a.localeCompare(b, 'sv')));
   const licenser = $derived([...new Set(andraRader.map((r) => r.licens).filter((p): p is string => !!p))]);
@@ -500,6 +523,12 @@
               Klassad karta{#if filer.klassad.fakta && filer.klassad.fakta.finns !== false}, {storlek(filer.klassad.fakta.bytes)}{/if}
               <span class="sokvag">{rad.fil_klassad.normalize('NFC')}</span>
             </div>
+          {:else if rad.fil_kontinuerlig}
+            <div class="filnamn">{filnamn(rad.fil_kontinuerlig)}</div>
+            <div class="filinfo">
+              Kontinuerlig karta, utan klasser{#if filer.kontinuerlig.fakta && filer.kontinuerlig.fakta.finns !== false}, {storlek(filer.kontinuerlig.fakta.bytes)}{/if}
+              <span class="sokvag">{rad.fil_kontinuerlig.normalize('NFC')}</span>
+            </div>
           {:else}
             <div class="filnamn">Ingen fil är vald.</div>
             <div class="filinfo">
@@ -511,11 +540,11 @@
           type="button"
           id="falt-fil_klassad"
           class="knapp"
-          class:primar={!rad.fil_klassad}
+          class:primar={!rad.fil_klassad && !rad.fil_kontinuerlig}
           class:ogiltig={felPerFalt.has('fil_klassad')}
           disabled={upptagen}
           aria-describedby={felPerFalt.has('fil_klassad') ? 'falt-fil_klassad-fel' : undefined}
-          onclick={() => (bladdrare = 'klassad')}>{rad.fil_klassad ? 'Byt fil' : 'Välj fil'}</button
+          onclick={() => (bladdrare = 'klassad')}>{rad.fil_klassad || rad.fil_kontinuerlig ? 'Byt fil' : 'Välj fil'}</button
         >
       </div>
       {#if felPerFalt.has('fil_klassad')}
@@ -530,7 +559,7 @@
           väljer du filen med Byt fil. Har du originalen kan du välja deras mapp under <a href={lank('installningar')}>Inställningar</a>.
         </p>
       {/if}
-      {#if rad.fil_kontinuerlig}
+      {#if rad.fil_kontinuerlig && rad.fil_klassad}
         <fieldset class="vaxla">
           <legend>Visa i kartan</legend>
           <label><input type="radio" name="visa-roll" value="klassad" bind:group={visaRoll} /> Klassad</label>
@@ -555,7 +584,7 @@
             fakta={filer[r].fakta}
             jobb={filer[r].korning.jobb}
             fel={filer[r].fel}
-            namn={r === 'kontinuerlig' ? 'den kontinuerliga filen' : rad.fil_kontinuerlig ? 'den klassade filen' : 'filen'}
+            namn={baraKontinuerlig || (r === 'klassad' && !rad.fil_kontinuerlig) ? 'filen' : r === 'kontinuerlig' ? 'den kontinuerliga filen' : 'den klassade filen'}
             extra={r === 'klassad' ? klasskontroll : []}
             onforsok={() => void filer[r].forsok(r === 'klassad' ? klasserUrFilen : undefined)}
           />
