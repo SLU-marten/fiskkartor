@@ -25,6 +25,8 @@ import {
   sammanstall,
   slaIhop,
   slaIhopModeller,
+  laggTillSomLager,
+  delaUt,
   visningsnamn,
   type Bedomning,
 } from '../../src/redigera/omgang';
@@ -300,6 +302,31 @@ describe('lager i en omgång', () => {
     // Samma nycklar för nästa art, så att lagren namnges en gång.
     const gadda = filer.map((x) => x.replace('abborre', 'gadda'));
     expect(gadda.map((x) => lagerNyckel(x, gadda))).toEqual(['binary', 'wmean', 'tre-klasser']);
+  });
+  it('användaren väljer själv: en annan karta blir lager, ett lager blir en egen karta, och valen grupperas inte om', () => {
+    const r = (fil: string, art: string, lagerfiler: string[] = []) => ({ ...nyRad(fil), forslag: { art }, lagerfiler });
+    const rader = [r('R/abborre_binary.tif', 'Abborre', ['R/abborre_wmean.tif']), r('X/helt_annat_namn.tif', 'Okänd'), r('R/gadda_binary.tif', 'Gädda')];
+    const ihop = laggTillSomLager(rader, 'R/abborre_binary.tif', 'X/helt_annat_namn.tif');
+    expect(ihop.map((x) => [x.fil, x.lagerfiler, !!x.fastaLager])).toEqual([
+      ['R/abborre_binary.tif', ['R/abborre_wmean.tif', 'X/helt_annat_namn.tif'], true],
+      ['R/gadda_binary.tif', [], false],
+    ]);
+    // Förslaget ändrar inte det användaren har valt.
+    expect(slaIhopModeller(ihop)).toEqual(ihop);
+    const ut = delaUt(ihop, 'R/abborre_binary.tif', 'R/abborre_wmean.tif');
+    expect(ut.map((x) => [x.fil, x.lagerfiler, !!x.fastaLager])).toEqual([
+      ['R/abborre_binary.tif', ['X/helt_annat_namn.tif'], true],
+      ['R/abborre_wmean.tif', [], true],
+      ['R/gadda_binary.tif', [], false],
+    ]);
+    // Den utdelade filen förblir en egen karta, och den förra kartan får ingen föreslagen kontinuerlig fil.
+    const utMedForslag = ut.map((x) => (x.fil === 'R/abborre_binary.tif' ? { ...x, forslag: { ...x.forslag, fil_kontinuerlig: 'R/abborre_wmean.tif' } } : { ...x, forslag: { art: 'Abborre' } }));
+    expect(slaIhopModeller(utMedForslag).map((x) => x.fil)).toEqual(['R/abborre_binary.tif', 'R/abborre_wmean.tif', 'R/gadda_binary.tif']);
+    expect(slaIhop(utMedForslag).map((x) => x.fil)).toEqual(['R/abborre_binary.tif', 'R/abborre_wmean.tif', 'R/gadda_binary.tif']);
+    expect(sammanstall({}, { ...utMedForslag[0], lagerfiler: [] }).rad.fil_kontinuerlig).toBeNull();
+    // Okända rader eller filer ändrar ingenting.
+    expect(laggTillSomLager(rader, 'R/finns_inte.tif', 'R/gadda_binary.tif')).toBe(rader);
+    expect(delaUt(rader, 'R/abborre_binary.tif', 'R/gadda_binary.tif')).toBe(rader);
   });
   it('lagrets namn och nyckel ur det som skiljer filen från modellens andra filer', () => {
     const filer = ['R/Abborre_ensemble_binary_d0-6m.tif', 'R/Abborre_ensemble_wmean_d0-6m.tif'];

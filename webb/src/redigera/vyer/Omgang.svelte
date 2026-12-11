@@ -72,7 +72,9 @@
     sammanstall,
     slaIhop,
     slaIhopModeller,
-    tomRadIOmgangen,
+    friForGruppering,
+    laggTillSomLager,
+    delaUt,
     visningsnamn,
     type Omgangsrad,
     type Radvy,
@@ -228,6 +230,20 @@
     return Object.fromEntries(Object.entries(j.resultat as MiniatyrResultat).map(([k, v]) => [filnyckel(k), v]));
   });
 
+  // Förslagen ur filnamnen för nya rader.
+  async function hamtaForslag(filer: string[]) {
+    if (!filer.length) return;
+    try {
+      const svar = await andra<{ forslag: Forslag[] }>('POST', '/api/forslag', { filer });
+      for (const s of svar.forslag) {
+        const r = omgang.rader.find((x) => filnyckel(x.fil) === filnyckel(s.fil));
+        if (r) Object.assign(r, franForslag(s));
+      }
+    } catch {
+      // Förslag är bara förslag.
+    }
+  }
+
   async function valjFiler(valda: string[]) {
     const unika = valda.filter((f, i) => valda.findIndex((g) => filnyckel(g) === filnyckel(f)) === i);
     const valdaNycklar = new Set(unika.map(filnyckel));
@@ -236,7 +252,7 @@
     // rader. Vill användaren ha varje fil som en egen karta blir alla filer egna rader.
     const behallna = new Set<string>();
     for (const r of omgang.rader) {
-      if (omgang.utanLager || tomRadIOmgangen(r) || !valdaNycklar.has(filnyckel(r.fil))) continue;
+      if (omgang.utanLager || friForGruppering(r) || !valdaNycklar.has(filnyckel(r.fil))) continue;
       for (const f of r.lagerfiler) if (valdaNycklar.has(filnyckel(f))) behallna.add(filnyckel(f));
     }
     const egna = unika.filter((f) => !behallna.has(filnyckel(f)));
@@ -249,17 +265,7 @@
     if (omgang.steg === 1) omgang.steg = 2;
     for (const f of unika) lasFakta(f);
     void gorMiniatyrer();
-    if (nya.length) {
-      try {
-        const svar = await andra<{ forslag: Forslag[] }>('POST', '/api/forslag', { filer: nya });
-        for (const s of svar.forslag) {
-          const r = omgang.rader.find((x) => filnyckel(x.fil) === filnyckel(s.fil));
-          if (r) Object.assign(r, franForslag(s));
-        }
-      } catch {
-        // Förslag är bara förslag.
-      }
-    }
+    await hamtaForslag(nya);
     // Filer från samma modell (binary och wmean för samma art) blir en karta med ett lager per fil. En fil
     // som är en annan rads kontinuerliga fil i en annan mapp blir ingen egen karta.
     omgang.rader = slaIhop(omgang.utanLager ? omgang.rader : slaIhopModeller(omgang.rader));
@@ -273,6 +279,8 @@
   const harLager = $derived(omgang.rader.some((r) => r.lagerfiler.length > 0));
   function bytLager(lager: boolean) {
     omgang.utanLager = !lager;
+    // Bocken gäller alla kartor: också de där filerna var valda för hand grupperas om (eller delas upp).
+    for (const r of omgang.rader) r.fastaLager = false;
     void valjFiler(allaFiler());
   }
 
@@ -437,6 +445,26 @@
   // ---- Den valda kartan ------------------------------------------------------------------------------
   const plats = $derived(vyer.findIndex((v) => v.nyckel === omgang.vald));
   const valdVy = $derived(plats >= 0 ? vyer[plats] : null);
+
+  // Användaren väljer själv vilka filer som hör ihop: en annan karta i omgången (inte ett sparat utkast)
+  // blir lager i den valda, eller ett lager blir en egen karta.
+  const andraKartor = $derived(
+    valdVy
+      ? vyer
+          .filter((v) => v.nyckel !== valdVy.nyckel && v.r.grund === null)
+          .map((v) => ({ nyckel: v.nyckel, namn: v.r.lagerfiler.length ? `${v.namn} (och ${v.r.lagerfiler.length} lager till)` : v.namn }))
+      : [],
+  );
+  function laggTillLager(fran: string) {
+    if (!valdVy) return;
+    omgang.rader = laggTillSomLager(omgang.rader, valdVy.nyckel, fran);
+  }
+  async function delaUtLager(fil: string) {
+    if (!valdVy) return;
+    omgang.rader = delaUt(omgang.rader, valdVy.nyckel, fil);
+    void gorMiniatyrer();
+    await hamtaForslag([fil]);
+  }
   function valj(n: string) {
     omgang.vald = n;
     faktako.forst(n);
@@ -864,6 +892,9 @@
         onoppna={() => (dialogOppen = true)}
         onforsok={() => valdVy && forsokFakta(valdVy.nyckel)}
         faktaFor={(fil) => omgang.fakta.get(filnyckel(fil)) ?? null}
+        andraKartor={andraKartor}
+        onlaggTill={laggTillLager}
+        ondelaUt={(fil) => void delaUtLager(fil)}
       />
     </aside>
   </div>

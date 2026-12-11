@@ -570,6 +570,19 @@ test('filer från samma modell blir en karta med ett lager per fil, med namn och
   await expect(page.getByRole('table').locator('tbody tr')).toHaveCount(2);
   await expect(raden(page, 'Kolja_ensemble')).toContainText('3 lager: Lämpligt område, Osäkerhet, Sannolikhet');
 
+  // Förslaget är bara ett förslag: ett lager blir en egen karta, och en annan fil i omgången blir lager.
+  await raden(page, 'Kolja_ensemble').getByRole('button', { name: /större/ }).click();
+  const filerIKartan = vald(page).getByRole('region', { name: 'Filer i kartan' });
+  await expect(filerIKartan.getByRole('listitem')).toHaveCount(3);
+  await filerIKartan.getByRole('button', { name: 'Gör Kolja_ensemble_sd.tif till en egen karta' }).click();
+  await expect(page.getByRole('table').locator('tbody tr')).toHaveCount(3);
+  await expect(raden(page, 'Kolja_ensemble_binary')).toContainText('2 lager: Lämpligt område, Sannolikhet');
+  await expect(raden(page, 'Kolja_ensemble_sd')).not.toContainText('lager');
+  await vald(page).getByLabel('Lägg till en annan fil i omgången som lager').selectOption({ label: 'Kolja_ensemble_sd.tif' });
+  await vald(page).getByRole('button', { name: 'Lägg till som lager' }).click();
+  await expect(page.getByRole('table').locator('tbody tr')).toHaveCount(2);
+  await expect(raden(page, 'Kolja_ensemble')).toContainText('3 lager: Lämpligt område, Sannolikhet, Osäkerhet');
+
   await expect(fot(page)).toContainText('2 klara');
   await fot(page).getByRole('button', { name: 'Publicera 2 kartor' }).click();
   await expect.poll(() => r!.fragor('PUT').length).toBe(2);
