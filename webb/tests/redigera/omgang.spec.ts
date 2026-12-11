@@ -517,12 +517,13 @@ test('en kontinuerlig fil blir en kontinuerlig karta utan klasser och sparas som
 });
 
 test('filer från samma modell blir en karta med ett lager per fil, med namn och färgskala som användaren väljer', async ({ page }) => {
-  // Två arter med tre filer var: klassad (0/1), sannolikhet och osäkerhet med helt andra värden.
-  const filer = ['Torsk', 'Kolja'].flatMap((a) => ['binary', 'sd', 'wmean'].map((d) => `${a}_ensemble_${d}_d0-6m.tif`));
+  // Två arter med tre filer var: klassad (0/1), sannolikhet och osäkerhet med helt andra värden. Filen med
+  // osäkerheten har ett annat namn än de andra två, men samma art: den blir ändå ett lager.
+  const filer = ['Torsk', 'Kolja'].flatMap((a) => [`${a}_ensemble_binary_d0-6m.tif`, `${a}_ensemble_sd.tif`, `${a}_ensemble_wmean_d0-6m.tif`]);
   const fakta = (f: string): Filfakta =>
     f.includes('wmean')
       ? { ...FAKTA, varden: null, min: 0.001, max: 0.92, nodata: null }
-      : f.includes('_sd_')
+      : f.includes('_sd')
         ? { ...FAKTA, varden: null, min: -3.5, max: 240, nodata: null }
         : { ...FAKTA, varden: [0, 1], min: 0, max: 1 };
   await oppna(page, { 'POST /api/publicera': { jobb: 'p1' }, ...jobbForlopp('p1', [{ tillstand: 'klar', typ: 'publicera', andel: 1, resultat: [] }]) }, filer, fakta);
@@ -569,6 +570,19 @@ test('filer från samma modell blir en karta med ett lager per fil, med namn och
   await expect(page.getByRole('table').locator('tbody tr')).toHaveCount(2);
   await expect(raden(page, 'Kolja_ensemble')).toContainText('3 lager: Lämpligt område, Osäkerhet, Sannolikhet');
 
+  // Förslaget är bara ett förslag: ett lager blir en egen karta, och en annan fil i omgången blir lager.
+  await raden(page, 'Kolja_ensemble').getByRole('button', { name: /större/ }).click();
+  const filerIKartan = vald(page).getByRole('region', { name: 'Filer i kartan' });
+  await expect(filerIKartan.getByRole('listitem')).toHaveCount(3);
+  await filerIKartan.getByRole('button', { name: 'Gör Kolja_ensemble_sd.tif till en egen karta' }).click();
+  await expect(page.getByRole('table').locator('tbody tr')).toHaveCount(3);
+  await expect(raden(page, 'Kolja_ensemble_binary')).toContainText('2 lager: Lämpligt område, Sannolikhet');
+  await expect(raden(page, 'Kolja_ensemble_sd')).not.toContainText('lager');
+  await vald(page).getByLabel('Lägg till en annan fil i omgången som lager').selectOption({ label: 'Kolja_ensemble_sd.tif' });
+  await vald(page).getByRole('button', { name: 'Lägg till som lager' }).click();
+  await expect(page.getByRole('table').locator('tbody tr')).toHaveCount(2);
+  await expect(raden(page, 'Kolja_ensemble')).toContainText('3 lager: Lämpligt område, Sannolikhet, Osäkerhet');
+
   await expect(fot(page)).toContainText('2 klara');
   await fot(page).getByRole('button', { name: 'Publicera 2 kartor' }).click();
   await expect.poll(() => r!.fragor('PUT').length).toBe(2);
@@ -577,7 +591,7 @@ test('filer från samma modell blir en karta med ett lager per fil, med namn och
   const lager = JSON.parse(torsk.lager!) as Record<string, unknown>[];
   expect(lager.map((l) => [l.id, l.namn, l.typ, l.fil, l.palett ?? null])).toEqual([
     ['binary', 'Lämpligt område', 'klassad', sokvag('Torsk_ensemble_binary_d0-6m.tif'), null],
-    ['sd', 'Osäkerhet', 'kontinuerlig', sokvag('Torsk_ensemble_sd_d0-6m.tif'), 'lila'],
+    ['sd', 'Osäkerhet', 'kontinuerlig', sokvag('Torsk_ensemble_sd.tif'), 'lila'],
     ['wmean', 'Sannolikhet', 'kontinuerlig', sokvag('Torsk_ensemble_wmean_d0-6m.tif'), 'skog'],
   ]);
   expect(lager[0]).toMatchObject({ klasser: '0=Inte lämpligt;1=Lämpligt', ofargade_klasser: '0' });

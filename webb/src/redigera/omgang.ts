@@ -32,6 +32,11 @@ export type Omgangsrad = {
    * Tom för en karta med en fil.
    */
   lagerfiler: string[];
+  /**
+   * Användaren har själv valt kartans filer (Lägg till som lager, Gör till egen karta): raden grupperas
+   * inte om när filerna väljs igen.
+   */
+  fastaLager?: boolean;
   /** Raden som den sparades senast (grund för nästa sparning), null för en ny rad. */
   grund: Rad | null;
   status: Status | null;
@@ -119,6 +124,11 @@ export function sammanstall(
       kalla.ofargade_klasser = k;
     }
   }
+  // Har användaren valt kartans filer själv följer ingen föreslagen kontinuerlig fil med.
+  if (r.fastaLager && kalla.fil_kontinuerlig === 'forslag') {
+    rad.fil_kontinuerlig = null;
+    delete kalla.fil_kontinuerlig;
+  }
   const art = arter(rad.art);
   for (const f of ARTENS_FALT) {
     if (kalla[f] === 'excel' || kalla[f] === 'egen' || !har(art[f])) continue;
@@ -166,16 +176,44 @@ export function sammanstall(
 }
 
 export const tomRadIOmgangen = (r: Omgangsrad) => !Object.keys(r.egna).length && !Object.keys(r.excel).length && r.grund === null;
+/** En rad som verktyget får gruppera: inget inskrivet och inga filer som användaren har valt själv. */
+export const friForGruppering = (r: Omgangsrad) => tomRadIOmgangen(r) && !r.fastaLager;
 
 /**
- * Raderna med filerna från samma modell ihopslagna (grupperaModeller): gruppens första rad får de andras
- * filer som lager, och deras rader försvinner. Filer vars förslag ur filnamnet ger olika titel, art,
- * livsstadium, område eller år är olika kartor. En rad med något inskrivet, värden ur en tabell eller ett
- * sparat utkast slås aldrig ihop med en annan.
+ * Lägger raden `fran`:s filer (filen och dess lager) som lager i raden `till`; raden `fran` försvinner.
+ * Användarens val: ingen av raderna grupperas om. Raderna anges med filnyckel.
+ */
+export function laggTillSomLager(rader: Omgangsrad[], till: string, fran: string): Omgangsrad[] {
+  const f = rader.find((r) => filnyckel(r.fil) === fran);
+  if (!f || fran === till || !rader.some((r) => filnyckel(r.fil) === till)) return rader;
+  return rader
+    .filter((r) => r !== f)
+    .map((r) => (filnyckel(r.fil) === till ? { ...r, lagerfiler: [...r.lagerfiler, f.fil, ...f.lagerfiler], fastaLager: true } : r));
+}
+
+/**
+ * Gör filen `fil` (ett av radens lager) till en egen karta, direkt efter raden. Användarens val: ingen av
+ * raderna grupperas om. Den nya raden har inga förslag än (POST /api/forslag).
+ */
+export function delaUt(rader: Omgangsrad[], rad: string, fil: string): Omgangsrad[] {
+  const i = rader.findIndex((r) => filnyckel(r.fil) === rad);
+  if (i < 0 || !rader[i].lagerfiler.some((x) => filnyckel(x) === filnyckel(fil))) return rader;
+  const kvar = { ...rader[i], lagerfiler: rader[i].lagerfiler.filter((x) => filnyckel(x) !== filnyckel(fil)), fastaLager: true };
+  const egen = { ...nyRad(rader[i].lagerfiler.find((x) => filnyckel(x) === filnyckel(fil))!), fastaLager: true };
+  return [...rader.slice(0, i), kvar, egen, ...rader.slice(i + 1)];
+}
+
+/**
+ * Raderna med filerna från samma modell ihopslagna (grupperaModeller), som ett förslag: gruppens första
+ * rad får de andras filer som lager, och deras rader försvinner. Rader där användaren har valt filerna
+ * själv (fastaLager) rörs inte. Filer vars förslag ur filnamnet ger samma titel, art,
+ * livsstadium, område och år är samma karta; en fil utan förslag på art är en egen karta. En rad med
+ * något inskrivet, värden ur en tabell eller ett sparat utkast slås aldrig ihop med en annan.
  */
 export function slaIhopModeller(rader: Omgangsrad[]): Omgangsrad[] {
-  const lediga = rader.filter(tomRadIOmgangen);
-  const karta = (r: Omgangsrad) => JSON.stringify((['titel', 'art', 'livsstadium', 'omrade', 'ar'] as const).map((f) => r.forslag[f] ?? null));
+  const lediga = rader.filter(friForGruppering);
+  const karta = (r: Omgangsrad) =>
+    r.forslag.art ? JSON.stringify((['titel', 'art', 'livsstadium', 'omrade', 'ar'] as const).map((f) => r.forslag[f] ?? null)) : null;
   const grupper = grupperaModeller(lediga.map((r) => ({ fil: r.fil, karta: karta(r) })));
   const forsta = new Map<string, string[]>();
   const borta = new Set<string>();
@@ -186,7 +224,7 @@ export function slaIhopModeller(rader: Omgangsrad[]): Omgangsrad[] {
   }
   return rader
     .filter((r) => !borta.has(filnyckel(r.fil)))
-    .map((r) => (forsta.has(filnyckel(r.fil)) ? { ...r, lagerfiler: forsta.get(filnyckel(r.fil))! } : tomRadIOmgangen(r) ? { ...r, lagerfiler: [] } : r));
+    .map((r) => (forsta.has(filnyckel(r.fil)) ? { ...r, lagerfiler: forsta.get(filnyckel(r.fil))! } : friForGruppering(r) ? { ...r, lagerfiler: [] } : r));
 }
 
 /**
@@ -197,14 +235,15 @@ export function slaIhopModeller(rader: Omgangsrad[]): Omgangsrad[] {
 export function slaIhop(rader: Omgangsrad[]): Omgangsrad[] {
   const kont = new Map<string, string>();
   for (const r of rader) {
-    // En modell med lager använder inte förslaget på en kontinuerlig fil.
-    if (r.lagerfiler.length) continue;
+    // En modell med lager, eller filer som användaren har valt själv, använder inte förslaget på en
+    // kontinuerlig fil.
+    if (r.lagerfiler.length || r.fastaLager) continue;
     const k = 'fil_kontinuerlig' in r.egna ? r.egna.fil_kontinuerlig : r.forslag.fil_kontinuerlig;
     if (k) kont.set(filnyckel(k), filnyckel(r.fil));
   }
   return rader.filter((r) => {
     const agare = kont.get(filnyckel(r.fil));
-    return !(agare && agare !== filnyckel(r.fil) && tomRadIOmgangen(r));
+    return !(agare && agare !== filnyckel(r.fil) && friForGruppering(r));
   });
 }
 

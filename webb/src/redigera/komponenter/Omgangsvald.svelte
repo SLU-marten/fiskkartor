@@ -9,6 +9,10 @@
   // kontinuerlig fil, och "Lager som visas" väljer vilket lager förhandsvisningen visar. Valet följer med
   // till nästa karta när den har ett lager med samma id, så att det går att bläddra mellan arterna i samma
   // lager.
+  //
+  // "Filer i kartan" visar kartans filer. Verktyget föreslår vilka filer som hör ihop, men användaren väljer:
+  // "Gör till egen karta" tar ut ett lager ur kartan, och "Lägg till som lager" flyttar in en annan karta i
+  // omgången (med dess lager) som lager i den här.
   import type { Jobb, KatalogKolumn } from '../api';
   import { Fillage } from '../fillage.svelte';
   import { crsText, ETIKETT, klasstext, tolkaKlasser } from '../kartrad';
@@ -33,8 +37,17 @@
     onforsok: () => void;
     /** Fakta om en annan fil i omgången (kartans övriga lager). */
     faktaFor?: (fil: string) => Faktapost | null;
+    /** De andra kartorna i omgången som går att lägga till som lager: radens nyckel och namn. */
+    andraKartor?: { nyckel: string; namn: string }[];
+    onlaggTill?: (fran: string) => void;
+    ondelaUt?: (fil: string) => void;
   };
-  let { vy, plats, antal, fakta, faktajobb, upptagen, onforeg, onnast, onoppna, onforsok, faktaFor = () => null }: Props = $props();
+  let {
+    vy, plats, antal, fakta, faktajobb, upptagen, onforeg, onnast, onoppna, onforsok, faktaFor = () => null, andraKartor = [], onlaggTill, ondelaUt,
+  }: Props = $props();
+  let laggTill = $state('');
+  const filnamn = (f: string) => filnyckel(f).split('/').pop() ?? f;
+  const lagretFor = (f: string) => lager.find((l) => l.fil && filnyckel(l.fil) === filnyckel(f)) ?? null;
 
   const lager = $derived(vy ? (tolkaLager(vy.rad.lager) ?? []) : []);
   let valtLager = $state<string | null>(null);
@@ -135,6 +148,41 @@
     />
   {/if}
   {#if vy}
+    <section class="filer" aria-labelledby="omgang-filer">
+      <h3 id="omgang-filer">Filer i kartan</h3>
+      <ul>
+        {#each [vy.r.fil, ...vy.r.lagerfiler] as f, i (filnyckel(f))}
+          {@const l = lagretFor(f)}
+          <li>
+            <span class="filnamn">{filnamn(f)}</span>
+            {#if l}<span class="lagernamn">Lager: {l.namn || l.id}</span>{/if}
+            {#if i > 0 && ondelaUt}
+              <button type="button" class="lank" disabled={upptagen} aria-label="Gör {filnamn(f)} till en egen karta" onclick={() => ondelaUt(f)}>Gör till egen karta</button>
+            {/if}
+          </li>
+        {/each}
+      </ul>
+      {#if andraKartor.length && onlaggTill}
+        <div class="laggtill">
+          <label for="omgang-laggtill">Lägg till en annan fil i omgången som lager</label>
+          <div class="rad">
+            <select id="omgang-laggtill" bind:value={laggTill} disabled={upptagen}>
+              <option value="">Välj fil</option>
+              {#each andraKartor as a (a.nyckel)}<option value={a.nyckel}>{a.namn}</option>{/each}
+            </select>
+            <button
+              type="button"
+              class="knapp"
+              disabled={!laggTill || upptagen}
+              onclick={() => {
+                onlaggTill(laggTill);
+                laggTill = '';
+              }}>Lägg till som lager</button
+            >
+          </div>
+        </div>
+      {/if}
+    </section>
     <dl>
       {#each poster as post (post.etikett)}
         <div>
@@ -222,6 +270,56 @@
     color: var(--text);
     font: inherit;
     font-size: 0.95rem;
+  }
+  .filer h3 {
+    margin: 0 0 6px;
+    font-size: 0.95rem;
+    font-weight: 500;
+  }
+  .filer ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .filer li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 10px;
+    padding: 5px 0;
+    border-bottom: 1px solid var(--sida);
+    font-size: 0.875rem;
+  }
+  .filnamn {
+    overflow-wrap: anywhere;
+  }
+  .lagernamn {
+    color: var(--dampad);
+  }
+  .filer li .lank {
+    margin-left: auto;
+  }
+  .laggtill {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-top: 10px;
+    font-size: 0.875rem;
+  }
+  .laggtill .rad {
+    display: flex;
+    gap: 8px;
+  }
+  .laggtill select {
+    flex: 1;
+    min-width: 0;
+    min-height: 36px;
+    padding: 5px 10px;
+    border: 1px solid var(--kant);
+    border-radius: 4px;
+    background: var(--yta);
+    color: var(--text);
+    font: inherit;
   }
   .tom {
     margin: 0;
