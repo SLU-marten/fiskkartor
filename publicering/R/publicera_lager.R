@@ -11,14 +11,26 @@
   ut
 }
 
-# Lagrets text i versionen: namn, enhet, färgskala och klasser. Ändras de räcker det att skriva om
-# metadata, filerna är desamma.
+# Lagrets text i versionen: namn, färgskala, enhet och klasser. Ändras de räcker det att skriva om
+# metadata, filerna är desamma (utom när enheten går till eller från sannolikhet, se .lagrets_roll()).
 .lager_textfalt <- function(l, klasser) {
-  bas <- list(id = l$id, namn = l$namn, namn_en = if (is.na(l$namn_en)) l$namn else l$namn_en, typ = l$typ)
+  bas <- list(id = l$id, namn = l$namn, namn_en = if (is.na(l$namn_en)) l$namn else l$namn_en, typ = l$typ,
+              palett = if (is.na(l$palett)) "hav" else l$palett)
   if (identical(l$typ, "klassad")) return(c(bas, list(klasser = .klasser_json(klasser))))
-  c(bas, list(enhet = if (is.na(l$enhet)) "sannolikhet" else l$enhet,
-              palett = if (is.na(l$palett)) "hav" else l$palett))
+  c(bas, list(enhet = .lagrets_enhet(l)))
 }
+
+.lagrets_enhet <- function(l) if (is.na(l$enhet)) "sannolikhet" else l$enhet
+
+# Hur lagrets fil skrivs (skriv_cog): klassad, kontinuerlig (sannolikhet 0–1, uint16) eller varde (andra
+# värden, float32 med källans värden).
+.lagrets_roll <- function(l) {
+  if (identical(l$typ, "klassad")) return("klassad")
+  if (identical(.lagrets_enhet(l), "sannolikhet")) "kontinuerlig" else "varde"
+}
+
+# Skalan i katalog.json för ett lager som skrivs med rollen roll: lagrat värde / skala = värdet.
+.lagrets_skala <- function(roll) c(klassad = NA_integer_, kontinuerlig = 1000L, varde = 1L)[[roll]]
 
 # Förbereder versionsmappen v<n>: en mapp som metadata.json pekar på är publicerad och skrivs aldrig om;
 # en mapp från en avbruten körning tas bort. Ger den relativa sökvägen.
@@ -52,17 +64,19 @@
     fil <- paste0(l$id, ".tif")
     if (l$typ == "klassad") {
       cog <- skriv_cog(kallor[[i]], file.path(mapp, fil), "klassad", klasser = klasser[[i]])
-      c(.lager_textfalt(l, klasser[[i]])[c("id", "namn", "namn_en", "typ")],
+      text <- .lager_textfalt(l, klasser[[i]])
+      c(text[c("id", "namn", "namn_en", "typ")],
         .fil_post(paste(rel, fil, sep = "/"), cog, .vy3006(cog, mapp, rel, fil, "klassad")),
-        list(klasser = .klasser_json(klasser[[i]])))
+        list(palett = text$palett, klasser = text$klasser))
     } else {
+      roll <- .lagrets_roll(l)
       skala <- if (is.na(l$skala_kalla)) NA_integer_ else as.integer(l$skala_kalla)
-      cog <- skriv_cog(kallor[[i]], file.path(mapp, fil), "kontinuerlig", skala_kalla = skala)
-      st <- statistik(file.path(mapp, fil), "kontinuerlig")
+      cog <- skriv_cog(kallor[[i]], file.path(mapp, fil), roll, skala_kalla = skala)
+      st <- statistik(file.path(mapp, fil), roll)
       text <- .lager_textfalt(l, NULL)
       c(text[c("id", "namn", "namn_en", "typ")],
-        .fil_post(paste(rel, fil, sep = "/"), cog, .vy3006(cog, mapp, rel, fil, "kontinuerlig")),
-        list(skala = 1000L, enhet = text$enhet, palett = text$palett,
+        .fil_post(paste(rel, fil, sep = "/"), cog, .vy3006(cog, mapp, rel, fil, roll)),
+        list(skala = .lagrets_skala(roll), enhet = text$enhet, palett = text$palett,
              min = st$min, max = st$max, p2 = st$p2, p98 = st$p98))
     }
   })
@@ -112,8 +126,12 @@
         .version_format(akt) >= .cog_format()) {
       akt_sha <- vapply(gamla[j], function(g) g$kallaSha256, "")
       akt_typ <- vapply(gamla[j], function(g) g$typ, "")
+      # Ett kontinuerligt lager som byter mellan sannolikhet och andra värden skrivs på ett annat sätt.
+      akt_skala <- vapply(gamla[j], function(g) if (is.null(g$skala)) NA_integer_ else as.integer(g$skala), 1L)
+      ny_skala <- vapply(seq_len(nrow(lager)), function(k) .lagrets_skala(.lagrets_roll(lager[k, , drop = FALSE])), 1L)
       sha_jmf <- ifelse(finns, sha, akt_sha)
-      if (identical(unname(sha_jmf), unname(akt_sha)) && identical(akt_typ, lager$typ)) {
+      if (identical(unname(sha_jmf), unname(akt_sha)) && identical(akt_typ, lager$typ) &&
+          identical(akt_skala, ny_skala)) {
         ny_version <- FALSE
         nya <- lapply(seq_len(nrow(lager)), function(k) {
           g <- gamla[[j[k]]]

@@ -7,7 +7,8 @@ lagermiljo <- function() {
   file.copy(testraster(c(0, 5, 10)), file.path(rot, "abborre_klass.tif"))
   file.copy(testraster(seq(0.001, 0.02, length.out = 400), typ = "FLT4S", nodata = NaN),
             file.path(rot, "abborre_wmean.tif"))
-  file.copy(testraster(seq(0, 0.3, length.out = 400), typ = "FLT4S", nodata = NaN),
+  # Osäkerheten har värden långt utanför 0–1000 (och negativa): de publiceras som de är.
+  file.copy(testraster(seq(-5, 2500, length.out = 400), typ = "FLT4S", nodata = NaN),
             file.path(rot, "abborre_sd.tif"))
   lager <- data.frame(
     id = c("binar", "tre-klasser", "sannolikhet", "osakerhet"),
@@ -19,7 +20,7 @@ lagermiljo <- function() {
     ofargade_klasser = c("0", "0", NA, NA),
     enhet = c(NA, NA, "sannolikhet", "standardavvikelse"),
     skala_kalla = NA_character_,
-    palett = c(NA, NA, "hav", "osakerhet"),
+    palett = c(NA, "skog", "hav", "lila"),
     stringsAsFactors = FALSE)
   df <- testrad(id = "abborre", titel = "Abborre", projekt = "Kust", fil_klassad = NA_character_,
                 lager = lager_text(lager))
@@ -93,9 +94,19 @@ test_that("en karta med fyra lager publiceras med en fil per lager och en giltig
   expect_identical(v$lager[[1]]$fil, "kartor/kust/abborre/v1/binar.tif")
   expect_true(all(file.exists(file.path(m$mal$mapp, vapply(v$lager, function(l) l$fil, "")))))
   expect_identical(vapply(v$lager[[1]]$klasser, function(k) k$namn, ""), c("Ej viktigt område", "Viktigt område"))
-  expect_identical(v$lager[[4]]$palett, "osakerhet")
+  expect_identical(v$lager[[4]]$palett, "lila")
+  expect_identical(v$lager[[2]]$palett, "skog")
+  expect_identical(v$lager[[1]]$palett, "hav")
   expect_identical(v$lager[[4]]$enhet, "standardavvikelse")
-  expect_equal(v$lager[[4]]$max, 0.3)
+  # Sannolikheten lagras som uint16 × 1000, osäkerheten med sina egna värden som float32.
+  expect_identical(v$lager[[3]]$skala, 1000L)
+  expect_equal(v$lager[[3]]$max, 0.02)
+  expect_identical(v$lager[[4]]$skala, 1L)
+  expect_equal(v$lager[[4]]$min, -5)
+  expect_equal(v$lager[[4]]$max, 2500)
+  sd <- terra::rast(file.path(m$mal$mapp, v$lager[[4]]$fil))
+  expect_identical(terra::datatype(sd), "FLT4S")
+  expect_equal(terra::global(sd, "max", na.rm = TRUE)$max, 2500)
   expect_true(schema_giltig(file.path(m$mal$mapp, "katalog", "katalog.json")))
   expect_identical(lpub(m)$status, "oförändrad")
 })
@@ -123,6 +134,14 @@ test_that("nya namn och ordning ändrar bara texten, en ny fil eller ett nytt la
   expect_identical(res$version, 2L)
   expect_length(lpost(m)$versioner[[2]]$lager, 3)
   expect_length(lpost(m)$versioner[[1]]$lager, 4)
+
+  # Sannolikhet som byter till en annan enhet skrivs om (float32 i stället för uint16): ny version.
+  landra(m, function(l) { l$enhet[l$id == "sannolikhet"] <- "index"; l })
+  res <- lpub(m)
+  expect_identical(res$version, 3L)
+  ny <- Filter(function(l) l$id == "sannolikhet", lpost(m)$versioner[[3]]$lager)[[1]]
+  expect_identical(ny$skala, 1L)
+  expect_equal(ny$max, 0.02)
 })
 
 test_that("en karta i den äldre formen som får lager blir en ny version i lagerformen", {

@@ -296,16 +296,26 @@ skriv_om_visningskopior <- function(mal) {
   antal <- 0L
   for (id in names(kartor)) {
     k <- kartor[[id]]
+    kopia <- function(f, roll) {
+      original <- file.path(mal$mapp, f$fil)
+      upp <- .upplosning_vy3006(terra::rast(original), as.integer(f$epsg))
+      vy <- .skriv_vy3006(original, file.path(mal$mapp, f$vy3006$fil), roll, upp)
+      antal <<- antal + 1L
+      f$vy3006$sha256 <- vy$sha256
+      f$vy3006$bytes <- vy$bytes
+      f
+    }
     for (i in seq_along(k$versioner)) {
       for (roll in c("klassad", "kontinuerlig")) {
         f <- k$versioner[[i]][[roll]]
         if (is.null(f) || is.null(f$vy3006)) next
-        original <- file.path(mal$mapp, f$fil)
-        upp <- .upplosning_vy3006(terra::rast(original), as.integer(f$epsg))
-        vy <- .skriv_vy3006(original, file.path(mal$mapp, f$vy3006$fil), roll, upp)
-        k$versioner[[i]][[roll]]$vy3006$sha256 <- vy$sha256
-        k$versioner[[i]][[roll]]$vy3006$bytes <- vy$bytes
-        antal <- antal + 1L
+        k$versioner[[i]][[roll]] <- kopia(f, roll)
+      }
+      for (j in seq_along(k$versioner[[i]]$lager)) {
+        f <- k$versioner[[i]]$lager[[j]]
+        if (is.null(f$vy3006)) next
+        roll <- if (f$typ == "klassad") "klassad" else if (identical(as.integer(f$skala), 1L)) "varde" else "kontinuerlig"
+        k$versioner[[i]]$lager[[j]] <- kopia(f, roll)
       }
     }
     kartor[[id]] <- k

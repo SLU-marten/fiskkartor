@@ -15,7 +15,9 @@ COG_FORMAT <- 2L
 .COG_ALTERNATIV <- list(
   klassad = c("COMPRESS=DEFLATE", "BLOCKSIZE=512", "BIGTIFF=IF_SAFER", "OVERVIEWS=FORCE_USE_EXISTING"),
   kontinuerlig = c("COMPRESS=DEFLATE", "PREDICTOR=STANDARD", "BLOCKSIZE=512", "BIGTIFF=IF_SAFER",
-                   "OVERVIEW_RESAMPLING=AVERAGE")
+                   "OVERVIEW_RESAMPLING=AVERAGE"),
+  varde = c("COMPRESS=DEFLATE", "PREDICTOR=FLOATING_POINT", "BLOCKSIZE=512", "BIGTIFF=IF_SAFER",
+            "OVERVIEW_RESAMPLING=AVERAGE")
 )
 
 # Lägger in färdiga översiktsnivåer i en VRT som <Overview>-element.
@@ -42,12 +44,13 @@ COG_FORMAT <- 2L
 }
 
 #' Skriver ett raster som redan är på portalens skala som COG: klassat uint8 med nodata 255 och
-#' MAX-översikter, kontinuerligt uint16 (värde × 1000) med nodata 65535 och AVERAGE-översikter.
+#' MAX-översikter, kontinuerligt uint16 (värde × 1000) med nodata 65535 och AVERAGE-översikter, värde
+#' float32 med nodata NaN och AVERAGE-översikter.
 #' Rastret skrivs först som vanlig GeoTIFF i en arbetsmapp; GDAL gör sedan COG-filen. Klassade
 #' nivåer tas in via en VRT med <Overview>-element och OVERVIEWS=FORCE_USE_EXISTING
 #' (terra::writeRaster från VRT:n tappar översikterna). Resultatet skrivs till en tillfällig fil
 #' i målmappen och byter namn sist, så ett avbrott lämnar aldrig en halvskriven fil.
-.skriv_portal_cog <- function(r, mal, roll = c("klassad", "kontinuerlig")) {
+.skriv_portal_cog <- function(r, mal, roll = c("klassad", "kontinuerlig", "varde")) {
   roll <- match.arg(roll)
   arbete <- tempfile("oversikter")
   dir.create(arbete)
@@ -57,8 +60,9 @@ COG_FORMAT <- 2L
 
   bas <- file.path(arbete, "niva0.tif")
   klassad <- roll == "klassad"
-  terra::writeRaster(r, bas, datatype = if (klassad) "INT1U" else "INT2U",
-                     NAflag = if (klassad) 255 else 65535, gdal = .ARBETSFIL, progress = 0)
+  terra::writeRaster(r, bas, datatype = c(klassad = "INT1U", kontinuerlig = "INT2U", varde = "FLT4S")[[roll]],
+                     NAflag = c(klassad = 255, kontinuerlig = 65535, varde = NaN)[[roll]], gdal = .ARBETSFIL,
+                     progress = 0)
   kalla <- bas
   if (klassad) {
     nivaer <- .max_nivaer(bas, arbete)

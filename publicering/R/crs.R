@@ -98,7 +98,7 @@ kalla_skala <- function(min, max, skala_kalla = NA_integer_) {
 
 #' Kontrollerar en rasterfil inför publicering. Ger svenska felmeddelanden som börjar med
 #' filens sökväg, eller `character(0)`. Läser värden blockvis (global, unique), aldrig hela rastret.
-validera_raster <- function(sokvag, roll = c("klassad", "kontinuerlig"), klasser = NULL,
+validera_raster <- function(sokvag, roll = c("klassad", "kontinuerlig", "varde"), klasser = NULL,
                             skala_kalla = NA_integer_) {
   .kontrollera_raster(sokvag, match.arg(roll), klasser, skala_kalla)$fel
 }

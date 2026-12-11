@@ -5,7 +5,12 @@
 #   [{"id":"binar","namn":"Binär","namn_en":"Binary","typ":"klassad","fil":"D:/.../abborre_binary.tif",
 #     "klasser":"0=Ej viktigt område;1=Viktigt område","ofargade_klasser":"0"},
 #    {"id":"sannolikhet","namn":"Sannolikhet","namn_en":"Probability","typ":"kontinuerlig",
-#     "fil":"D:/.../abborre_wmean.tif","enhet":"sannolikhet","palett":"hav"}]
+#     "fil":"D:/.../abborre_wmean.tif","enhet":"sannolikhet","palett":"hav"},
+#    {"id":"osakerhet","namn":"Osäkerhet","namn_en":"Uncertainty","typ":"kontinuerlig",
+#     "fil":"D:/.../abborre_sd.tif","enhet":"standardavvikelse","palett":"lila"}]
+#
+# Ett kontinuerligt lager med enheten "sannolikhet" (standard) har värden 0–1 eller 0–1000. Med en annan
+# enhet kan värdena vara vad som helst; de publiceras som de är (float32) och färgas mellan min och max.
 #
 # En rad utan `lager` har lagren i de äldre kolumnerna: fil_klassad (lagret "klassad") och
 # fil_kontinuerlig (lagret "kontinuerlig"). Båda formerna går att publicera.
@@ -14,8 +19,9 @@
 LAGER_FALT <- c("id", "namn", "namn_en", "typ", "fil", "klasser", "ofargade_klasser", "enhet",
                 "skala_kalla", "palett")
 
-#' Färgskalor för kontinuerliga lager: havsskalan (sannolikhet) och en egen för osäkerhet.
-LAGER_PALETTER <- c("hav", "osakerhet")
+#' Färgskalorna som ett lager kan ha (samma som webbplatsens PALETTER i webb/src/karta/stil.ts). Hav är
+#' standard.
+LAGER_PALETTER <- c("hav", "skog", "varme", "lila", "gra", "viridis")
 
 # Kolumnerna som beskriver lager i en rad utan `lager`. De ska vara tomma när `lager` är ifylld.
 .GAMLA_LAGERKOLUMNER <- c("fil_klassad", "fil_kontinuerlig", "skala_kalla", "klasser", "ofargade_klasser", "enhet")
@@ -141,7 +147,7 @@ radernas_kallfiler <- function(df) {
       lf <- c(lf, sprintf("skala_kalla måste vara 1 eller 1000, inte '%s'", l$skala_kalla[i]))
     }
     if (!is.na(l$palett[i]) && !l$palett[i] %in% LAGER_PALETTER) {
-      lf <- c(lf, sprintf("palett måste vara %s, inte '%s'", paste(LAGER_PALETTER, collapse = " eller "), l$palett[i]))
+      lf <- c(lf, sprintf("palett måste vara en av %s, inte '%s'", paste(LAGER_PALETTER, collapse = ", "), l$palett[i]))
     }
     if (length(lf)) fel <- c(fel, paste0(namn, ": ", lf))
   }

@@ -56,12 +56,13 @@
       "allOf": [{ "$ref": "#/$defs/fil" }],
       "required": ["skala", "enhet", "min", "max", "p2", "p98"],
       "properties": {
-        "skala": { "const": 1000 },
+        "skala": { "enum": [1, 1000] },
         "enhet": { "type": "string" },
         "min": { "type": "number" }, "max": { "type": "number" },
         "p2": { "type": "number" }, "p98": { "type": "number" }
       }
     },
+    "palett": { "enum": ["hav", "skog", "varme", "lila", "gra", "viridis"] },
     "lagerText": {
       "type": "object",
       "required": ["id", "namn", "namn_en", "typ"],
@@ -75,10 +76,10 @@
     "lager": {
       "oneOf": [
         { "allOf": [{ "$ref": "#/$defs/lagerText" }, { "$ref": "#/$defs/klassad" }],
-          "properties": { "typ": { "const": "klassad" } } },
+          "properties": { "typ": { "const": "klassad" }, "palett": { "$ref": "#/$defs/palett" } } },
         { "allOf": [{ "$ref": "#/$defs/lagerText" }, { "$ref": "#/$defs/kontinuerlig" }],
           "required": ["palett"],
-          "properties": { "typ": { "const": "kontinuerlig" }, "palett": { "enum": ["hav", "osakerhet"] } } }
+          "properties": { "typ": { "const": "kontinuerlig" }, "palett": { "$ref": "#/$defs/palett" } } }
       ]
     },
     "version": {
@@ -89,7 +90,8 @@
         "publicerad": { "type": "string", "format": "date" },
         "format": { "type": "integer", "minimum": 1 },
         "klassad": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/klassad" }] },
-        "kontinuerlig": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/kontinuerlig" }] },
+        "kontinuerlig": { "oneOf": [{ "type": "null" },
+                                    { "allOf": [{ "$ref": "#/$defs/kontinuerlig" }], "properties": { "skala": { "const": 1000 } } }] },
         "lager": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/lager" } }
       },
       "oneOf": [

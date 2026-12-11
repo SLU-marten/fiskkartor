@@ -18,7 +18,9 @@
 
 # Ett publicerat lagers text, med samma fält som .lager_textfalt().
 .lager_text_version <- function(g) {
-  falt <- c("id", "namn", "namn_en", "typ", if (identical(g$typ, "klassad")) "klasser" else c("enhet", "palett"))
+  falt <- c("id", "namn", "namn_en", "typ", "palett", if (identical(g$typ, "klassad")) "klasser" else "enhet")
+  g <- g[intersect(falt, names(g))]
+  if (is.null(g$palett)) g$palett <- "hav"
   g[falt]
 }
 

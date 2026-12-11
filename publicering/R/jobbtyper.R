@@ -36,7 +36,9 @@
   fil <- .text_ur(arg$fil)
   roll <- .text_ur(arg$roll)
   cachemapp <- .cache_ur(arg)
-  if (!roll %in% c("klassad", "kontinuerlig")) stop("roll måste vara klassad eller kontinuerlig.", call. = FALSE)
+  if (!roll %in% c("klassad", "kontinuerlig", "varde")) {
+    stop("roll måste vara klassad, kontinuerlig eller varde.", call. = FALSE)
+  }
   klasser <- .text_ur(arg$klasser)
   ofargade <- .text_ur(arg$ofargadeKlasser)
   skala <- .text_ur(arg$skalaKalla)
@@ -65,8 +67,11 @@
     .vy3006(list(epsg = epsg), mapp, ".", namn, roll)
   }
   .skriv_json(list(sha256 = sha, roll = roll), file.path(mapp, "kalla.json"))
-  list(url = paste0("/forhandsvisning/", nyckel, "/"), fil = if (epsg == 3006L) namn else kopia,
-       epsg = 3006L, hash = nyckel)
+  svar <- list(url = paste0("/forhandsvisning/", nyckel, "/"), fil = if (epsg == 3006L) namn else kopia,
+               epsg = 3006L, hash = nyckel)
+  # Ett lager med andra värden än sannolikheter färgas mellan sina egna min och max.
+  if (roll == "varde") svar[c("min", "max")] <- statistik(file.path(mapp, namn), "varde")[c("min", "max")]
+  svar
 }
 
 # En miniatyr i cachen, nycklad på källans sha256. NULL när filen saknas.
