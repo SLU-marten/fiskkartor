@@ -154,6 +154,12 @@ mal_lokal <- function(mapp) list(typ = "lokal", mapp = mapp)
   # en ny version, och då stoppar .kraver_original() med ett tydligt fel.
   fel <- validera_rad(rad, filrot, saknas_ok = !is.null(gammal))
   if (length(fel)) stop(paste(c(sprintf("Kan inte publicera %s:", id), fel), collapse = "\n"), call. = FALSE)
+  # En karta med lager i kolumnen lager publiceras i lagerformen (se lager.R).
+  if ("lager" %in% names(rad) && !.tom(rad$lager[[1]])) {
+    res <- .publicera_lager(rad, gammal, filrot, mal, idag)
+    if (!is.null(res$post)) kartor[[id]] <- res$post
+    return(svar(res$status, res$version, res$andrad))
+  }
   klasser <- tolka_klasser(rad$klasser, rad$ofargade_klasser)
   kallor <- c(klassad = .kallsokvag(filrot, rad$fil_klassad),
               kontinuerlig = if (is.na(rad$fil_kontinuerlig)) NA_character_ else .kallsokvag(filrot, rad$fil_kontinuerlig))

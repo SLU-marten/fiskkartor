@@ -1,6 +1,6 @@
 #' Fält som inte kan ändras i flera kartor åt gången: id och titel är kartans egna, och filerna
 #' byts karta för karta.
-FLERA_SPARRADE <- c("id", "titel", "fil_klassad", "fil_kontinuerlig")
+FLERA_SPARRADE <- c("id", "titel", "fil_klassad", "fil_kontinuerlig", "lager")
 
 # Fältets värde som text, så som gränssnittet visar det. visas blir ja, nej eller utkast.
 .falt_text <- function(df, k) {

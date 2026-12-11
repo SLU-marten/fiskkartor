@@ -11,8 +11,26 @@
 
 # Källfilernas relativa sökvägar för en rad (bara de som är ifyllda).
 .kallfiler <- function(rad) {
-  rel <- c(klassad = rad$fil_klassad[[1]], kontinuerlig = rad$fil_kontinuerlig[[1]])
+  l <- radens_lager(rad)
+  rel <- stats::setNames(l$fil, l$id)
   rel[!is.na(rel)]
+}
+
+# Ett publicerat lagers text, med samma fält som .lager_textfalt().
+.lager_text_version <- function(g) {
+  falt <- c("id", "namn", "namn_en", "typ", if (identical(g$typ, "klassad")) "klasser" else c("enhet", "palett"))
+  g[falt]
+}
+
+# Lagrens text (namn, enhet, färgskala, klasser) i visningsordning, så som publiceringen skriver den, för en
+# rad med lager. NULL för en rad i den äldre formen.
+.lager_text_rad <- function(rad) {
+  l <- radens_lager(rad)
+  if (!isTRUE(attr(l, "ny_form"))) return(NULL)
+  lapply(seq_len(nrow(l)), function(i) {
+    kl <- if (identical(l$typ[i], "klassad")) tryCatch(tolka_klasser(l$klasser[i], l$ofargade_klasser[i]), error = function(e) NULL)
+    .lager_textfalt(l[i, , drop = FALSE], kl)
+  })
 }
 
 # Hashen för en källfil, ur `hashar` (nycklad på de sökvägar som skickades till kallhash(), alltså
@@ -68,16 +86,23 @@ karta_status <- function(df, lokalt, webb, hashar, filrot) {
         lok <- lokalt[[id]]
         akt <- Filter(function(v) identical(as.integer(v$version), as.integer(lok$aktuellVersion)),
                       lok$versioner)
-        akt_sha <- if (length(akt)) {
-          c(klassad = akt[[1]]$klassad$kallaSha256, kontinuerlig = akt[[1]]$kontinuerlig$kallaSha256)
-        } else character(0)
+        akt_lager <- if (length(akt)) .versionens_lager(akt[[1]]) else list()
+        akt_sha <- vapply(akt_lager, function(g) g$kallaSha256, "")
+        names(akt_sha) <- vapply(akt_lager, function(g) g$id, "")
+        # En rad med lager mot en version i den äldre formen (eller tvärtom) ger en ny version.
+        lagertext <- .lager_text_rad(rad)
+        ny_form <- !is.null(lagertext)
+        annan_form <- length(akt) && ny_form != !is.null(akt[[1]]$lager)
+        lagertext_andrad <- ny_form && !annan_form &&
+          !identical(.till_json(lagertext), .till_json(lapply(akt_lager, .lager_text_version)))
         # Ett original som inte hittas räknas som oförändrat.
         for (r in names(sha)[!finns]) sha[[r]] <- if (r %in% names(akt_sha)) akt_sha[[r]] else NA_character_
         andrad <- if (dold) {
           !isFALSE(lok$visas)
         } else {
           !identical(.till_json(.rad_text(rad, visas)), .till_json(lok[setdiff(names(lok), .STATUS_UTAN)])) ||
-            !identical(sha[names(sha)], akt_sha[names(sha)]) || length(akt_sha) != length(sha)
+            !identical(sha[names(sha)], akt_sha[names(sha)]) || length(akt_sha) != length(sha) ||
+            annan_form || lagertext_andrad
         }
         if (andrad) {
           "andrad"
