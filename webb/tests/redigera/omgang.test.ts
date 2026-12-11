@@ -400,6 +400,27 @@ describe('lager i en omgång', () => {
     const lases = bedom({ rad: lr, server: { id: 'a', fel: [] }, fakta: null, silhuett: true, idfel: null, lagerfakta: () => null });
     expect(lases.typ).toBe('vantar');
   });
+  it('ett lager utan typ visar vad som är fel med filen, inte att typen saknas', () => {
+    const lager = JSON.stringify([
+      { id: 'habitat', namn: 'Habitat', typ: 'klassad', fil: 'R/a_habitat.tif', klasser: '5=Viktigt;10=Mycket viktigt' },
+      { id: 'wmean', namn: 'Sannolikhet', fil: 'R/a_wmean.tif' },
+    ]);
+    const lr = rad({ id: 'a', art: 'Abborre', lager });
+    const server = { id: 'a', fel: ["a: lagret Sannolikhet: typ saknas: lagret ska vara klassat eller kontinuerligt", 'a: citering saknas'] };
+    const tom = { ...FAKTA, varden: [], min: null, max: null, kontroll: [{ typ: 'fel' as const, text: 'Rastret innehåller inga giltiga värden (bara nodata)' }] };
+    const b = bedom({ rad: lr, server, fakta: null, silhuett: true, idfel: null, lagerfakta: (fil) => ({ fakta: fil.includes('wmean') ? tom : FAKTA, fel: null }) });
+    expect(b.fel).toEqual([
+      { falt: 'lager', text: 'Lagret Sannolikhet: Rastret innehåller inga giltiga värden (bara nodata)' },
+      { falt: 'citering', text: 'Citering saknas' },
+    ]);
+    // En fil som inte gick att läsa.
+    const last = bedom({ rad: lr, server, fakta: null, silhuett: true, idfel: null, lagerfakta: (fil) => (fil.includes('wmean') ? { fakta: null, fel: 'Tidsgränsen gick ut' } : { fakta: FAKTA, fel: null }) });
+    expect(last.fel[0]).toEqual({ falt: 'lager', text: 'Lagret Sannolikhet: filen gick inte att läsa: Tidsgränsen gick ut' });
+    expect(last.fel.map((f) => f.text).join(' ')).not.toContain('typ');
+    // Medan filen läses väntar raden, i stället för att visa att typen saknas.
+    const lases = bedom({ rad: lr, server: { id: 'a', fel: [server.fel[0]] }, fakta: null, silhuett: true, idfel: null, lagerfakta: (fil) => (fil.includes('wmean') ? null : { fakta: FAKTA, fel: null }) });
+    expect(lases).toEqual({ typ: 'vantar', fel: [], varningar: [] });
+  });
 });
 
 describe('idFel', () => {

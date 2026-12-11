@@ -311,24 +311,32 @@ export function bedom(o: {
   /** Fakta för lagrens filer (en karta med lager). */
   lagerfakta?: (fil: string) => { fakta: Filfakta | null; fel: string | null } | null;
 }): Bedomning {
-  const fel: FelPost[] = (o.server?.fel ?? []).map((t) => tolkaFel(t, o.server!.id));
+  const serverfel: FelPost[] = (o.server?.fel ?? []).map((t) => tolkaFel(t, o.server!.id));
   const varningar: Varning[] = [];
-  if (o.idfel) fel.push({ falt: 'id', text: o.idfel });
   const lager = o.rad.lager ? tolkaLager(o.rad.lager) : null;
   if (lager) {
     // Varje lagers fil: läsfel, kontrollens fel och varningar, och ett klassat lagers värden mot dess klasser.
+    // De kommer före kontrollens fel: ett lager utan typ (filen är inte läst, går inte att läsa eller har
+    // inga värden) får kontrollens "typ saknas", men det är filen som är felet, så det felet visas inte.
+    const fel: FelPost[] = [];
+    const utanTyp = new Set<string>();
     let vantar = false;
     for (const l of lager) {
       const f = l.fil ? o.lagerfakta?.(l.fil) : null;
       const namn = `Lagret ${l.namn ?? l.id}`;
+      if (!l.typ) utanTyp.add(`${namn}: typ`);
       if (!f) {
         vantar = true;
         continue;
       }
+      const forut = fel.length;
       if (f.fel) fel.push({ falt: 'lager', text: `${namn}: filen gick inte att läsa: ${f.fel}` });
       for (const k of f.fakta?.kontroll ?? []) {
         if (k.typ === 'fel') fel.push({ falt: 'lager', text: `${namn}: ${k.text}` });
         else if (k.typ === 'varning') varningar.push({ text: `${namn}: ${k.text}` });
+      }
+      if (!l.typ && fel.length === forut) {
+        fel.push({ falt: 'lager', text: `${namn}: filens värden räcker inte för att avgöra om lagret är klassat eller kontinuerligt.` });
       }
       if (l.typ === 'klassad') {
         // Lagrets klasser namnges under Lager bland de gemensamma uppgifterna.
@@ -340,10 +348,14 @@ export function bedom(o: {
         }
       }
     }
+    fel.push(...serverfel.filter((f) => ![...utanTyp].some((t) => f.text.startsWith(t))));
+    if (o.idfel) fel.push({ falt: 'id', text: o.idfel });
     if (har(o.rad.art) && !o.silhuett) varningar.push({ text: 'Arten saknar silhuett.', silhuett: true });
     const typ = fel.length ? 'fel' : !o.server || vantar ? 'vantar' : varningar.length ? 'varning' : 'klar';
     return { typ, fel, varningar };
   }
+  const fel = serverfel;
+  if (o.idfel) fel.push({ falt: 'id', text: o.idfel });
   const kontinuerlig = !o.rad.fil_klassad && !!o.rad.fil_kontinuerlig;
   const filfalt = kontinuerlig ? 'fil_kontinuerlig' : 'fil_klassad';
   if (o.fakta?.fel) fel.push({ falt: filfalt, text: `Filen gick inte att läsa: ${o.fakta.fel}` });

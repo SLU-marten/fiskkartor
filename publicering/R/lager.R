@@ -150,7 +150,9 @@ radernas_kallfiler <- function(df) {
       lf <- c(lf, sprintf("id får bara innehålla små bokstäver a–z, siffror och bindestreck, inte '%s'", l$id[i]))
     }
     if (is.na(l$namn[i])) lf <- c(lf, "namn saknas")
-    if (is.na(l$typ[i]) || !l$typ[i] %in% c("klassad", "kontinuerlig")) {
+    if (is.na(l$typ[i])) {
+      lf <- c(lf, "typ saknas: lagret ska vara klassat eller kontinuerligt")
+    } else if (!l$typ[i] %in% c("klassad", "kontinuerlig")) {
       lf <- c(lf, sprintf("typ måste vara klassad eller kontinuerlig, inte '%s'", l$typ[i]))
     }
     if (is.na(l$fil[i])) lf <- c(lf, "fil saknas") else lf <- c(lf, kontrollera_fil("fil", l$fil[i]))

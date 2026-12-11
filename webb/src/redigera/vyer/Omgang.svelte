@@ -168,13 +168,14 @@
       }),
     );
   }
+  // Läser en fil i omgången igen (radens fil eller ett lagers).
   function forsokFakta(n: string) {
-    const r = omgang.rader.find((x) => filnyckel(x.fil) === n);
-    if (!r) return;
+    const fil = omgang.rader.flatMap((x) => [x.fil, ...x.lagerfiler]).find((f) => filnyckel(f) === n);
+    if (!fil) return;
     omgang.fakta.delete(n);
     fillagen.get(n)?.avsluta();
     fillagen.delete(n);
-    lasFakta(r.fil);
+    lasFakta(fil);
     faktako.forst(n);
   }
 
@@ -890,7 +891,7 @@
         onforeg={() => valj(vyer[plats - 1].nyckel)}
         onnast={() => valj(vyer[plats + 1].nyckel)}
         onoppna={() => (dialogOppen = true)}
-        onforsok={() => valdVy && forsokFakta(valdVy.nyckel)}
+        onforsok={(fil) => valdVy && forsokFakta(fil ? filnyckel(fil) : valdVy.nyckel)}
         faktaFor={(fil) => omgang.fakta.get(filnyckel(fil)) ?? null}
         andraKartor={andraKartor}
         onlaggTill={laggTillLager}

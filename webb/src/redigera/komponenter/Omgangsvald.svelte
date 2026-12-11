@@ -34,7 +34,8 @@
     onforeg: () => void;
     onnast: () => void;
     onoppna: () => void;
-    onforsok: () => void;
+    /** Läs filen igen efter ett fel: ett lagers fil, annars radens. */
+    onforsok: (fil?: string) => void;
     /** Fakta om en annan fil i omgången (kartans övriga lager). */
     faktaFor?: (fil: string) => Faktapost | null;
     /** De andra kartorna i omgången som går att lägga till som lager: radens nyckel och namn. */
@@ -215,7 +216,7 @@
       {#if lager.length}
         {#each lager as l (l.id)}
           {@const f = l.fil ? faktaFor(l.fil) : null}
-          <Faktaruta fakta={f?.fakta ?? null} fel={f?.fel ?? null} namn={`lagret ${l.namn || l.id}`} {onforsok} />
+          <Faktaruta fakta={f?.fakta ?? null} fel={f?.fel ?? null} namn={`lagret ${l.namn || l.id}`} onforsok={() => onforsok(l.fil ?? undefined)} />
         {/each}
       {:else}
         <Faktaruta fakta={fakta?.fakta ?? null} jobb={faktajobb} fel={fakta?.fel ?? null} namn={vy.rad.fil_kontinuerlig && !bara ? 'den klassade filen' : 'filen'} {onforsok} />

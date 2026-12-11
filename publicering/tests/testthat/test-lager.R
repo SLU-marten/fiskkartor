@@ -79,6 +79,11 @@ test_that("en rad med lager kontrolleras lager för lager", {
   expect_match(fel, "lagret Sannolikhet: typ måste vara klassad eller kontinuerlig", all = FALSE)
   expect_match(fel, "lagret Osäkerhet: fil: hittar inte filen", all = FALSE)
   expect_match(fel, "Två lager har id:t binar", all = FALSE)
+  l <- m$lager
+  l$typ[3] <- NA
+  fel <- validera_rad(testrad(fil_klassad = NA_character_, lager = lager_text(l)), m$rot)
+  expect_match(fel, "lagret Sannolikhet: typ saknas", all = FALSE)
+  expect_false(any(grepl("'NA'", fel)))
   # En egen färgskala är färger som #rrggbb med komma emellan; annat är fel.
   l <- m$lager
   l$palett <- c("#FDE725, #21918c", "#ff0000", "regnbåge", "#12345")
