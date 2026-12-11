@@ -836,6 +836,22 @@ test('de gemensamma klasserna får filernas värden, och ett värde utan namn st
   await expect.poll(() => r!.fragor('POST', '/api/kontrollera').filter((f) => f.json.rad.klasser === '0=Ej viktigt område;5=Viktigt;10=Mycket viktigt').length).toBe(2);
 });
 
+test('klasserna kommer bara från filernas värden: 5 och 10 följer inte med när filerna har andra värden', async ({ page }) => {
+  // Andra kartor i samma mapp har 5 och 10, men filerna i omgången har 0, 1 och 2.
+  const TRE: Filfakta = { ...FAKTA, varden: [0, 1, 2], min: 0, max: 2 };
+  await oppna(page, {}, undefined, () => TRE);
+  await valjFiler(page, [TORSK, KOLJA]);
+  for (const v of [0, 1, 2]) await expect(page.getByLabel(`Betydelse för värdet ${v}`)).toHaveValue('');
+  await expect(page.getByLabel('Betydelse för värdet 5')).toHaveCount(0);
+  await expect(page.getByLabel('Betydelse för värdet 10')).toHaveCount(0);
+  await page.getByLabel('Betydelse för värdet 0').fill('Ej lämpligt');
+  await page.getByLabel('Betydelse för värdet 1').fill('Lämpligt');
+  await page.getByLabel('Betydelse för värdet 2').fill('Mycket lämpligt');
+  await gemensamt(page);
+  await expect(kontroll(page, TORSK)).toHaveText('Klar');
+  await expect.poll(() => r!.fragor('POST', '/api/kontrollera').filter((f) => f.json.rad.klasser === '0=Ej lämpligt;1=Lämpligt;2=Mycket lämpligt').length).toBe(2);
+});
+
 test('miniatyrerna dyker upp en i taget medan jobbet pågår', async ({ page }) => {
   let klara = 0;
   const filer = [TORSK, KOLJA, LYRTORSK];
