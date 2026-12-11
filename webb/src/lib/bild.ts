@@ -1,10 +1,19 @@
 // Spara kartan som PNG: lagren som de syns, legenden och attribution, ritade på en 2D-duk.
 import type Map from 'ol/Map.js';
 import { fromString } from 'ol/transform.js';
-import { KONTINUERLIGA_STEG, legendfarger } from '../karta/stil';
+import { kontinuerligaSteg, legendfarger, type Palett } from '../karta/stil';
 import type { Klass, Roll } from './katalog';
 
-export type LegendData = { titel: string; roll: Roll; klasser: Klass[]; enhet: string };
+/** Legenden i bilden. `min` och `max` är skalans ändar som text (standard 0 och 1), `palett` färgskalan. */
+export type LegendData = {
+  titel: string;
+  roll: Roll;
+  klasser: Klass[];
+  enhet: string;
+  palett?: Palett;
+  min?: string;
+  max?: string;
+};
 
 /** Legendens plats och mått i bilden (uppe till vänster). */
 export const LEGEND = { x: 12, y: 12, kant: 10, rubrik: 20, rad: 22, ruta: 14 };
@@ -50,7 +59,7 @@ function kortad(ctx: CanvasRenderingContext2D, text: string, max: number): strin
 
 function ritaLegend(ctx: CanvasRenderingContext2D, legend: LegendData, maxBredd: number) {
   const { x, y, kant, rubrik, rad, ruta } = LEGEND;
-  const poster = legend.roll === 'klassad' ? legendfarger(legend.klasser) : [];
+  const poster = legend.roll === 'klassad' ? legendfarger(legend.klasser, legend.palett) : [];
   const rader = legend.roll === 'klassad' ? poster.length : 2;
   ctx.font = `500 13px ${TYPSNITT}`;
   const titel = kortad(ctx, legend.titel, maxBredd - 2 * kant);
@@ -81,13 +90,14 @@ function ritaLegend(ctx: CanvasRenderingContext2D, legend: LegendData, maxBredd:
     });
   } else {
     const gradient = ctx.createLinearGradient(x + kant, 0, x + kant + 160, 0);
-    KONTINUERLIGA_STEG.forEach((f, i) => gradient.addColorStop(i / (KONTINUERLIGA_STEG.length - 1), f));
+    const steg = kontinuerligaSteg(legend.palett);
+    steg.forEach((f, i) => gradient.addColorStop(i / (steg.length - 1), f));
     ctx.fillStyle = gradient;
     ctx.fillRect(x + kant, forsta, 160, ruta);
     ctx.fillStyle = BLACK;
-    ctx.fillText(`0`, x + kant, forsta + rad + ruta / 2);
+    ctx.fillText(legend.min ?? '0', x + kant, forsta + rad + ruta / 2);
     ctx.textAlign = 'right';
-    ctx.fillText(`1  ${legend.enhet}`, x + kant + 160, forsta + rad + ruta / 2);
+    ctx.fillText(`${legend.max ?? '1'}  ${legend.enhet}`, x + kant + 160, forsta + rad + ruta / 2);
     ctx.textAlign = 'left';
   }
 }

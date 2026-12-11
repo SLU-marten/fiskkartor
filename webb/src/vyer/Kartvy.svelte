@@ -8,7 +8,8 @@
   import { tick } from 'svelte';
   import Traffar from '../komponenter/Traffar.svelte';
   import type { Bakgrund, Kartan } from '../karta/karta';
-  import { aktuellVersion, FALTNAMN, kartfil, synliga, type Karta as KartaTyp, type Roll } from '../lib/katalog';
+  import { aktuellVersion, FALTNAMN, kartfil, skalgranser, synliga, valtLager, versionensLager, type Karta as KartaTyp } from '../lib/katalog';
+  import { palett } from '../karta/stil';
   import { franUrl } from '../lib/permalank';
   import { filterFranQ, sok } from '../lib/sok';
   import { byggRutt, medParametrar, skrivRutt, type Rutt, type Sprak } from '../lib/rutt';
@@ -27,11 +28,13 @@
   // På smala skärmar är listan hopfälld, så att kartan syns direkt.
   const bred = typeof matchMedia === 'function' ? matchMedia('(min-width: 60rem)').matches : true;
   const version = $derived(karta ? aktuellVersion(karta, rutt.q.has('v') ? Number(rutt.q.get('v')) : undefined) : null);
-  // En kontinuerlig karta utan klassad fil visas alltid kontinuerligt.
-  const roll = $derived<Roll>(
-    version?.kontinuerlig && (rutt.q.get('lager') === 'kontinuerlig' || !version.klassad) ? 'kontinuerlig' : 'klassad',
+  // Kartans lager i visningsordning, och det som visas (?lager=<id>, annars det första).
+  const lager = $derived(version && karta ? versionensLager(version, karta.farg) : []);
+  const fil = $derived(lager.length ? valtLager(lager, rutt.q.get('lager')) : null);
+  const roll = $derived(fil?.typ ?? 'klassad');
+  const utseende = $derived(
+    fil ? { palett: palett(fil.palett), ...skalgranser(fil), skala: fil.typ === 'kontinuerlig' ? fil.skala : undefined } : {},
   );
-  const fil = $derived(version ? (roll === 'kontinuerlig' ? version.kontinuerlig! : version.klassad!) : null);
   const opacitet = $derived.by(() => {
     const o = Number(rutt.q.get('opacitet') ?? 1);
     return Number.isFinite(o) ? Math.min(1, Math.max(0, o)) : 1;
@@ -105,7 +108,8 @@
       <Karta
         kf={kartfil(fil)}
         {roll}
-        klasser={version.klassad?.klasser ?? []}
+        klasser={fil.typ === 'klassad' ? fil.klasser : []}
+        {utseende}
         upplosning={fil.upplosning}
         {opacitet}
         {bakgrund}
@@ -117,12 +121,12 @@
         onklar={(k) => (kartan = k)}
       />
       {/key}
-      <Lagerval {version} {roll} {opacitet} {bakgrund} {lang} {satt} />
-      <Legend {version} {roll} {lang} />
+      <Lagerval {lager} valt={fil} {opacitet} {bakgrund} {lang} {satt} />
+      <Legend lager={fil} {lang} />
     </div>
     <section class="panel" aria-labelledby="kartans-namn">
       <Grepp {uppe} {lang} onvaxla={(v) => (uppe = v)} />
-      <Panel {karta} {version} {roll} {dataUrl} {lang} {kartan} {rutt} {uppe} onladdaned={visaNedladdning} />
+      <Panel {karta} {version} lager={fil} {dataUrl} {lang} {kartan} {rutt} {uppe} onladdaned={visaNedladdning} />
     </section>
   </div>
 {/if}

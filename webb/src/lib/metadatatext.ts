@@ -1,5 +1,5 @@
 // Kartans metadata som läsbar textfil för nedladdning.
-import type { Fil, Karta, Version } from './katalog';
+import { lagerNamn, versionensLager, type Fil, type Karta, type Lager, type Version } from './katalog';
 import type { Sprak } from './rutt';
 
 const ETIKETTER = {
@@ -9,7 +9,8 @@ const ETIKETTER = {
     havsomrade: 'Havsområde', omrade: 'Område', rodlista: 'Rödlistan', fiskbarometern: 'Fiskbarometern',
     simblasa: 'Simblåsa', livsmiljo: 'Livsmiljö', version: 'Version', publicerad: 'publicerad',
     klassad: 'Klassad fil', kontinuerlig: 'Kontinuerlig fil (sannolikhet × 1000)', klasser: 'Klasser',
-    ofargad: 'ofärgad', identitet: 'Kart-id',
+    ofargad: 'ofärgad', identitet: 'Kart-id', lager: 'Lager', klassad_typ: 'klassad', varden: 'värden',
+    sannolikhet: 'sannolikhet × 1000',
   },
   en: {
     projekt: 'Project', kalla: 'Source', citering: 'Citation', ar: 'Year', kvalitet: 'Quality', licens: 'Licence',
@@ -17,7 +18,8 @@ const ETIKETTER = {
     havsomrade: 'Sea area', omrade: 'Area', rodlista: 'Red List', fiskbarometern: 'Fiskbarometern',
     simblasa: 'Swim bladder', livsmiljo: 'Habitat', version: 'Version', publicerad: 'published',
     klassad: 'Classified file', kontinuerlig: 'Continuous file (probability × 1000)', klasser: 'Classes',
-    ofargad: 'not coloured', identitet: 'Map id',
+    ofargad: 'not coloured', identitet: 'Map id', lager: 'Layer', klassad_typ: 'classified', varden: 'values',
+    sannolikhet: 'probability × 1000',
   },
 } as const;
 
@@ -43,11 +45,23 @@ export function metadataSomText(k: Karta, v: Version, lang: Sprak): string {
     ut.push(...rad(faltetikett(nyckel, lang) ?? nyckel, varde));
   }
   ut.push('', `${e.version} ${v.version}, ${e.publicerad} ${v.publicerad}`);
-  if (v.klassad) {
-    ut.push(...filrader(e.klassad, v.klassad));
-    ut.push(`  ${e.klasser}:`);
-    for (const kl of v.klassad.klasser) ut.push(`    ${kl.varde} = ${kl.namn}${kl.farg ? '' : ` (${e.ofargad})`}`);
+  for (const l of versionensLager(v)) {
+    ut.push(...filrader(rubrik(l, v, lang), l));
+    if (l.typ === 'klassad') {
+      ut.push(`  ${e.klasser}:`);
+      for (const kl of l.klasser) ut.push(`    ${kl.varde} = ${kl.namn}${kl.farg ? '' : ` (${e.ofargad})`}`);
+    }
   }
-  if (v.kontinuerlig) ut.push(...filrader(e.kontinuerlig, v.kontinuerlig));
   return `${ut.join('\n')}\n`;
+}
+
+/**
+ * Rubriken för ett lagers fil. En version i den äldre formen har "Klassad fil" och "Kontinuerlig fil";
+ * ett lager har sitt namn och vad filen innehåller: "Lager Osäkerhet (värden: standardavvikelse)".
+ */
+function rubrik(l: Lager, v: Version, lang: Sprak): string {
+  const e = ETIKETTER[lang];
+  if (!v.lager?.length) return l.typ === 'klassad' ? e.klassad : e.kontinuerlig;
+  const vad = l.typ === 'klassad' ? e.klassad_typ : l.skala === 1 ? `${e.varden}: ${l.enhet}` : e.sannolikhet;
+  return `${e.lager} ${lagerNamn(l, lang)} (${vad})`;
 }

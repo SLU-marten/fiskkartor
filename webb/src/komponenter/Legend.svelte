@@ -1,29 +1,31 @@
 <script lang="ts">
-  import { KONTINUERLIGA_STEG, legendfarger } from '../karta/stil';
-  import type { Version, Roll } from '../lib/katalog';
+  import { kontinuerligaSteg, legendfarger, palett } from '../karta/stil';
+  import { skalgranser, type Lager } from '../lib/katalog';
   import type { Sprak } from '../lib/rutt';
-  import { t } from '../lib/text';
+  import { lagerEnhet, skaltal, t } from '../lib/text';
 
-  let { version, roll, lang }: { version: Version; roll: Roll; lang: Sprak } = $props();
-  const enhet = $derived(
-    !version.kontinuerlig || version.kontinuerlig.enhet === 'sannolikhet' ? t('sannolikhet', lang) : version.kontinuerlig.enhet,
-  );
+  let { lager, lang }: { lager: Lager; lang: Sprak } = $props();
+  const enhet = $derived(lagerEnhet(lager, lang));
+  const granser = $derived(skalgranser(lager));
+  const p = $derived(palett(lager.palett));
 </script>
 
 <!-- Teckenförklaringen ligger i kartan, före panelens h1 i dokumentordningen. Därför ingen rubrik,
      utan en etikett som namnger regionen. -->
 <section class="legend" data-testid="legend" aria-labelledby="legend-rubrik">
   <p class="rubrik" id="legend-rubrik">{t('legend', lang)}</p>
-  {#if roll === 'klassad'}
+  {#if lager.typ === 'klassad'}
     <ul>
-      {#each legendfarger(version.klassad?.klasser ?? []) as { klass, rgb } (klass.varde)}
+      {#each legendfarger(lager.klasser, p) as { klass, rgb } (klass.varde)}
         <li><span class="ruta" style:background={rgb}></span>{klass.namn}</li>
       {/each}
     </ul>
   {:else}
     <p class="enhet">{enhet}</p>
-    <div class="skala" style:background={`linear-gradient(to right, ${KONTINUERLIGA_STEG.join(', ')})`}></div>
-    <div class="steg"><span>0</span><span>0,5</span><span>1</span></div>
+    <div class="skala" style:background={`linear-gradient(to right, ${kontinuerligaSteg(p).join(', ')})`}></div>
+    <div class="steg">
+      <span>{skaltal(granser.min, lang)}</span><span>{skaltal((granser.min + granser.max) / 2, lang)}</span><span>{skaltal(granser.max, lang)}</span>
+    </div>
   {/if}
 </section>
 

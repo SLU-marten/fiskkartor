@@ -45,6 +45,8 @@ describe('nedladdningsnamn', () => {
     // metadata.json gäller hela kartan med alla versioner, så namnet har ingen version.
     expect(nedladdningsnamn('pbs-test', 2, 'metadata.json')).toBe('pbs-test_metadata.json');
     expect(nedladdningsnamn('pbs-test', 2, 'metadata.txt')).toBe('pbs-test_v2_metadata.txt');
+    // Ett lager får sitt id i namnet.
+    expect(nedladdningsnamn('abborre', 3, 'tre-klasser')).toBe('abborre_v3_tre-klasser.tif');
   });
 });
 
@@ -66,6 +68,24 @@ describe('metadataSomText', () => {
     const text = metadataSomText(TORSK, v, 'sv');
     expect(text).not.toContain('Klassad fil');
     expect(text).not.toContain('5 = Viktigt');
+  });
+  it('en version med lager har ett stycke per lager med namn och innehåll', () => {
+    const v0 = TORSK.versioner[0];
+    const v = {
+      version: 3,
+      publicerad: '2026-12-11',
+      lager: [
+        { ...v0.klassad!, id: 'binar', namn: 'Binär', namn_en: 'Binary', typ: 'klassad' as const },
+        { ...v0.kontinuerlig!, id: 'sannolikhet', namn: 'Sannolikhet', namn_en: 'Probability', typ: 'kontinuerlig' as const, palett: 'hav' },
+        { ...v0.kontinuerlig!, id: 'osakerhet', namn: 'Osäkerhet', namn_en: 'Uncertainty', typ: 'kontinuerlig' as const, skala: 1 as const, enhet: 'standardavvikelse', palett: 'lila' },
+      ],
+    };
+    const sv = metadataSomText(TORSK, v, 'sv');
+    expect(sv).toContain('Lager Binär (klassad)');
+    expect(sv).toContain('5 = Viktigt');
+    expect(sv).toContain('Lager Sannolikhet (sannolikhet × 1000)');
+    expect(sv).toContain('Lager Osäkerhet (värden: standardavvikelse)');
+    expect(metadataSomText(TORSK, v, 'en')).toContain('Layer Uncertainty (values: standardavvikelse)');
   });
   it('engelska etiketter', () => {
     const text = metadataSomText(PBS, PBS.versioner[1], 'en');
