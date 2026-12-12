@@ -62,7 +62,12 @@
         "p2": { "type": "number" }, "p98": { "type": "number" }
       }
     },
-    "palett": { "enum": ["hav", "skog", "varme", "lila", "gra", "viridis"] },
+    "palett": {
+      "anyOf": [
+        { "enum": ["hav", "skog", "varme", "lila", "gra", "viridis"] },
+        { "type": "string", "pattern": "^#[0-9a-f]{6}(,#[0-9a-f]{6})*$" }
+      ]
+    },
     "lagerText": {
       "type": "object",
       "required": ["id", "namn", "namn_en", "typ"],

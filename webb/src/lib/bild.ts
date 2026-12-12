@@ -1,7 +1,7 @@
 // Spara kartan som PNG: lagren som de syns, legenden och attribution, ritade på en 2D-duk.
 import type Map from 'ol/Map.js';
 import { fromString } from 'ol/transform.js';
-import { kontinuerligaSteg, legendfarger, type Palett } from '../karta/stil';
+import { kontinuerligaSteg, legendfarger, type Fargskala } from '../karta/stil';
 import type { Klass, Roll } from './katalog';
 
 /** Legenden i bilden. `min` och `max` är skalans ändar som text (standard 0 och 1), `palett` färgskalan. */
@@ -10,7 +10,7 @@ export type LegendData = {
   roll: Roll;
   klasser: Klass[];
   enhet: string;
-  palett?: Palett;
+  palett?: Fargskala;
   min?: string;
   max?: string;
 };

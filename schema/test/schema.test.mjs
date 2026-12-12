@@ -49,6 +49,13 @@ test('en version med lager validerar, och lager kan inte blandas med klassad', (
   assert.equal(validera(k), false);
   delete v.klassad; v.lager[1].palett = 'regnbåge';
   assert.equal(validera(k), false);
+  // En egen färgskala: färger som #rrggbb (gemener) med komma emellan.
+  v.lager[1].palett = '#fde725,#21918c,#440154'; v.lager[0].palett = '#ff0000';
+  assert.equal(validera(k), true, JSON.stringify(validera.errors));
+  for (const fel of ['#FDE725,#21918c', '#fde725, #21918c', '#12345', '#fde725,']) {
+    v.lager[1].palett = fel;
+    assert.equal(validera(k), false, fel);
+  }
   v.lager[1].palett = 'lila'; v.lager[0].palett = 'skog';
   // Ett lager med andra värden än sannolikheter lagras med skala 1 (float32).
   v.lager[1].skala = 1; v.lager[1].enhet = 'standardavvikelse'; v.lager[1].max = 2500;

@@ -4,7 +4,7 @@
   import type { Kartan } from '../karta/karta';
   import { sparaSomBild } from '../lib/bild';
   import { citeringstext, versionslank } from '../lib/citering';
-  import { palett } from '../karta/stil';
+  import { fargskala } from '../karta/stil';
   import { lagerNamn, skalgranser, versionensLager, type Karta, type Lager, type Version } from '../lib/katalog';
   import { byggRutt, medParametrar, type Rutt, type Sprak } from '../lib/rutt';
   import { lagerEnhet, skaltal, t, versionSaknas, visaVersion } from '../lib/text';
@@ -46,7 +46,7 @@
           roll: lager.typ,
           klasser: lager.typ === 'klassad' ? lager.klasser : [],
           enhet: lagerEnhet(lager, lang),
-          palett: palett(lager.palett),
+          palett: fargskala(lager.palett),
           min: skaltal(granser.min, lang),
           max: skaltal(granser.max, lang),
         },

@@ -10,12 +10,14 @@
   // `excel` är ifyllda från en uppladdad tabell och märks "Från Excel". `utanFiler` döljer filerna och
   // klasserna: en karta med lager har dem per lager (Lagerlista).
   import Artikon from '../../komponenter/Artikon.svelte';
-  import { legendfarger, palett } from '../../karta/stil';
+  import { arEgen, fargskala, klassHex } from '../../karta/stil';
   import type { Klass } from '../../lib/katalog';
   import type { KatalogKolumn, Rad } from '../api';
   import { samma } from '../fillage.svelte';
   import { ETIKETT, uppraknat } from '../kartrad';
-  import { PALETTVAL } from '../lager';
+  import { efterKlassbyte, medKlassfarg } from '../lager';
+  import Fargskalaval from './Fargskalaval.svelte';
+  import Klassfarg from './Klassfarg.svelte';
 
   type Props = {
     rad: Rad;
@@ -155,15 +157,24 @@
     return kandidater.some((k) => samma(k, vald)) ? `${antal} Du har valt en av dem.` : `${antal} Du har valt en annan fil.`;
   });
 
-  const farger = $derived(new Map((klasser ? legendfarger(klasser, palett(rad.farg)) : []).map(({ klass, rgb }) => [klass.varde, rgb])));
+  const farger = $derived(klasser ? klassHex(klasser, fargskala(rad.farg)) : new Map<number, string>());
+  // Klasserna som färgskalan väljs för: en karta med klassad fil (eller de gemensamma klasserna i en omgång)
+  // väljer egna färger per klass i tabellen, en karta med bara en kontinuerlig fil färgerna längs skalan.
+  const fargklasser = $derived(klasser && visa('klasser') && (endast || rad.fil_klassad) ? klasser : null);
   const kanTasBort = (k: Klass) => !!filvarden?.length && !filvarden.includes(k.varde);
+  // Nya klasser; en egen färgskala följer med så att varje klass behåller sin färg.
+  function nyaKlasser(nya: Klass[]) {
+    const fore = klasser;
+    onklasser?.(nya);
+    if (fore && arEgen(rad.farg)) onandra('farg', efterKlassbyte(fore, nya, rad.farg));
+  }
   function taBortKlass(i: number) {
     if (!klasser) return;
-    onklasser?.(klasser.filter((_, j) => j !== i));
+    nyaKlasser(klasser.filter((_, j) => j !== i));
   }
   function andraKlass(i: number, del: Partial<Klass>) {
     if (!klasser) return;
-    onklasser?.(klasser.map((k, j) => (j === i ? { ...k, ...del } : k)));
+    nyaKlasser(klasser.map((k, j) => (j === i ? { ...k, ...del } : k)));
   }
 </script>
 
@@ -227,7 +238,7 @@
       {@render etikett(f)}
       <select id={fid(f)} value={rad[f] ?? ''} aria-invalid={ogiltig(f)} aria-describedby={besk(f)} onchange={(e) => satt(f, e.currentTarget.value)}>
         {#if tomt !== undefined || !rad[f]}<option value="">{tomt ?? 'Välj'}</option>{/if}
-        {#if rad[f] && !finns}<option value={rad[f]}>{f === 'farg' ? `${rad[f]} (visas som Hav)` : rad[f]}</option>{/if}
+        {#if rad[f] && !finns}<option value={rad[f]}>{rad[f]}</option>{/if}
         {#each alternativ as [v, t] (v)}<option value={v}>{t}</option>{/each}
       </select>
       {@render felrad(f)}
@@ -411,11 +422,7 @@
               <tr>
                 <td>{k.varde}</td>
                 <td>
-                  {#if farger.has(k.varde)}
-                    <span class="farg" aria-hidden="true" style:background={farger.get(k.varde)}></span>
-                  {:else}
-                    <span class="farg ingen" role="img" aria-label="ingen färg"></span>
-                  {/if}
+                  <Klassfarg varde={k.varde} farg={farger.get(k.varde)} onvalj={(f) => klasser && onandra('farg', medKlassfarg(klasser, rad.farg, k.varde, f))} />
                 </td>
                 <td>
                   <input
@@ -463,11 +470,21 @@
       <div class="rutnat">
         {#each FLER as { f, flerrad } (f)}
           {#if f === 'farg'}
-            {@render val(
-              'farg',
-              PALETTVAL.map(([v, t]) => [v, t]),
-              'Välj',
-            )}
+            {#if visa('farg')}
+              <div class="falt">
+                {@render etikett('farg')}
+                <Fargskalaval
+                  id={fid('farg')}
+                  palett={rad.farg}
+                  klasser={fargklasser}
+                  tomt="Välj"
+                  ogiltig={ogiltig('farg')}
+                  beskrivning={besk('farg')}
+                  onandra={(p) => onandra('farg', p)}
+                />
+                {@render felrad('farg')}
+              </div>
+            {/if}
           {:else}
             {@render text(f, { flerrad, hjalp: f === 'kvalitet' ? 'Visas som Kvalitet på webbplatsen.' : undefined })}
           {/if}
@@ -662,15 +679,6 @@
   }
   .lanknapp:hover {
     color: var(--tema-mork);
-  }
-  .farg {
-    display: block;
-    width: 22px;
-    height: 22px;
-  }
-  .farg.ingen {
-    box-sizing: border-box;
-    border: 1px dashed var(--kant);
   }
   input[type='checkbox'] {
     width: 20px;

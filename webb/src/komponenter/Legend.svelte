@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { kontinuerligaSteg, legendfarger, palett } from '../karta/stil';
+  import { fargskala, kontinuerligaSteg, legendfarger } from '../karta/stil';
   import { skalgranser, type Lager } from '../lib/katalog';
   import type { Sprak } from '../lib/rutt';
   import { lagerEnhet, skaltal, t } from '../lib/text';
@@ -7,7 +7,7 @@
   let { lager, lang }: { lager: Lager; lang: Sprak } = $props();
   const enhet = $derived(lagerEnhet(lager, lang));
   const granser = $derived(skalgranser(lager));
-  const p = $derived(palett(lager.palett));
+  const p = $derived(fargskala(lager.palett));
 </script>
 
 <!-- Teckenförklaringen ligger i kartan, före panelens h1 i dokumentordningen. Därför ingen rubrik,

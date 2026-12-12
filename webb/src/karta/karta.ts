@@ -10,7 +10,7 @@ import { kartUrl, type KartFil, type Klass, type Roll } from '../lib/katalog';
 import { skapaCarto, skapaOsm } from './bakgrund';
 import { skapaCogLager } from './lager';
 import { registreraProjektioner } from './projektioner';
-import { klassadStil, kontinuerligStil, type Palett } from './stil';
+import { klassadStil, kontinuerligStil, type Fargskala } from './stil';
 
 export type { KartFil };
 export type Bakgrund = 'carto' | 'ingen';
@@ -18,7 +18,7 @@ export type Bakgrund = 'carto' | 'ingen';
  * Hur ett lager ritas: färgskala, skalans gränser (i lagrets värden) och lagrets skala (lagrat värde /
  * skala = värdet; 1000 för sannolikheter, 1 för andra värden). Standard Hav, 0–1 och 1000.
  */
-export type Utseende = { palett?: Palett; min?: number; max?: number; skala?: number };
+export type Utseende = { palett?: Fargskala; min?: number; max?: number; skala?: number };
 /** Vilken bakgrundskarta som visas när bakgrunden är på: CARTO (portalen) eller OpenStreetMap (redigeringsverktyget). */
 export type Bakgrundskalla = 'carto' | 'osm';
 export const VY = 'EPSG:3006';

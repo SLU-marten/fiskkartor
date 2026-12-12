@@ -30,7 +30,9 @@ import {
   visningsnamn,
   type Bedomning,
 } from '../../src/redigera/omgang';
-import { grupperaModeller, lagerNamnUrFil, lagerNyckel, modellensLager, tolkaLager, typUrFakta } from '../../src/redigera/lager';
+import {
+  efterKlassbyte, grupperaModeller, lagerNamnUrFil, lagerNyckel, medKlassfarg, modellensLager, startEgen, tolkaLager, typUrFakta,
+} from '../../src/redigera/lager';
 
 const rad = (delar: Partial<Rad>): Rad => ({ ...tomRad(), ...delar });
 const NFD = 'NMK Trål/Gädda uppväxt.tif';
@@ -398,6 +400,27 @@ describe('lager i en omgång', () => {
     const lases = bedom({ rad: lr, server: { id: 'a', fel: [] }, fakta: null, silhuett: true, idfel: null, lagerfakta: () => null });
     expect(lases.typ).toBe('vantar');
   });
+  it('ett lager utan typ visar vad som är fel med filen, inte att typen saknas', () => {
+    const lager = JSON.stringify([
+      { id: 'habitat', namn: 'Habitat', typ: 'klassad', fil: 'R/a_habitat.tif', klasser: '5=Viktigt;10=Mycket viktigt' },
+      { id: 'wmean', namn: 'Sannolikhet', fil: 'R/a_wmean.tif' },
+    ]);
+    const lr = rad({ id: 'a', art: 'Abborre', lager });
+    const server = { id: 'a', fel: ["a: lagret Sannolikhet: typ saknas: lagret ska vara klassat eller kontinuerligt", 'a: citering saknas'] };
+    const tom = { ...FAKTA, varden: [], min: null, max: null, kontroll: [{ typ: 'fel' as const, text: 'Rastret innehåller inga giltiga värden (bara nodata)' }] };
+    const b = bedom({ rad: lr, server, fakta: null, silhuett: true, idfel: null, lagerfakta: (fil) => ({ fakta: fil.includes('wmean') ? tom : FAKTA, fel: null }) });
+    expect(b.fel).toEqual([
+      { falt: 'lager', text: 'Lagret Sannolikhet: Rastret innehåller inga giltiga värden (bara nodata)' },
+      { falt: 'citering', text: 'Citering saknas' },
+    ]);
+    // En fil som inte gick att läsa.
+    const last = bedom({ rad: lr, server, fakta: null, silhuett: true, idfel: null, lagerfakta: (fil) => (fil.includes('wmean') ? { fakta: null, fel: 'Tidsgränsen gick ut' } : { fakta: FAKTA, fel: null }) });
+    expect(last.fel[0]).toEqual({ falt: 'lager', text: 'Lagret Sannolikhet: filen gick inte att läsa: Tidsgränsen gick ut' });
+    expect(last.fel.map((f) => f.text).join(' ')).not.toContain('typ');
+    // Medan filen läses väntar raden, i stället för att visa att typen saknas.
+    const lases = bedom({ rad: lr, server: { id: 'a', fel: [server.fel[0]] }, fakta: null, silhuett: true, idfel: null, lagerfakta: (fil) => (fil.includes('wmean') ? null : { fakta: FAKTA, fel: null }) });
+    expect(lases).toEqual({ typ: 'vantar', fel: [], varningar: [] });
+  });
 });
 
 describe('idFel', () => {
@@ -596,5 +619,26 @@ describe('Ko', () => {
     await tick();
     await tick();
     expect(startade).toEqual(['b']);
+  });
+});
+
+describe('egen färgskala i redigeringsverktyget', () => {
+  const k = (varde: number, farg = true) => ({ varde, namn: String(varde), farg });
+  it('börjar med klassernas färger som de är, eller med skalans steg', () => {
+    expect(startEgen('hav', [k(0, false), k(5), k(10)])).toBe('#00b0b9,#004851');
+    expect(startEgen('hav', null)).toBe('#6ad1e3,#00b0b9,#007681,#004851');
+    expect(startEgen('#ff0000,#00ff00', null)).toBe('#ff0000,#00ff00');
+  });
+  it('en färg vid en klass gör skalan egen med de andra klassernas färger kvar', () => {
+    expect(medKlassfarg([k(0, false), k(5), k(10)], 'hav', 10, '#FF0000')).toBe('#00b0b9,#ff0000');
+    expect(medKlassfarg([k(5), k(10)], '#111111,#222222', 5, '#333333')).toBe('#333333,#222222');
+  });
+  it('klasserna behåller sina färger när en klass tappar eller får färg', () => {
+    const fore = [k(0, false), k(5), k(10)];
+    expect(efterKlassbyte(fore, [k(0, false), k(5, false), k(10)], '#111111,#222222')).toBe('#222222');
+    const tre = efterKlassbyte(fore, [k(0), k(5), k(10)], '#111111,#222222');
+    expect(tre.split(',').slice(1)).toEqual(['#111111', '#222222']);
+    expect(efterKlassbyte(fore, [k(0), k(5), k(10)], 'skog')).toBe('skog');
+    expect(efterKlassbyte(fore, [k(0), k(5), k(10)], null)).toBeNull();
   });
 });

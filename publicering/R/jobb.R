@@ -71,14 +71,20 @@
     !(requireNamespace("pkgload", quietly = TRUE) && pkgload::is_dev_package("fiskkartor"))
 }
 
+# Processen skriver sin pid innan paketet läses in. Att läsa in paketet kan ta lång tid när många jobb
+# startar samtidigt (särskilt med pkgload::load_all på Windows), och ett jobb utan pid efter 60 s räknas
+# som dött (jobb_lage), så att de första filerna i en ny omgång annars kunde få "Jobbets process
+# stannade oväntat" fast processen bara höll på att starta.
 .jobbuttryck <- function(fil) {
-  fil <- .rlitteral(normalizePath(fil, winslash = "/", mustWork = FALSE))
+  fil <- normalizePath(fil, winslash = "/", mustWork = FALSE)
+  pid <- sprintf("writeLines(as.character(Sys.getpid()), %s)", .rlitteral(file.path(dirname(fil), "pid")))
+  fil <- .rlitteral(fil)
   if (.paket_installerat()) {
-    sprintf("library(fiskkartor); fiskkartor:::kor_jobb(%s)", fil)
+    sprintf("%s; library(fiskkartor); fiskkartor:::kor_jobb(%s)", pid, fil)
   } else {
     kalla <- .rlitteral(normalizePath(getNamespaceInfo("fiskkartor", "path"), winslash = "/",
                                       mustWork = FALSE))
-    sprintf("pkgload::load_all(%s, quiet = TRUE); kor_jobb(%s)", kalla, fil)
+    sprintf("%s; pkgload::load_all(%s, quiet = TRUE); kor_jobb(%s)", pid, kalla, fil)
   }
 }
 

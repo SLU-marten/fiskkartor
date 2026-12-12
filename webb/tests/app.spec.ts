@@ -1568,9 +1568,9 @@ test.describe('karta med flera lager', () => {
   // En karta i den nya formen (version.lager): klassad med Skog, sannolikhet med Hav och osäkerhet med
   // egna värden (float32, -5 till 399 995) med Lila. Gjord med publicera() i R; se fixtures/lager-test.json.
   const POST = JSON.parse(readFileSync(resolve(WEBB, 'tests', 'fixtures', 'lager-test.json'), 'utf8'));
-  async function medLager(page: import('@playwright/test').Page) {
+  async function medLager(page: import('@playwright/test').Page, post = POST) {
     const katalog = JSON.parse(readFileSync(resolve(WEBB, 'tests', 'fixtures', 'data', 'katalog', 'katalog.json'), 'utf8'));
-    katalog.kartor.push(POST);
+    katalog.kartor.push(post);
     await page.route('**/tests/fixtures/data/katalog/katalog.json', (r) => r.fulfill({ body: JSON.stringify(katalog), contentType: 'application/json' }));
   }
   const MITT = [602512.5, 6597512.5] as const;
@@ -1603,6 +1603,35 @@ test.describe('karta med flera lager', () => {
     await vantaKarta(page, 3);
     await hovra(page, ...MITT, 3006);
     await expect(page.getByTestId('varde')).toHaveText(/^≈?\s?0[.,]5/);
+  });
+
+  test('ett lager med en egen färgskala ritas och förklaras med de valda färgerna', async ({ page }) => {
+    const post = structuredClone(POST);
+    const lager = post.versioner[0].lager as { id: string; palett: string }[];
+    lager.find((l) => l.id === 'klassad')!.palett = '#ffd700,#c00000';
+    lager.find((l) => l.id === 'osakerhet')!.palett = '#ffffff,#ff00ff';
+    await cartoTom(page);
+    await medLager(page, post);
+    await page.goto(KARTA('lager-test', 'bakgrund=ingen'));
+    await vantaKarta(page);
+    const [px, py] = await hovra(page, ...MITT, 3006);
+    await expect(page.getByTestId('varde')).toHaveText(/^(≈ )?Mycket viktigt$/);
+    // Mycket viktigt är den andra färgade klassen: den andra färgen.
+    const [r1, g1, b1] = await fargVid(page, px + 4, py + 4);
+    expect(r1).toBeGreaterThan(150);
+    expect(g1).toBeLessThan(60);
+    expect(b1).toBeLessThan(60);
+    const rutor = page.getByTestId('legend').locator('.ruta');
+    await expect(rutor).toHaveCount(2);
+    await expect(rutor.nth(0)).toHaveCSS('background-color', 'rgb(255, 215, 0)');
+    await expect(rutor.nth(1)).toHaveCSS('background-color', 'rgb(192, 0, 0)');
+
+    await oppnaLagerval(page);
+    await page.getByRole('radio', { name: 'Osäkerhet' }).check();
+    await vantaKarta(page, 2);
+    expect(await page.getByTestId('legend').locator('.skala').evaluate((e) => getComputedStyle(e).backgroundImage)).toBe(
+      'linear-gradient(to right, rgb(255, 255, 255), rgb(255, 0, 255))',
+    );
   });
 
   test('på engelska heter lagren som på engelska, och permalänken öppnar samma lager', async ({ page }) => {

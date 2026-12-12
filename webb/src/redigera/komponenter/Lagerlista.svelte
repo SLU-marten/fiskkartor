@@ -13,7 +13,7 @@
   //   inte när namnet ändras, så att länkar till ett publicerat lager fortsätter att fungera.
   import { onDestroy, tick, untrack } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
-  import { kontinuerligaSteg, legendfarger, palett as tillPalett } from '../../karta/stil';
+  import { arEgen, fargskala, klassHex, kontinuerligaSteg } from '../../karta/stil';
   import type { KartFil, Klass } from '../../lib/katalog';
   import type { Kontroll, Rad } from '../api';
   import { Fillage } from '../fillage.svelte';
@@ -21,13 +21,16 @@
   import {
     arSannolikhet,
     lagerNamnUrFil,
+    efterKlassbyte,
+    medKlassfarg,
     nyttLagerId,
-    PALETTVAL,
     tomtLager,
     typUrFakta,
     type LagerRad,
   } from '../lager';
   import Faktaruta from './Faktaruta.svelte';
+  import Fargskalaval from './Fargskalaval.svelte';
+  import Klassfarg from './Klassfarg.svelte';
   import Filval from './Filval.svelte';
   import Forhandsvisning from './Forhandsvisning.svelte';
 
@@ -157,12 +160,11 @@
   });
   function andraKlass(i: number, del: Partial<Klass>) {
     if (!klasstabell) return;
-    const t = skrivKlasser(klasstabell.map((k, j) => (j === i ? { ...k, ...del } : k)));
-    andraLager(index, { klasser: t.klasser, ofargade_klasser: t.ofargade });
+    const nya = klasstabell.map((k, j) => (j === i ? { ...k, ...del } : k));
+    const t = skrivKlasser(nya);
+    andraLager(index, { klasser: t.klasser, ofargade_klasser: t.ofargade, palett: efterKlassbyte(klasstabell, nya, vald?.palett ?? null) });
   }
-  const farger = $derived(
-    new Map((klasstabell ? legendfarger(klasstabell, tillPalett(vald?.palett)) : []).map(({ klass, rgb }) => [klass.varde, rgb])),
-  );
+  const farger = $derived(klasstabell ? klassHex(klasstabell, fargskala(vald?.palett)) : new Map<number, string>());
   const klasskontroll = $derived.by((): Kontroll[] => {
     const varden = faktaValt?.fakta?.varden;
     if (!varden?.length || !klasstabell) return [];
@@ -170,7 +172,7 @@
     if (!saknas.length) return [{ typ: 'ok', text: 'Alla värden finns bland klasserna' }];
     return [{ typ: 'fel', text: `${saknas.length === 1 ? 'Värdet' : 'Värdena'} ${saknas.join(', ')} saknar betydelse i klasserna` }];
   });
-  const svep = (p: string | null) => `linear-gradient(to right, ${kontinuerligaSteg(tillPalett(p)).join(', ')})`;
+  const svep = (p: string | null) => `linear-gradient(to right, ${kontinuerligaSteg(fargskala(p)).join(', ')})`;
   const utanOriginal = $derived(!!vald?.id && faktaValt?.fakta?.finns === false && publicerade.has(vald.id));
 </script>
 
@@ -259,14 +261,14 @@
             <option value="kontinuerlig">Kontinuerlig (värden)</option>
           </select>
         </div>
-        <div class="falt">
+        <div class="falt" class:bred={vald.typ !== 'klassad' && arEgen(vald.palett)}>
           <label for="{id}-palett">Färgskala</label>
-          <div class="palettrad">
-            <select id="{id}-palett" value={tillPalett(vald.palett)} onchange={(e) => andraLager(index, { palett: e.currentTarget.value })}>
-              {#each PALETTVAL as [v, t] (v)}<option value={v}>{t}</option>{/each}
-            </select>
-            <span class="svep stor" aria-hidden="true" style:background={svep(vald.palett)}></span>
-          </div>
+          <Fargskalaval
+            id="{id}-palett"
+            palett={vald.palett}
+            klasser={vald.typ === 'klassad' ? klasstabell : null}
+            onandra={(p) => andraLager(index, { palett: p })}
+          />
         </div>
         {#if vald.typ === 'kontinuerlig'}
           <div class="falt">
@@ -318,11 +320,11 @@
                 <tr>
                   <td>{k.varde}</td>
                   <td>
-                    {#if farger.has(k.varde)}
-                      <span class="farg" aria-hidden="true" style:background={farger.get(k.varde)}></span>
-                    {:else}
-                      <span class="farg ingen" role="img" aria-label="ingen färg"></span>
-                    {/if}
+                    <Klassfarg
+                      varde={k.varde}
+                      farg={farger.get(k.varde)}
+                      onvalj={(f) => klasstabell && andraLager(index, { palett: medKlassfarg(klasstabell, vald.palett, k.varde, f) })}
+                    />
                   </td>
                   <td>
                     <input
@@ -437,11 +439,6 @@
     height: 6px;
     border-radius: 3px;
   }
-  .svep.stor {
-    flex: none;
-    width: 64px;
-    height: 14px;
-  }
   .knappar {
     grid-area: knappar;
     display: flex;
@@ -495,7 +492,6 @@
   [aria-invalid='true'] {
     border: 2px solid var(--fel);
   }
-  .palettrad,
   .filrad {
     display: flex;
     align-items: center;
@@ -522,15 +518,5 @@
   td {
     padding: 4px 6px;
     border-top: 1px solid var(--kortkant);
-  }
-  .farg {
-    display: inline-block;
-    width: 18px;
-    height: 18px;
-    border-radius: 3px;
-    vertical-align: middle;
-  }
-  .farg.ingen {
-    border: 1px dashed var(--kant);
   }
 </style>

@@ -15,7 +15,7 @@
 # metadata, filerna är desamma (utom när enheten går till eller från sannolikhet, se .lagrets_roll()).
 .lager_textfalt <- function(l, klasser) {
   bas <- list(id = l$id, namn = l$namn, namn_en = if (is.na(l$namn_en)) l$namn else l$namn_en, typ = l$typ,
-              palett = if (is.na(l$palett)) "hav" else l$palett)
+              palett = if (is.na(l$palett)) "hav" else .normalisera_palett(l$palett))
   if (identical(l$typ, "klassad")) return(c(bas, list(klasser = .klasser_json(klasser))))
   c(bas, list(enhet = .lagrets_enhet(l)))
 }

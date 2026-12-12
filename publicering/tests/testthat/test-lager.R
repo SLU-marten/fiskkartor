@@ -79,6 +79,18 @@ test_that("en rad med lager kontrolleras lager för lager", {
   expect_match(fel, "lagret Sannolikhet: typ måste vara klassad eller kontinuerlig", all = FALSE)
   expect_match(fel, "lagret Osäkerhet: fil: hittar inte filen", all = FALSE)
   expect_match(fel, "Två lager har id:t binar", all = FALSE)
+  l <- m$lager
+  l$typ[3] <- NA
+  fel <- validera_rad(testrad(fil_klassad = NA_character_, lager = lager_text(l)), m$rot)
+  expect_match(fel, "lagret Sannolikhet: typ saknas", all = FALSE)
+  expect_false(any(grepl("'NA'", fel)))
+  # En egen färgskala är färger som #rrggbb med komma emellan; annat är fel.
+  l <- m$lager
+  l$palett <- c("#FDE725, #21918c", "#ff0000", "regnbåge", "#12345")
+  fel <- validera_rad(testrad(fil_klassad = NA_character_, lager = lager_text(l)), m$rot)
+  expect_false(any(grepl("lagret (Binär|Tre klasser): palett", fel)))
+  expect_match(fel, "lagret Sannolikhet: palett måste vara en av hav, .* eller egna färger", all = FALSE)
+  expect_match(fel, "lagret Osäkerhet: palett måste vara", all = FALSE)
   expect_match(validera_rad(testrad(fil_klassad = NA_character_, lager = "[x"), m$rot), "lager går inte att tolka")
 })
 
@@ -109,6 +121,24 @@ test_that("en karta med fyra lager publiceras med en fil per lager och en giltig
   expect_equal(terra::global(sd, "max", na.rm = TRUE)$max, 2500)
   expect_true(schema_giltig(file.path(m$mal$mapp, "katalog", "katalog.json")))
   expect_identical(lpub(m)$status, "oförändrad")
+})
+
+test_that("en egen färgskala publiceras med gemener och utan mellanslag och ändrar bara texten", {
+  m <- lagermiljo()
+  lpub(m)
+  landra(m, function(l) {
+    l$palett[l$id == "tre-klasser"] <- "#FDE725, #21918C"
+    l$palett[l$id == "osakerhet"] <- "#ffffff,#ff0000,#000000"
+    l
+  })
+  res <- lpub(m)
+  expect_identical(res$status, "uppdaterad")
+  v <- lpost(m)$versioner
+  expect_length(v, 1)
+  palett <- vapply(v[[1]]$lager, function(l) l$palett, "")
+  expect_identical(palett[[2]], "#fde725,#21918c")
+  expect_identical(palett[[4]], "#ffffff,#ff0000,#000000")
+  expect_true(schema_giltig(file.path(m$mal$mapp, "katalog", "katalog.json")))
 })
 
 test_that("nya namn och ordning ändrar bara texten, en ny fil eller ett nytt lager ger en ny version", {

@@ -2,7 +2,8 @@
 // raster som helst, till exempel flera klassningar, sannolikhet och osäkerhet. Lagren står som JSON i
 // katalogens kolumn `lager`. En rad utan `lager` har sina lager i de äldre kolumnerna fil_klassad
 // (lagret "klassad") och fil_kontinuerlig (lagret "kontinuerlig"); båda formerna går att publicera.
-import { PALETTER, type Palett } from '../karta/stil';
+import { arEgen, egenSkala, fargskala, klassHex, PALETTER, skalansSteg, type Palett } from '../karta/stil';
+import type { Klass } from '../lib/katalog';
 import type { Filfakta, Rad } from './api';
 import { skapaId } from './kartrad';
 
@@ -16,6 +17,39 @@ export const GAMLA_LAGERKOLUMNER = ['fil_klassad', 'fil_kontinuerlig', 'skala_ka
 
 /** Färgskalorna i rullgardinen, i PALETTER:s ordning: [id, namn]. */
 export const PALETTVAL: [Palett, string][] = (Object.keys(PALETTER) as Palett[]).map((p) => [p, PALETTER[p].namn.sv]);
+
+// ---- Egen färgskala ------------------------------------------------------------------------------------
+// En egen färgskala är färgerna som #rrggbb med komma emellan (se egnaFarger i karta/stil.ts). Klasserna har
+// en färg var i värdeordning, så listan följer med när en klass får eller tappar färg.
+
+/** Rullgardinens värde för Egen färgskala. */
+export const EGEN = 'egen';
+
+/** Den egna färgskala som Egen färgskala börjar med: klassernas färger som de är nu, annars skalans steg. */
+export function startEgen(p: string | null | undefined, klasser: Klass[] | null): string {
+  if (klasser?.some((k) => k.farg)) return [...klassHex(klasser, fargskala(p)).values()].join(',');
+  return egenSkala(skalansSteg(fargskala(p)));
+}
+
+/** Färgskalan när klassen med värdet `varde` får färgen `farg`: en egen med de färgade klassernas färger. */
+export function medKlassfarg(klasser: Klass[], p: string | null | undefined, varde: number, farg: string): string {
+  const farger = klassHex(klasser, fargskala(p));
+  farger.set(varde, farg.toLowerCase());
+  return [...farger.values()].join(',');
+}
+
+/**
+ * Färgskalan när klasserna ändras (en klass får eller tappar färg, eller tas bort). En egen färgskala
+ * behåller varje klass färg, och en klass som får färg får den färg den hade fått av skalan. Ett
+ * palettnamn ändras inte.
+ */
+export function efterKlassbyte<T extends string | null | undefined>(fore: Klass[], efter: Klass[], p: T): T | string {
+  if (!arEgen(p)) return p;
+  const gamla = klassHex(fore, p);
+  const nya = klassHex(efter, p);
+  for (const v of nya.keys()) if (gamla.has(v)) nya.set(v, gamla.get(v)!);
+  return nya.size ? [...nya.values()].join(',') : p;
+}
 
 const text = (v: unknown): string | null => {
   if (v === null || v === undefined) return null;
@@ -58,11 +92,11 @@ export const harLagerform = (rad: Rad) => !!rad.lager?.trim();
 
 /**
  * Radens lager: ur kolumnen `lager`, annars ur de äldre kolumnerna (lagren "klassad" och "kontinuerlig",
- * med namnen Klassad och Kontinuerlig och kartans färgskala när den är en av PALETTER).
+ * med namnen Klassad och Kontinuerlig och kartans färgskala när den är en av PALETTER eller en egen).
  */
 export function radensLager(rad: Rad): LagerRad[] {
   if (harLagerform(rad)) return tolkaLager(rad.lager) ?? [];
-  const farg = rad.farg && rad.farg in PALETTER ? rad.farg : null;
+  const farg = rad.farg && (rad.farg in PALETTER || arEgen(rad.farg)) ? rad.farg : null;
   const ut: LagerRad[] = [];
   if (rad.fil_klassad) {
     ut.push(tomtLager({ id: 'klassad', namn: 'Klassad', namn_en: 'Classified', typ: 'klassad', fil: rad.fil_klassad,

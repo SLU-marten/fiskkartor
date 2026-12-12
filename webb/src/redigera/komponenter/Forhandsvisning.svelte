@@ -19,7 +19,7 @@
   import { onDestroy, untrack } from 'svelte';
   import Karta from '../../komponenter/Karta.svelte';
   import Legend from '../../komponenter/Legend.svelte';
-  import { palett as tillPalett } from '../../karta/stil';
+  import { fargskala } from '../../karta/stil';
   import type { KartFil, Klass, Lager, Roll } from '../../lib/katalog';
   import { ApiFel, andra, type ForhandsvisningResultat, type JobbSvar } from '../api';
   import { Jobbkorning } from '../jobb.svelte';
@@ -167,7 +167,7 @@
     return { ...fil, ...text, typ: 'kontinuerlig', skala: fri ? 1 : 1000, enhet: enheten, min, max, p2: min, p98: max };
   });
   const utseende = $derived({
-    palett: tillPalett(palett),
+    palett: fargskala(palett),
     skala: visning?.roll === 'varde' ? 1 : 1000,
     min: visning?.roll === 'varde' ? visning.resultat.min ?? 0 : 0,
     max: visning?.roll === 'varde' ? visning.resultat.max ?? 1 : 1,

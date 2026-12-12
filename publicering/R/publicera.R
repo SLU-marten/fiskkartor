@@ -73,7 +73,7 @@ mal_lokal <- function(mapp) list(typ = "lokal", mapp = mapp)
   names(falt) <- .FALT_KOLUMNER
   list(id = rad$id, titel = rad$titel, projekt = rad$projekt, kalla = rad$kalla,
        citering = rad$citering, ar = rad$ar, kvalitet = rad$kvalitet, licens = rad$licens,
-       kontakt = rad$kontakt, sprak = rad$sprak, doi = rad$doi, farg = rad$farg, visas = visas,
+       kontakt = rad$kontakt, sprak = rad$sprak, doi = rad$doi, farg = .normalisera_palett(rad$farg), visas = visas,
        metadata = paste(kartmapp, "metadata.json", sep = "/"), falt = falt,
        aktuellVersion = aktuell, versioner = versioner)
 }

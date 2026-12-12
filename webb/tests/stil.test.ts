@@ -3,7 +3,8 @@ import View from 'ol/View.js';
 import { transform } from 'ol/proj.js';
 import proj4 from 'proj4';
 import {
-  klassadStil, klassfarger, kontinuerligaSteg, kontinuerligStil, KONTINUERLIGA_STEG, legendfarger, palett, PALETTER, type Klass,
+  arEgen, egnaFarger, fargskala, klassadStil, klassfarger, klassHex, kontinuerligaSteg, kontinuerligStil, KONTINUERLIGA_STEG, legendfarger,
+  palett, PALETTER, type Klass,
 } from '../src/karta/stil';
 import { markUpplosning } from '../src/karta/lager';
 import { registreraProjektioner, TILLATNA_EPSG } from '../src/karta/projektioner';
@@ -105,4 +106,33 @@ it('kontinuerligStil för andra värden (skala 1, nodata NaN): inget villkor fö
   expect(uttryck[3]).toBe(-5);
   expect(uttryck[uttryck.length - 2]).toBe(2500);
   expect(JSON.stringify(stil)).not.toContain('null');
+});
+
+it('en egen färgskala: färger som #rrggbb med komma emellan, utan hänsyn till mellanslag och versaler', () => {
+  expect(egnaFarger('#FF0000, #00ff00')).toEqual([[255, 0, 0], [0, 255, 0]]);
+  expect(fargskala(' #FF0000 ,#00ff00')).toBe('#ff0000,#00ff00');
+  for (const fel of ['#ff000', 'ff0000', '#ff0000,', 'regnbåge', '', null, undefined]) expect(arEgen(fel), String(fel)).toBe(false);
+  expect(fargskala('YlGnBu')).toBe('hav');
+  expect(fargskala('skog')).toBe('skog');
+});
+
+it('en egen färgskala ger klasserna precis sina färger, och fördelas jämnt när antalet inte stämmer', () => {
+  const egen = '#ff0000,#00ff00';
+  expect(fargFor(klassadStil(PBS, egen), 5)).toEqual([255, 0, 0, 1]);
+  expect(fargFor(klassadStil(PBS, egen), 10)).toEqual([0, 255, 0, 1]);
+  expect(legendfarger(PBS, egen).map((l) => l.rgb)).toEqual(['rgb(255 0 0)', 'rgb(0 255 0)']);
+  expect([...klassHex(PBS, egen)]).toEqual([[5, '#ff0000'], [10, '#00ff00']]);
+  // Tre klasser längs två färger: ändarna och mitten.
+  expect(klassfarger(3, egen)).toEqual([[255, 0, 0], [128, 128, 0], [0, 255, 0]]);
+  // En färg för alla klasser.
+  expect(klassfarger(3, '#123456')).toEqual([[18, 52, 86], [18, 52, 86], [18, 52, 86]]);
+});
+
+it('en egen färgskala för ett kontinuerligt lager går genom färgerna från min till max', () => {
+  const stil = kontinuerligStil(1, 0, 10, Number.NaN, '#ffffff,#ff0000,#000000');
+  const uttryck = stil.color as unknown[];
+  expect(uttryck.slice(3)).toEqual([0, [255, 255, 255, 1], 5, [255, 0, 0, 1], 10, [0, 0, 0, 1]]);
+  expect(kontinuerligaSteg('#ffffff,#000000')).toEqual(['rgb(255 255 255)', 'rgb(0 0 0)']);
+  // En enda färg blir ett jämnt fält.
+  expect(kontinuerligaSteg('#ff0000')).toEqual(['rgb(255 0 0)', 'rgb(255 0 0)']);
 });
