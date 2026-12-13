@@ -1,0 +1,86 @@
+{
+  "id": "sutare-2026",
+  "titel": "Sutare",
+  "projekt": "NMK",
+  "kalla": "Nationell marin kartering (Yngel)",
+  "citering": "Erlandsson m.fl. 2027",
+  "ar": 2026,
+  "kvalitet": null,
+  "licens": "CC BY 4.0",
+  "kontakt": "SLU-Aqua-fiskkartor@slu.se",
+  "sprak": "sv",
+  "doi": null,
+  "farg": "YlGnBu",
+  "visas": true,
+  "metadata": "kartor/nmk/sutare-2026/metadata.json",
+  "falt": {
+    "art": "Sutare",
+    "vetenskapligt_namn": "Tinca tinca",
+    "livsstadium": null,
+    "havsomrade": "Ostkusten",
+    "omrade": null,
+    "rodlista": "LC",
+    "fiskbarometern": null,
+    "simblasa": "Ja",
+    "livsmiljo": "Demersal (kustnära)"
+  },
+  "aktuellVersion": 1,
+  "versioner": [
+    {
+      "version": 1,
+      "publicerad": "2026-12-11",
+      "format": 2,
+      "lager": [
+        {
+          "id": "habitat",
+          "namn": "Habitat",
+          "namn_en": "Habitat",
+          "typ": "klassad",
+          "fil": "kartor/nmk/sutare-2026/v1/habitat.tif",
+          "sha256": "e958fa96e0679d62eabc7ebc5299b96657e66319e95621fc99f07621f24af336",
+          "kallaSha256": "9e918907ac61000bc50fce75d3b1ddcf491be4f0370086f1830be0a463d5fc6e",
+          "bytes": 4972470,
+          "epsg": 3006,
+          "upplosning": 25,
+          "palett": "hav",
+          "klasser": [
+            {
+              "varde": 0,
+              "namn": "Inte habitat",
+              "farg": false
+            },
+            {
+              "varde": 1,
+              "namn": "Uppväxthabitat",
+              "farg": true
+            },
+            {
+              "varde": 2,
+              "namn": "Kärnområde för uppväxt",
+              "farg": true
+            }
+          ]
+        },
+        {
+          "id": "ensemble-wmean-d0-6m",
+          "namn": "Sannolikhet",
+          "namn_en": "Probability",
+          "typ": "kontinuerlig",
+          "fil": "kartor/nmk/sutare-2026/v1/ensemble-wmean-d0-6m.tif",
+          "sha256": "85cc0866f00d1760ae4eabf1e8c91949675c4a6df532ca1fdd2b06ea96033981",
+          "kallaSha256": "17b75e4ec89643505e58abe98338ae10892c85f06cf4a5c00baa5bf1cd349f8d",
+          "bytes": 18963237,
+          "epsg": 3006,
+          "upplosning": 25,
+          "skala": 1000,
+          "enhet": "sannolikhet",
+          "palett": "viridis",
+          "min": 0.002,
+          "max": 0.218,
+          "p2": 0.002,
+          "p98": 0.034
+        }
+      ]
+    }
+  ]
+}

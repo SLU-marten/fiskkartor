@@ -1,0 +1,86 @@
+{
+  "id": "elritsa-2026",
+  "titel": "Elritsa",
+  "projekt": "NMK",
+  "kalla": "Nationell marin kartering (Yngel)",
+  "citering": "Erlandsson m.fl. 2027",
+  "ar": 2026,
+  "kvalitet": null,
+  "licens": "CC BY 4.0",
+  "kontakt": "SLU-Aqua-fiskkartor@slu.se",
+  "sprak": "sv",
+  "doi": null,
+  "farg": "YlGnBu",
+  "visas": true,
+  "metadata": "kartor/nmk/elritsa-2026/metadata.json",
+  "falt": {
+    "art": "Elritsa",
+    "vetenskapligt_namn": "Phoxinus phoxinus",
+    "livsstadium": null,
+    "havsomrade": "Ostkusten",
+    "omrade": null,
+    "rodlista": "LC",
+    "fiskbarometern": null,
+    "simblasa": "Ja",
+    "livsmiljo": "Demersal (kustnära)"
+  },
+  "aktuellVersion": 1,
+  "versioner": [
+    {
+      "version": 1,
+      "publicerad": "2026-12-12",
+      "format": 2,
+      "lager": [
+        {
+          "id": "ensemble-wmean-d0-6m",
+          "namn": "Sannolikhet",
+          "namn_en": "Probability",
+          "typ": "kontinuerlig",
+          "fil": "kartor/nmk/elritsa-2026/v1/ensemble-wmean-d0-6m.tif",
+          "sha256": "a5e59430ef93b66c3bd3262c791a7b60e06a1a182c699e303165c640711ec2d8",
+          "kallaSha256": "c390b33d433b354ae50d9e96da435d97c55295b44f085adedaa8b059de59bdb5",
+          "bytes": 25940688,
+          "epsg": 3006,
+          "upplosning": 25,
+          "skala": 1000,
+          "enhet": "sannolikhet",
+          "palett": "viridis",
+          "min": 0.003,
+          "max": 0.632,
+          "p2": 0.003,
+          "p98": 0.182
+        },
+        {
+          "id": "habitat",
+          "namn": "Habitat",
+          "namn_en": "Habitat",
+          "typ": "klassad",
+          "fil": "kartor/nmk/elritsa-2026/v1/habitat.tif",
+          "sha256": "8259d3863c95aeaf63c50fcbc69822c5bb3ae0c2c93e0f8215dc684a15e29996",
+          "kallaSha256": "876128c6fe80a800fb686c0ae2209242cf1bd6b7752f0414cf36cba4b908d79f",
+          "bytes": 5256379,
+          "epsg": 3006,
+          "upplosning": 25,
+          "palett": "hav",
+          "klasser": [
+            {
+              "varde": 0,
+              "namn": "Inte habitat",
+              "farg": false
+            },
+            {
+              "varde": 1,
+              "namn": "Uppväxthabitat",
+              "farg": true
+            },
+            {
+              "varde": 2,
+              "namn": "Kärnområde för uppväxt",
+              "farg": true
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

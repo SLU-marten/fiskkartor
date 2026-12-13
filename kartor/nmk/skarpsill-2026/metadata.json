@@ -1,0 +1,86 @@
+{
+  "id": "skarpsill-2026",
+  "titel": "Skarpsill",
+  "projekt": "NMK",
+  "kalla": "Nationell marin kartering (Yngel)",
+  "citering": "Erlandsson m.fl. 2027",
+  "ar": 2026,
+  "kvalitet": null,
+  "licens": "CC BY 4.0",
+  "kontakt": "SLU-Aqua-fiskkartor@slu.se",
+  "sprak": "sv",
+  "doi": null,
+  "farg": "YlGnBu",
+  "visas": true,
+  "metadata": "kartor/nmk/skarpsill-2026/metadata.json",
+  "falt": {
+    "art": "Skarpsill",
+    "vetenskapligt_namn": "Sprattus sprattus",
+    "livsstadium": null,
+    "havsomrade": "Ostkusten",
+    "omrade": null,
+    "rodlista": "LC",
+    "fiskbarometern": null,
+    "simblasa": "Ja",
+    "livsmiljo": "Pelagisk (frivattenlevande)"
+  },
+  "aktuellVersion": 1,
+  "versioner": [
+    {
+      "version": 1,
+      "publicerad": "2026-12-11",
+      "format": 2,
+      "lager": [
+        {
+          "id": "habitat",
+          "namn": "Habitat",
+          "namn_en": "Habitat",
+          "typ": "klassad",
+          "fil": "kartor/nmk/skarpsill-2026/v1/habitat.tif",
+          "sha256": "c039202d3ed7c51bfc61a14df332b0ccd49827f237d8d83264710d1ce0b5a338",
+          "kallaSha256": "9b0ca429aaded3cc654b3a7e946e3da342c2a3d454e61f4812a3af0954bced74",
+          "bytes": 5216479,
+          "epsg": 3006,
+          "upplosning": 25,
+          "palett": "hav",
+          "klasser": [
+            {
+              "varde": 0,
+              "namn": "Inte habitat",
+              "farg": false
+            },
+            {
+              "varde": 1,
+              "namn": "Uppväxthabitat",
+              "farg": true
+            },
+            {
+              "varde": 2,
+              "namn": "Kärnområde för uppväxt",
+              "farg": true
+            }
+          ]
+        },
+        {
+          "id": "ensemble-wmean-d0-6m",
+          "namn": "Sannolikhet",
+          "namn_en": "Probability",
+          "typ": "kontinuerlig",
+          "fil": "kartor/nmk/skarpsill-2026/v1/ensemble-wmean-d0-6m.tif",
+          "sha256": "e3834e6ed7439fb0f927d9f12d88c0e6a2a9d844278f04309aeea06bacc2a151",
+          "kallaSha256": "d280cfef72c481c66e3a0a53b26ff33af220ec97e9d26c8f774c6936afd4849d",
+          "bytes": 24443095,
+          "epsg": 3006,
+          "upplosning": 25,
+          "skala": 1000,
+          "enhet": "sannolikhet",
+          "palett": "viridis",
+          "min": 0.001,
+          "max": 0.587,
+          "p2": 0.001,
+          "p98": 0.229
+        }
+      ]
+    }
+  ]
+}

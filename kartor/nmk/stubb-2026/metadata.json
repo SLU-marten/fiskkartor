@@ -1,0 +1,86 @@
+{
+  "id": "stubb-2026",
+  "titel": "Stubb",
+  "projekt": "NMK",
+  "kalla": "Nationell marin kartering (Yngel)",
+  "citering": "Erlandsson m.fl. 2027",
+  "ar": 2026,
+  "kvalitet": null,
+  "licens": "CC BY 4.0",
+  "kontakt": "SLU-Aqua-fiskkartor@slu.se",
+  "sprak": "sv",
+  "doi": null,
+  "farg": "YlGnBu",
+  "visas": true,
+  "metadata": "kartor/nmk/stubb-2026/metadata.json",
+  "falt": {
+    "art": "Sandstubb/lerstubb",
+    "vetenskapligt_namn": "Pomatoschistus microps",
+    "livsstadium": null,
+    "havsomrade": "Ostkusten",
+    "omrade": null,
+    "rodlista": "LC",
+    "fiskbarometern": null,
+    "simblasa": "Ja",
+    "livsmiljo": "Demersal (kustnära)"
+  },
+  "aktuellVersion": 1,
+  "versioner": [
+    {
+      "version": 1,
+      "publicerad": "2026-12-11",
+      "format": 2,
+      "lager": [
+        {
+          "id": "habitat",
+          "namn": "Habitat",
+          "namn_en": "Habitat",
+          "typ": "klassad",
+          "fil": "kartor/nmk/stubb-2026/v1/habitat.tif",
+          "sha256": "3e982e9d99fe783169c22223689a22985bef675d05cf31530eada53caf944ecf",
+          "kallaSha256": "bc36a3669329afeff829eafb233aae11ac29ea721e05753004156aa49260a12d",
+          "bytes": 5572296,
+          "epsg": 3006,
+          "upplosning": 25,
+          "palett": "hav",
+          "klasser": [
+            {
+              "varde": 0,
+              "namn": "Inte habitat",
+              "farg": false
+            },
+            {
+              "varde": 1,
+              "namn": "Uppväxthabitat",
+              "farg": true
+            },
+            {
+              "varde": 2,
+              "namn": "Kärnområde för uppväxt",
+              "farg": true
+            }
+          ]
+        },
+        {
+          "id": "ensemble-wmean-d0-6m",
+          "namn": "Sannolikhet",
+          "namn_en": "Probability",
+          "typ": "kontinuerlig",
+          "fil": "kartor/nmk/stubb-2026/v1/ensemble-wmean-d0-6m.tif",
+          "sha256": "6d0c823aea1bc4d2a828e51f50cfebf61c1dc03e213b92c1d1bee1604fbbb104",
+          "kallaSha256": "d148bfe456ea9dffee8afba80010d7281d3ec88b7843d8b4fb8dff368b120f10",
+          "bytes": 30735570,
+          "epsg": 3006,
+          "upplosning": 25,
+          "skala": 1000,
+          "enhet": "sannolikhet",
+          "palett": "viridis",
+          "min": 0.01,
+          "max": 0.628,
+          "p2": 0.037,
+          "p98": 0.43
+        }
+      ]
+    }
+  ]
+}

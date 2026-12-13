@@ -1,0 +1,86 @@
+{
+  "id": "storspigg-2026",
+  "titel": "Storspigg",
+  "projekt": "NMK",
+  "kalla": "Nationell marin kartering (Yngel)",
+  "citering": "Erlandsson m.fl. 2027",
+  "ar": 2026,
+  "kvalitet": null,
+  "licens": "CC BY 4.0",
+  "kontakt": "SLU-Aqua-fiskkartor@slu.se",
+  "sprak": "sv",
+  "doi": null,
+  "farg": "YlGnBu",
+  "visas": true,
+  "metadata": "kartor/nmk/storspigg-2026/metadata.json",
+  "falt": {
+    "art": "Storspigg",
+    "vetenskapligt_namn": "Gasterosteus aculeatus",
+    "livsstadium": null,
+    "havsomrade": "Ostkusten",
+    "omrade": null,
+    "rodlista": "LC",
+    "fiskbarometern": null,
+    "simblasa": "Ja",
+    "livsmiljo": "Bentopelagisk"
+  },
+  "aktuellVersion": 1,
+  "versioner": [
+    {
+      "version": 1,
+      "publicerad": "2026-12-11",
+      "format": 2,
+      "lager": [
+        {
+          "id": "habitat",
+          "namn": "Habitat",
+          "namn_en": "Habitat",
+          "typ": "klassad",
+          "fil": "kartor/nmk/storspigg-2026/v1/habitat.tif",
+          "sha256": "c46aa2257b99b0e7e790c70bfe9f6a9b8486e349a2ed62d31025f40298e1e632",
+          "kallaSha256": "d2217861fe95e206a6fa791fddfb8978105193804f1da77dd063d162dee7ed6b",
+          "bytes": 5503305,
+          "epsg": 3006,
+          "upplosning": 25,
+          "palett": "hav",
+          "klasser": [
+            {
+              "varde": 0,
+              "namn": "Inte habitat",
+              "farg": false
+            },
+            {
+              "varde": 1,
+              "namn": "Uppväxthabitat",
+              "farg": true
+            },
+            {
+              "varde": 2,
+              "namn": "Kärnområde för uppväxt",
+              "farg": true
+            }
+          ]
+        },
+        {
+          "id": "ensemble-wmean-d0-6m",
+          "namn": "Sannolikhet",
+          "namn_en": "Probability",
+          "typ": "kontinuerlig",
+          "fil": "kartor/nmk/storspigg-2026/v1/ensemble-wmean-d0-6m.tif",
+          "sha256": "98145ef93a2a99f0093e3f681f1ce1eeb27e78499252224e6dd67afd366b6a4c",
+          "kallaSha256": "06697fdc02b70f7c844fc3c215be4b88bf5f0a38cb1133a6fb4f88b2ec39e62b",
+          "bytes": 32166800,
+          "epsg": 3006,
+          "upplosning": 25,
+          "skala": 1000,
+          "enhet": "sannolikhet",
+          "palett": "viridis",
+          "min": 0.008,
+          "max": 0.738,
+          "p2": 0.073,
+          "p98": 0.637
+        }
+      ]
+    }
+  ]
+}

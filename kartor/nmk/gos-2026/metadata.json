@@ -1,0 +1,86 @@
+{
+  "id": "gos-2026",
+  "titel": "Gös",
+  "projekt": "NMK",
+  "kalla": "Nationell marin kartering (Yngel)",
+  "citering": "Erlandsson m.fl. 2027",
+  "ar": 2026,
+  "kvalitet": null,
+  "licens": "CC BY 4.0",
+  "kontakt": "SLU-Aqua-fiskkartor@slu.se",
+  "sprak": "sv",
+  "doi": null,
+  "farg": "YlGnBu",
+  "visas": true,
+  "metadata": "kartor/nmk/gos-2026/metadata.json",
+  "falt": {
+    "art": "Gös",
+    "vetenskapligt_namn": "Sander lucioperca",
+    "livsstadium": null,
+    "havsomrade": "Ostkusten",
+    "omrade": null,
+    "rodlista": "LC",
+    "fiskbarometern": null,
+    "simblasa": "Ja",
+    "livsmiljo": "Demersal (kustnära)"
+  },
+  "aktuellVersion": 1,
+  "versioner": [
+    {
+      "version": 1,
+      "publicerad": "2026-12-11",
+      "format": 2,
+      "lager": [
+        {
+          "id": "habitat",
+          "namn": "Habitat",
+          "namn_en": "Habitat",
+          "typ": "klassad",
+          "fil": "kartor/nmk/gos-2026/v1/habitat.tif",
+          "sha256": "86f24f13f4fd6348e25ba342188cfe0d35d43a0cc2996053685f80b03b1c4543",
+          "kallaSha256": "e787e6019dfec7f6983f2ba4cb234807491ee4148b81d914a1723be5fbad2889",
+          "bytes": 4986945,
+          "epsg": 3006,
+          "upplosning": 25,
+          "palett": "hav",
+          "klasser": [
+            {
+              "varde": 0,
+              "namn": "Inte habitat",
+              "farg": false
+            },
+            {
+              "varde": 1,
+              "namn": "Uppväxthabitat",
+              "farg": true
+            },
+            {
+              "varde": 2,
+              "namn": "Kärnområde för uppväxt",
+              "farg": true
+            }
+          ]
+        },
+        {
+          "id": "ensemble-wmean-d0-6m",
+          "namn": "Sannolikhet",
+          "namn_en": "Probability",
+          "typ": "kontinuerlig",
+          "fil": "kartor/nmk/gos-2026/v1/ensemble-wmean-d0-6m.tif",
+          "sha256": "f9abfb217b5679f5d694d09b3a0f9299a35f84dcafa91d3cf49962698c08fdcb",
+          "kallaSha256": "047d1f962dfd3dc215d6420391aedd8b29d619b0a904d5a936a3a5df255529a2",
+          "bytes": 17577453,
+          "epsg": 3006,
+          "upplosning": 25,
+          "skala": 1000,
+          "enhet": "sannolikhet",
+          "palett": "viridis",
+          "min": 0,
+          "max": 0.609,
+          "p2": 0,
+          "p98": 0.046
+        }
+      ]
+    }
+  ]
+}

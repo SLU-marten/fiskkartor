@@ -1,0 +1,86 @@
+{
+  "id": "gars-2026",
+  "titel": "Gärs",
+  "projekt": "NMK",
+  "kalla": "Nationell marin kartering (Yngel)",
+  "citering": "Erlandsson m.fl. 2027",
+  "ar": 2026,
+  "kvalitet": null,
+  "licens": "CC BY 4.0",
+  "kontakt": "SLU-Aqua-fiskkartor@slu.se",
+  "sprak": "sv",
+  "doi": null,
+  "farg": "YlGnBu",
+  "visas": true,
+  "metadata": "kartor/nmk/gars-2026/metadata.json",
+  "falt": {
+    "art": "Gärs",
+    "vetenskapligt_namn": "Gymnocephalus cernua",
+    "livsstadium": null,
+    "havsomrade": "Ostkusten",
+    "omrade": null,
+    "rodlista": "LC",
+    "fiskbarometern": null,
+    "simblasa": "Ja",
+    "livsmiljo": "Demersal (kustnära)"
+  },
+  "aktuellVersion": 1,
+  "versioner": [
+    {
+      "version": 1,
+      "publicerad": "2026-12-11",
+      "format": 2,
+      "lager": [
+        {
+          "id": "habitat",
+          "namn": "Habitat",
+          "namn_en": "Habitat",
+          "typ": "klassad",
+          "fil": "kartor/nmk/gars-2026/v1/habitat.tif",
+          "sha256": "b27b1cd10a2f653f5f9c2026638e4a43e76e3b9c313c922ffcf61bec6195eb58",
+          "kallaSha256": "9691a08819bd35c663447a22cc1dbd11d7e5fb3130ecc29e9b16a35ad7d845de",
+          "bytes": 5126621,
+          "epsg": 3006,
+          "upplosning": 25,
+          "palett": "hav",
+          "klasser": [
+            {
+              "varde": 0,
+              "namn": "Inte habitat",
+              "farg": false
+            },
+            {
+              "varde": 1,
+              "namn": "Uppväxthabitat",
+              "farg": true
+            },
+            {
+              "varde": 2,
+              "namn": "Kärnområde för uppväxt",
+              "farg": true
+            }
+          ]
+        },
+        {
+          "id": "ensemble-wmean-d0-6m",
+          "namn": "Sannolikhet",
+          "namn_en": "Probability",
+          "typ": "kontinuerlig",
+          "fil": "kartor/nmk/gars-2026/v1/ensemble-wmean-d0-6m.tif",
+          "sha256": "0da24993b38f736ccc78794ebec3b44fef15c37fcca5c41dc879474351c2ea6f",
+          "kallaSha256": "ab5d68de15e121734c7d680b91aa22a3045b874ee9740b371fc6e96d70be373a",
+          "bytes": 21039557,
+          "epsg": 3006,
+          "upplosning": 25,
+          "skala": 1000,
+          "enhet": "sannolikhet",
+          "palett": "viridis",
+          "min": 0.001,
+          "max": 0.182,
+          "p2": 0.001,
+          "p98": 0.085
+        }
+      ]
+    }
+  ]
+}

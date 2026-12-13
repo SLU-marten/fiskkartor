@@ -1,0 +1,86 @@
+{
+  "id": "mort-2026",
+  "titel": "Mört",
+  "projekt": "NMK",
+  "kalla": "Nationell marin kartering (Yngel)",
+  "citering": "Erlandsson m.fl. 2027",
+  "ar": 2026,
+  "kvalitet": null,
+  "licens": "CC BY 4.0",
+  "kontakt": "SLU-Aqua-fiskkartor@slu.se",
+  "sprak": "sv",
+  "doi": null,
+  "farg": "YlGnBu",
+  "visas": true,
+  "metadata": "kartor/nmk/mort-2026/metadata.json",
+  "falt": {
+    "art": "Mört",
+    "vetenskapligt_namn": "Rutilus rutilus",
+    "livsstadium": null,
+    "havsomrade": "Ostkusten",
+    "omrade": null,
+    "rodlista": "LC",
+    "fiskbarometern": null,
+    "simblasa": "Ja",
+    "livsmiljo": "Demersal (kustnära)"
+  },
+  "aktuellVersion": 1,
+  "versioner": [
+    {
+      "version": 1,
+      "publicerad": "2026-12-11",
+      "format": 2,
+      "lager": [
+        {
+          "id": "habitat",
+          "namn": "Habitat",
+          "namn_en": "Habitat",
+          "typ": "klassad",
+          "fil": "kartor/nmk/mort-2026/v1/habitat.tif",
+          "sha256": "c9bbb701314daafb9af336b350fd412e6fcec0bf06e10dc7df5a1038add87338",
+          "kallaSha256": "e28a8c0bd2e1567c2ea8facd491d6923892a31240266c22210d05a7ff710187f",
+          "bytes": 5084274,
+          "epsg": 3006,
+          "upplosning": 25,
+          "palett": "hav",
+          "klasser": [
+            {
+              "varde": 0,
+              "namn": "Inte habitat",
+              "farg": false
+            },
+            {
+              "varde": 1,
+              "namn": "Uppväxthabitat",
+              "farg": true
+            },
+            {
+              "varde": 2,
+              "namn": "Kärnområde för uppväxt",
+              "farg": true
+            }
+          ]
+        },
+        {
+          "id": "ensemble-wmean-d0-6m",
+          "namn": "Sannolikhet",
+          "namn_en": "Probability",
+          "typ": "kontinuerlig",
+          "fil": "kartor/nmk/mort-2026/v1/ensemble-wmean-d0-6m.tif",
+          "sha256": "22041f66bd0552e9424332f49a9c0f67aee68aea7d7931f600486d2f47d9c9c2",
+          "kallaSha256": "5af1190c1be7f45c8227ca7bde0430f2de670fd0020c400f7b5e8c49a6f7e64b",
+          "bytes": 26918810,
+          "epsg": 3006,
+          "upplosning": 25,
+          "skala": 1000,
+          "enhet": "sannolikhet",
+          "palett": "viridis",
+          "min": 0.005,
+          "max": 0.676,
+          "p2": 0.009,
+          "p98": 0.26
+        }
+      ]
+    }
+  ]
+}

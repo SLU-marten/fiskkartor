@@ -1,0 +1,86 @@
+{
+  "id": "ruda-2026",
+  "titel": "Ruda",
+  "projekt": "NMK",
+  "kalla": "Nationell marin kartering (Yngel)",
+  "citering": "Erlandsson m.fl. 2027",
+  "ar": 2026,
+  "kvalitet": null,
+  "licens": "CC BY 4.0",
+  "kontakt": "SLU-Aqua-fiskkartor@slu.se",
+  "sprak": "sv",
+  "doi": null,
+  "farg": "YlGnBu",
+  "visas": true,
+  "metadata": "kartor/nmk/ruda-2026/metadata.json",
+  "falt": {
+    "art": "Ruda",
+    "vetenskapligt_namn": "Carassius carassius",
+    "livsstadium": null,
+    "havsomrade": "Ostkusten",
+    "omrade": null,
+    "rodlista": "LC",
+    "fiskbarometern": null,
+    "simblasa": "Ja",
+    "livsmiljo": "Demersal (kustnära)"
+  },
+  "aktuellVersion": 1,
+  "versioner": [
+    {
+      "version": 1,
+      "publicerad": "2026-12-11",
+      "format": 2,
+      "lager": [
+        {
+          "id": "habitat",
+          "namn": "Habitat",
+          "namn_en": "Habitat",
+          "typ": "klassad",
+          "fil": "kartor/nmk/ruda-2026/v1/habitat.tif",
+          "sha256": "ca2c263e2bcf8a3caadec86f455f3c92a9704fa089c08f246413b5f4fde0d84f",
+          "kallaSha256": "d3e60dea12739f1243f6a0dc78396e41bd7c87e1947f6bec131cdb1ab052960b",
+          "bytes": 4852069,
+          "epsg": 3006,
+          "upplosning": 25,
+          "palett": "hav",
+          "klasser": [
+            {
+              "varde": 0,
+              "namn": "Inte habitat",
+              "farg": false
+            },
+            {
+              "varde": 1,
+              "namn": "Uppväxthabitat",
+              "farg": true
+            },
+            {
+              "varde": 2,
+              "namn": "Kärnområde för uppväxt",
+              "farg": true
+            }
+          ]
+        },
+        {
+          "id": "ensemble-wmean-d0-6m",
+          "namn": "Sannolikhet",
+          "namn_en": "Probability",
+          "typ": "kontinuerlig",
+          "fil": "kartor/nmk/ruda-2026/v1/ensemble-wmean-d0-6m.tif",
+          "sha256": "de8073c21bf1e1633148ec4d3a3419cbd0f7ef32cc2a18ad03ba0fb9cedeb576",
+          "kallaSha256": "9f558761582fd2ddc238ed2662764fc3b1bf1cdbe20d091f7877c49f6e790f22",
+          "bytes": 16233966,
+          "epsg": 3006,
+          "upplosning": 25,
+          "skala": 1000,
+          "enhet": "sannolikhet",
+          "palett": "viridis",
+          "min": 0.001,
+          "max": 0.29,
+          "p2": 0.001,
+          "p98": 0.01
+        }
+      ]
+    }
+  ]
+}

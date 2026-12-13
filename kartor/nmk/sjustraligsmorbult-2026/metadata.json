@@ -1,0 +1,86 @@
+{
+  "id": "sjustraligsmorbult-2026",
+  "titel": "Sjustraligsmorbult",
+  "projekt": "NMK",
+  "kalla": "Nationell marin kartering (Yngel)",
+  "citering": "Erlandsson m.fl. 2027",
+  "ar": 2026,
+  "kvalitet": null,
+  "licens": "CC BY 4.0",
+  "kontakt": "SLU-Aqua-fiskkartor@slu.se",
+  "sprak": "sv",
+  "doi": null,
+  "farg": "YlGnBu",
+  "visas": true,
+  "metadata": "kartor/nmk/sjustraligsmorbult-2026/metadata.json",
+  "falt": {
+    "art": "Sjustrålig smörbult",
+    "vetenskapligt_namn": "Gobiusculus flavescens",
+    "livsstadium": null,
+    "havsomrade": "Ostkusten",
+    "omrade": null,
+    "rodlista": "LC",
+    "fiskbarometern": null,
+    "simblasa": "Ja?",
+    "livsmiljo": "Demersal (bottennära)"
+  },
+  "aktuellVersion": 1,
+  "versioner": [
+    {
+      "version": 1,
+      "publicerad": "2026-12-11",
+      "format": 2,
+      "lager": [
+        {
+          "id": "habitat",
+          "namn": "Habitat",
+          "namn_en": "Habitat",
+          "typ": "klassad",
+          "fil": "kartor/nmk/sjustraligsmorbult-2026/v1/habitat.tif",
+          "sha256": "509127eb6539608168dffcc891980d5a5056fef7bc0aef6f633c0de7b2621250",
+          "kallaSha256": "de5835ab0615c4b4f27cf769833fd52be4e696db08876489266961fb9bd7c9fd",
+          "bytes": 5079519,
+          "epsg": 3006,
+          "upplosning": 25,
+          "palett": "hav",
+          "klasser": [
+            {
+              "varde": 0,
+              "namn": "Inte habitat",
+              "farg": false
+            },
+            {
+              "varde": 1,
+              "namn": "Uppväxthabitat",
+              "farg": true
+            },
+            {
+              "varde": 2,
+              "namn": "Kärnområde för uppväxt",
+              "farg": true
+            }
+          ]
+        },
+        {
+          "id": "ensemble-wmean-d0-6m",
+          "namn": "Sannolikhet",
+          "namn_en": "Probability",
+          "typ": "kontinuerlig",
+          "fil": "kartor/nmk/sjustraligsmorbult-2026/v1/ensemble-wmean-d0-6m.tif",
+          "sha256": "80f88548e1a633f18717fb7902904d9141b287b9a233b9e2dfd6716a17f08ccc",
+          "kallaSha256": "5a01094f91745a495ed7e0f6596a9ab677f7c67aab851b71010caa3b587bd5e9",
+          "bytes": 21726434,
+          "epsg": 3006,
+          "upplosning": 25,
+          "skala": 1000,
+          "enhet": "sannolikhet",
+          "palett": "viridis",
+          "min": 0.001,
+          "max": 0.725,
+          "p2": 0.001,
+          "p98": 0.452
+        }
+      ]
+    }
+  ]
+}

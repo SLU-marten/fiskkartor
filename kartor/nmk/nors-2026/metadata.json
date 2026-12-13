@@ -1,0 +1,86 @@
+{
+  "id": "nors-2026",
+  "titel": "Nors",
+  "projekt": "NMK",
+  "kalla": "Nationell marin kartering (Yngel)",
+  "citering": "Erlandsson m.fl. 2027",
+  "ar": 2026,
+  "kvalitet": null,
+  "licens": "CC BY 4.0",
+  "kontakt": "SLU-Aqua-fiskkartor@slu.se",
+  "sprak": "sv",
+  "doi": null,
+  "farg": "YlGnBu",
+  "visas": true,
+  "metadata": "kartor/nmk/nors-2026/metadata.json",
+  "falt": {
+    "art": "Nors",
+    "vetenskapligt_namn": "Osmerus eperlanus",
+    "livsstadium": null,
+    "havsomrade": "Ostkusten",
+    "omrade": null,
+    "rodlista": "LC",
+    "fiskbarometern": null,
+    "simblasa": "Ja",
+    "livsmiljo": "Pelagisk (frivattenlevande)"
+  },
+  "aktuellVersion": 1,
+  "versioner": [
+    {
+      "version": 1,
+      "publicerad": "2026-12-11",
+      "format": 2,
+      "lager": [
+        {
+          "id": "habitat",
+          "namn": "Habitat",
+          "namn_en": "Habitat",
+          "typ": "klassad",
+          "fil": "kartor/nmk/nors-2026/v1/habitat.tif",
+          "sha256": "447a6f69065b06b0f6e338d9c10cb75e0ad8e6fc38b41799f81312a4779a279c",
+          "kallaSha256": "abf5f023e05e1150cbb0241dff699bea246c3ac4318c6b9d2a948292759e5d77",
+          "bytes": 4944989,
+          "epsg": 3006,
+          "upplosning": 25,
+          "palett": "hav",
+          "klasser": [
+            {
+              "varde": 0,
+              "namn": "Inte habitat",
+              "farg": false
+            },
+            {
+              "varde": 1,
+              "namn": "Uppväxthabitat",
+              "farg": true
+            },
+            {
+              "varde": 2,
+              "namn": "Kärnområde för uppväxt",
+              "farg": true
+            }
+          ]
+        },
+        {
+          "id": "ensemble-wmean-d0-6m",
+          "namn": "Sannolikhet",
+          "namn_en": "Probability",
+          "typ": "kontinuerlig",
+          "fil": "kartor/nmk/nors-2026/v1/ensemble-wmean-d0-6m.tif",
+          "sha256": "149496281a19164674beaf9d274db68b2e4c582f59d3e52535ef00e86ea94dc0",
+          "kallaSha256": "19a5ab945cfb19fd6d63f1d95377e0e4e8a361e37982a822bc01b48e73b473ea",
+          "bytes": 17690006,
+          "epsg": 3006,
+          "upplosning": 25,
+          "skala": 1000,
+          "enhet": "sannolikhet",
+          "palett": "viridis",
+          "min": 0.001,
+          "max": 0.729,
+          "p2": 0.001,
+          "p98": 0.066
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,86 @@
+{
+  "id": "id-2026",
+  "titel": "Id",
+  "projekt": "NMK",
+  "kalla": "Nationell marin kartering (Yngel)",
+  "citering": "Erlandsson m.fl. 2027",
+  "ar": 2026,
+  "kvalitet": null,
+  "licens": "CC BY 4.0",
+  "kontakt": "SLU-Aqua-fiskkartor@slu.se",
+  "sprak": "sv",
+  "doi": null,
+  "farg": "YlGnBu",
+  "visas": true,
+  "metadata": "kartor/nmk/id-2026/metadata.json",
+  "falt": {
+    "art": "Id",
+    "vetenskapligt_namn": "Leuciscus idus",
+    "livsstadium": null,
+    "havsomrade": "Ostkusten",
+    "omrade": null,
+    "rodlista": "LC",
+    "fiskbarometern": null,
+    "simblasa": "Ja",
+    "livsmiljo": "Demersal (kustnära)"
+  },
+  "aktuellVersion": 1,
+  "versioner": [
+    {
+      "version": 1,
+      "publicerad": "2026-12-11",
+      "format": 2,
+      "lager": [
+        {
+          "id": "habitat",
+          "namn": "Habitat",
+          "namn_en": "Habitat",
+          "typ": "klassad",
+          "fil": "kartor/nmk/id-2026/v1/habitat.tif",
+          "sha256": "69d116b0ac02a702a582495ae9affe186800af803ba0ac69598ac7545b9a5568",
+          "kallaSha256": "9b6ca992647cfacf3d00fe40eae853f38fbdde9cde1264832292deb51ee06186",
+          "bytes": 5170585,
+          "epsg": 3006,
+          "upplosning": 25,
+          "palett": "hav",
+          "klasser": [
+            {
+              "varde": 0,
+              "namn": "Inte habitat",
+              "farg": false
+            },
+            {
+              "varde": 1,
+              "namn": "Uppväxthabitat",
+              "farg": true
+            },
+            {
+              "varde": 2,
+              "namn": "Kärnområde för uppväxt",
+              "farg": true
+            }
+          ]
+        },
+        {
+          "id": "ensemble-wmean-d0-6m",
+          "namn": "Sannolikhet",
+          "namn_en": "Probability",
+          "typ": "kontinuerlig",
+          "fil": "kartor/nmk/id-2026/v1/ensemble-wmean-d0-6m.tif",
+          "sha256": "88615d5280518747eecd2635f57f930b3c6f8329d1774f40a17ea4b874a5c703",
+          "kallaSha256": "321ef2f31332aa56410a59e8890ef08413b44d18fded064e5282eca6e57c6107",
+          "bytes": 15947265,
+          "epsg": 3006,
+          "upplosning": 25,
+          "skala": 1000,
+          "enhet": "sannolikhet",
+          "palett": "viridis",
+          "min": 0.002,
+          "max": 0.079,
+          "p2": 0.003,
+          "p98": 0.015
+        }
+      ]
+    }
+  ]
+}
