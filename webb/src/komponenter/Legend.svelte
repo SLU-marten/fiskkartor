@@ -56,11 +56,12 @@
     }
   }
   /* En låg karta (mobil i liggande läge): teckenförklaringen blir en rad överst, mellan
-     zoomknapparna och Lagerval, och etiketten finns bara för skärmläsare. */
+     zoomknapparna och Full vy till vänster och Lagerval till höger, och etiketten finns bara för
+     skärmläsare. */
   @container kartyta (max-height: 16rem) {
     .legend {
       top: 0.75rem;
-      left: 4.5rem;
+      left: calc(4.5rem + 48px);
       right: auto;
       bottom: auto;
       padding: 0.25rem 0.6rem;

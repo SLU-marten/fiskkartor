@@ -159,9 +159,11 @@ test.describe('rättelser efter den manuella granskningen', () => {
     await vantaKarta(page);
     await expect(page.getByRole('button', { name: 'Zooma in' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Zooma ut' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Full vy: visa hela kartan' })).toBeVisible();
     await page.getByTestId('sprak').click();
     await expect(page.getByRole('button', { name: 'Zoom in' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Zoom out' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Full view: show the whole map' })).toBeVisible();
   });
 
   test('sidhuvudets meny och listan i kartvyn har var sitt namn', async ({ page }) => {

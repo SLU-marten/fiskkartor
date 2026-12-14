@@ -985,7 +985,7 @@ test.describe('Lagerval och teckenförklaring i kartan', () => {
       await expect(page.locator('.grepp')).toBeHidden();
       await hovra(page, 613287.5, 6636712.5, 3006);
       await expect(page.getByTestId('varde')).toBeVisible();
-      const delar = ['.ol-zoom', '.lagerval > button', '.kartyta [data-testid=legend]', '.pekare', '.ol-scale-line', '.ol-attribution'];
+      const delar = ['.ol-zoom', '.ol-full-vy', '.lagerval > button', '.kartyta [data-testid=legend]', '.pekare', '.ol-scale-line', '.ol-attribution'];
       const rutor = [];
       for (const d of delar) rutor.push({ d, r: (await page.locator(d).first().boundingBox())! });
       for (let i = 0; i < rutor.length; i++)
@@ -1096,16 +1096,70 @@ test.describe('lagerbyte, kartbyte och versioner', () => {
     await expect(page.getByRole('status').filter({ hasText: 'Kopierad' })).toHaveCount(0);
   });
 
+  test('byte av karta behåller vyn, och en karta över ett annat område visas hel', async ({ page }) => {
+    await cartoTom(page);
+    await page.goto(KARTA('torsk-test', 'q=test&lager=kontinuerlig&bakgrund=ingen'));
+    await vantaKarta(page);
+    await stallVy(page, 600250, 6599750, 2);
+    await expect.poll(() => new URLSearchParams(page.url().split('?').pop()).get('upp')).toBe('2');
+    // Listans länkar och länken till träffarna (mobil) har vyn, men inte lagret eller bakgrunden.
+    const href = (await page.locator('.lista').getByRole('link', { name: 'Trålfångst, en klass (test)' }).getAttribute('href'))!;
+    const q = new URLSearchParams(href.split('?')[1]);
+    expect([q.get('x'), q.get('y'), q.get('upp'), q.get('q')]).toEqual(['600250', '6599750', '2', 'test']);
+    expect(q.has('lager') || q.has('bakgrund')).toBe(false);
+    const tillbaka = new URLSearchParams((await page.locator('a.tillbaka').getAttribute('href'))!.split('?')[1]);
+    expect([tillbaka.get('x'), tillbaka.get('y'), tillbaka.get('upp')]).toEqual(['600250', '6599750', '2']);
+
+    // Samma länk till en karta över samma område (den dolda kartan finns inte i listan) öppnar samma vy.
+    await page.evaluate((h) => (location.hash = h), href.replace('tral-test', 'dold-test'));
+    await expect(page).toHaveURL(/karta\/dold-test/);
+    await vantaKarta(page);
+    await page.waitForTimeout(300);
+    const vy = () => page.evaluate(() => {
+      const v = (window as any).__karta.karta.getView();
+      return [...v.getCenter(), v.getResolution()].map(Math.round);
+    });
+    expect(await vy()).toEqual([600250, 6599750, 2]);
+
+    // Trålkartan ligger långt därifrån: vyn skulle inte visa något av den, så hela kartan visas.
+    await page.locator('.lista').getByRole('link', { name: 'Trålfångst, en klass (test)' }).click();
+    await expect(page).toHaveURL(/karta\/tral-test/);
+    await vantaKarta(page);
+    await expect.poll(async () => (await vy())[2]).toBe(20);
+    expect((await vy()).slice(0, 2)).toEqual([291086, 6394941].map((n) => expect.closeTo(n, -2)));
+  });
+
+  test('Full vy visar hela kartan', async ({ page }) => {
+    await cartoTom(page);
+    await page.goto(KARTA('torsk-test', 'bakgrund=ingen'));
+    await vantaKarta(page);
+    const vy = () => page.evaluate(() => {
+      const v = (window as any).__karta.karta.getView();
+      return [...v.getCenter(), v.getResolution()].map(Math.round);
+    });
+    const hel = await vy();
+    await stallVy(page, 630762.5, 6619237.5, 6.25);
+    const knapp = page.getByRole('button', { name: 'Full vy: visa hela kartan' });
+    // Knappen står under zoomknapparna.
+    const ut = (await page.getByRole('button', { name: 'Zooma ut' }).boundingBox())!;
+    const k = (await knapp.boundingBox())!;
+    expect(Math.round(k.x)).toBe(Math.round(ut.x));
+    expect(k.y).toBeGreaterThan(ut.y + ut.height);
+    await knapp.click();
+    await expect.poll(vy).toEqual(hel);
+  });
+
   test('länkarna till andra versioner behåller vyn, lagret och bakgrunden', async ({ page }) => {
     await cartoTom(page);
-    await page.goto(KARTA('pbs-test', 'x=630000&y=6620000&upp=100&bakgrund=ingen'));
+    // En vy inom kartan: en vy som inte visar något av kartan anpassas efter kartan när den öppnas.
+    await page.goto(KARTA('pbs-test', 'x=569900&y=6447700&upp=2&bakgrund=ingen'));
     await vantaKarta(page);
     const href = (await page.getByTestId('versioner').getByRole('link', { name: 'Version 1' }).getAttribute('href'))!;
     const q = new URLSearchParams(href.split('?')[1]);
     expect(q.get('v')).toBe('1');
-    expect(q.get('x')).toBe('630000');
-    expect(q.get('y')).toBe('6620000');
-    expect(q.get('upp')).toBe('100');
+    expect(q.get('x')).toBe('569900');
+    expect(q.get('y')).toBe('6447700');
+    expect(q.get('upp')).toBe('2');
     expect(q.get('bakgrund')).toBe('ingen');
   });
 
@@ -1267,7 +1321,7 @@ test.describe('mobil', () => {
       expect((await page.locator('.kartyta').boundingBox())!.height).toBeGreaterThanOrEqual(100);
       await expect(greppet(page)).toBeInViewport();
       expect(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight)).toBe(true);
-      const delar = ['.ol-zoom', '.lagerval > button', '.kartyta [data-testid=legend]', '.ol-scale-line', '.grepp', '.sidhuvud'];
+      const delar = ['.ol-zoom', '.ol-full-vy', '.lagerval > button', '.kartyta [data-testid=legend]', '.ol-scale-line', '.grepp', '.sidhuvud'];
       const rutor = [];
       for (const d of delar) {
         const r = await page.locator(d).first().boundingBox();
