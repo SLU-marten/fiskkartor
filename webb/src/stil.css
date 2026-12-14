@@ -67,15 +67,21 @@ b {
   font-weight: 300;
   line-height: 1.6;
 }
-/* OpenLayers egna kontroller i profilens stil. */
-.ol-control.ol-zoom {
+/* OpenLayers egna kontroller i profilens stil. Full vy står under zoomknapparna, med lite större
+   avstånd, eftersom den gör något annat än att zooma ett steg. */
+.ol-control.ol-zoom,
+.ol-control.ol-full-vy {
   top: 0.75rem;
   left: 0.75rem;
   padding: 0;
   background: none;
 }
+.ol-control.ol-full-vy {
+  top: calc(0.75rem + 2 * (40px + 4px) + 4px);
+}
 .ol-zoom .ol-zoom-in,
-.ol-zoom .ol-zoom-out {
+.ol-zoom .ol-zoom-out,
+.ol-control.ol-full-vy button {
   width: 40px;
   height: 40px;
   margin: 0 0 4px;
@@ -86,8 +92,15 @@ b {
   font-size: 1.4rem;
   line-height: 1;
 }
+.ol-control.ol-full-vy button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+}
 .ol-zoom .ol-zoom-in:hover,
-.ol-zoom .ol-zoom-out:hover {
+.ol-zoom .ol-zoom-out:hover,
+.ol-control.ol-full-vy button:hover {
   background: var(--mjuk);
   color: var(--tema-mork);
 }
@@ -97,10 +110,13 @@ b {
   font-weight: 500;
 }
 .ol-control.ol-zoom button:hover,
-.ol-control.ol-zoom button:focus {
+.ol-control.ol-zoom button:focus,
+.ol-control.ol-full-vy button:hover,
+.ol-control.ol-full-vy button:focus {
   outline: none;
 }
-.ol-control.ol-zoom button:focus-visible {
+.ol-control.ol-zoom button:focus-visible,
+.ol-control.ol-full-vy button:focus-visible {
   outline: 3px solid var(--tema);
   outline-offset: 2px;
   box-shadow: 0 0 0 7px var(--yta);
@@ -130,9 +146,21 @@ b {
 }
 @media (max-width: 60rem) {
   .ol-zoom .ol-zoom-in,
-  .ol-zoom .ol-zoom-out {
+  .ol-zoom .ol-zoom-out,
+  .ol-control.ol-full-vy button {
     width: 44px;
     height: 44px;
+  }
+  .ol-control.ol-full-vy {
+    top: calc(0.75rem + 2 * (44px + 4px) + 4px);
+  }
+}
+/* En låg karta (mobil i liggande läge): Full vy får inte plats under zoomknapparna och står i stället
+   till höger om Zooma in. Teckenförklaringens rad flyttas åt höger lika mycket (Legend.svelte). */
+@container kartyta (max-height: 16rem) {
+  .ol-control.ol-full-vy {
+    top: 0.75rem;
+    left: calc(0.75rem + 44px + 4px);
   }
 }
 /* Sidornas innehållsbredd. Startsidan och sidfoten linjerar mot den. */

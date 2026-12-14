@@ -21,6 +21,7 @@ export const TEXT = {
   huvudmeny: { sv: 'Huvudmeny', en: 'Main menu' },
   zooma_in: { sv: 'Zooma in', en: 'Zoom in' },
   zooma_ut: { sv: 'Zooma ut', en: 'Zoom out' },
+  full_vy: { sv: 'Full vy: visa hela kartan', en: 'Full view: show the whole map' },
   kartbild: {
     sv: 'Karta. Flytta den med piltangenterna och zooma med plus och minus.',
     en: 'Map. Move it with the arrow keys and zoom with plus and minus.',

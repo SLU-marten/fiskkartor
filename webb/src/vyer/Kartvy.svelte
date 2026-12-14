@@ -61,12 +61,19 @@
     document.getElementById('nedladdning')?.scrollIntoView({ block: 'start' });
   }
 
-  // På mobil ersätts listan av en länk tillbaka till träffarna, med samma sökning, filter och språk.
-  const traffLank = $derived.by(() => {
+  // Det som följer med till en annan karta: sökningen, filtren, språket och vyn (centrum och
+  // upplösning), så att man kan jämföra samma område i flera kartor. Lagret, versionen, bakgrunden och
+  // opaciteten följer inte med.
+  const FOLJER_MED: readonly string[] = ['q', 'lang', 'x', 'y', 'upp', ...FALTNAMN];
+  function foljerMed(): URLSearchParams {
     const q = new URLSearchParams();
-    for (const [k, v] of rutt.q) if (k === 'q' || k === 'lang' || (FALTNAMN as readonly string[]).includes(k)) q.append(k, v);
-    return byggRutt({ vy: 'start', q });
-  });
+    for (const [k, v] of rutt.q) if (FOLJER_MED.includes(k)) q.append(k, v);
+    return q;
+  }
+
+  // På mobil ersätts listan av en länk tillbaka till träffarna, med samma sökning, filter och språk.
+  // Vyn följer med också, så att en karta som öppnas därifrån visar samma område.
+  const traffLank = $derived(byggRutt({ vy: 'start', q: foljerMed() }));
 
   // Vyn ur adressen, om länken har en. Kartan läser den bara när den öppnas.
   const start = $derived.by(() => {
@@ -80,11 +87,9 @@
   function satt(andra: Record<string, string | null>) {
     skrivRutt(medParametrar(rutt, andra), 'ersatt');
   }
-  // Byte av karta i listan behåller sökningen och språket, men inte vyn eller lagret.
+  // Byte av karta i listan behåller sökningen, språket och vyn, men inte lagret.
   function lank(id: string): string {
-    const q = new URLSearchParams();
-    for (const [k, v] of rutt.q) if (k === 'q' || k === 'lang' || (FALTNAMN as readonly string[]).includes(k)) q.append(k, v);
-    return byggRutt({ vy: 'karta', id, q });
+    return byggRutt({ vy: 'karta', id, q: foljerMed() });
   }
 </script>
 
@@ -213,6 +218,7 @@
     .kartvy.uppe :global(.legend),
     .kartvy.uppe :global(.pekare),
     .kartvy.uppe :global(.ol-zoom),
+    .kartvy.uppe :global(.ol-full-vy),
     .kartvy.uppe :global(.ol-scale-line) {
       display: none;
     }
