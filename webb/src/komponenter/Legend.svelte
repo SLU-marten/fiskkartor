@@ -1,12 +1,12 @@
 <script lang="ts">
   import { fargskala, kontinuerligaSteg, legendfarger } from '../karta/stil';
-  import { skalgranser, type Lager } from '../lib/katalog';
+  import type { Lager } from '../lib/katalog';
   import type { Sprak } from '../lib/rutt';
-  import { lagerEnhet, skaltal, t } from '../lib/text';
+  import { lagerEnhet, skalandar, t } from '../lib/text';
 
   let { lager, lang }: { lager: Lager; lang: Sprak } = $props();
   const enhet = $derived(lagerEnhet(lager, lang));
-  const granser = $derived(skalgranser(lager));
+  const andar = $derived(skalandar(lager, lang));
   const p = $derived(fargskala(lager.palett));
 </script>
 
@@ -24,7 +24,7 @@
     <p class="enhet">{enhet}</p>
     <div class="skala" style:background={`linear-gradient(to right, ${kontinuerligaSteg(p).join(', ')})`}></div>
     <div class="steg">
-      <span>{skaltal(granser.min, lang)}</span><span>{skaltal((granser.min + granser.max) / 2, lang)}</span><span>{skaltal(granser.max, lang)}</span>
+      <span>{andar.min}</span><span>{andar.mitt}</span><span>{andar.max}</span>
     </div>
   {/if}
 </section>

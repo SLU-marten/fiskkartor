@@ -70,12 +70,19 @@ export function lagretsNodata(l: Lager): number {
 export const lagerNamn = (l: Lager, lang: 'sv' | 'en') => (lang === 'en' ? l.namn_en : l.namn);
 
 /**
- * Färgskalans gränser för ett kontinuerligt lager, på skalan 0–1 efter division med `skala`: en sannolikhet
- * går alltid från 0 till 1, andra värden (till exempel osäkerhet) sträcks över lagrets min och max.
+ * Färgskalans gränser för ett kontinuerligt lager, i lagrets värden (efter division med `skala`).
+ * En sannolikhet sträcks över kartans egna värden, från 2:a till 98:e percentilen (inom 0–1), så att
+ * de viktigaste områdena syns också för en art med låg sannolikhet överallt. Värden utanför får skalans
+ * ändfärger. Saknas percentilerna, eller är de lika, gäller 0–1. Andra värden (till exempel osäkerhet)
+ * sträcks över lagrets min och max.
  */
 export function skalgranser(l: Lager): { min: number; max: number } {
-  if (l.typ !== 'kontinuerlig' || l.enhet === 'sannolikhet') return { min: 0, max: 1 };
-  return { min: l.min, max: l.max > l.min ? l.max : l.min + 0.001 };
+  if (l.typ !== 'kontinuerlig') return { min: 0, max: 1 };
+  if (l.enhet !== 'sannolikhet') return { min: l.min, max: l.max > l.min ? l.max : l.min + 0.001 };
+  const inom = (x: number, standard: number) => (Number.isFinite(x) ? Math.min(1, Math.max(0, x)) : standard);
+  const min = inom(l.p2, 0);
+  const max = inom(l.p98, 1);
+  return max > min ? { min, max } : { min: 0, max: 1 };
 }
 
 /**

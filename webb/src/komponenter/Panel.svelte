@@ -5,9 +5,9 @@
   import { sparaSomBild } from '../lib/bild';
   import { citeringstext, versionslank } from '../lib/citering';
   import { fargskala } from '../karta/stil';
-  import { lagerNamn, skalgranser, versionensLager, type Karta, type Lager, type Version } from '../lib/katalog';
+  import { lagerNamn, versionensLager, type Karta, type Lager, type Version } from '../lib/katalog';
   import { byggRutt, medParametrar, type Rutt, type Sprak } from '../lib/rutt';
-  import { lagerEnhet, skaltal, t, versionSaknas, visaVersion } from '../lib/text';
+  import { lagerEnhet, skalandar, t, versionSaknas, visaVersion } from '../lib/text';
 
   type Props = {
     karta: Karta;
@@ -37,7 +37,7 @@
     sparar = true;
     // Med flera lager står lagrets namn efter titeln, så att bilden säger vilket lager den visar.
     const flera = versionensLager(version, karta.farg).length > 1;
-    const granser = skalgranser(lager);
+    const andar = skalandar(lager, lang);
     try {
       const { blob, utanBakgrund } = await sparaSomBild(
         kartan.karta,
@@ -47,8 +47,8 @@
           klasser: lager.typ === 'klassad' ? lager.klasser : [],
           enhet: lagerEnhet(lager, lang),
           palett: fargskala(lager.palett),
-          min: skaltal(granser.min, lang),
-          max: skaltal(granser.max, lang),
+          min: andar.min,
+          max: andar.max,
         },
         `${t('kartdata', lang)}: SLU Aqua, ${karta.kalla}. ${karta.titel}, version ${version.version}.`,
       );
