@@ -17,8 +17,10 @@
     <h2>Classified and continuous maps</h2>
     <p class="lopande">
       The classified map shows areas as important or very important. Where a map has one, the continuous map shows the
-      model's probability from 0 to 1. When you zoom out, each cell shows the highest class within it, so that small
-      important areas do not disappear. The value under the pointer is then marked with ≈ until you zoom in.
+      model's probability from 0 to 1. Its colour scale is stretched over the map's own values, so that the most
+      important areas stand out also for a species with a low probability everywhere: the legend shows where the scale
+      starts and ends. When you zoom out, each cell shows the highest class within it, so that small important areas do
+      not disappear. The value under the pointer is then marked with ≈ until you zoom in.
     </p>
     <h2>How to cite</h2>
     <p class="lopande">
@@ -46,8 +48,10 @@
     <h2>Klassad och kontinuerlig karta</h2>
     <p class="lopande">
       Den klassade kartan visar områden som viktiga eller mycket viktiga. Där den finns visar den kontinuerliga kartan
-      modellens sannolikhet från 0 till 1. När du zoomar ut visar varje ruta den högsta klassen inom sig, så att små
-      viktiga områden inte försvinner. Värdet under pekaren markeras då med ≈ tills du zoomar in.
+      modellens sannolikhet från 0 till 1. Färgskalan sträcks ut över kartans egna värden, så att de viktigaste
+      områdena syns också för en art med låg sannolikhet överallt: teckenförklaringen visar var skalan börjar och
+      slutar. När du zoomar ut visar varje ruta den högsta klassen inom sig, så att små viktiga områden inte
+      försvinner. Värdet under pekaren markeras då med ≈ tills du zoomar in.
     </p>
     <h2>Så citerar du en karta</h2>
     <p class="lopande">

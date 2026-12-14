@@ -1,5 +1,5 @@
 // Gränssnittets texter på svenska och engelska. Kartornas metadata visas på det språk den är skriven på.
-import type { Faltnamn, Lager } from './katalog';
+import { skalgranser, type Faltnamn, type Lager } from './katalog';
 import type { Sprak } from './rutt';
 
 export const TEXT = {
@@ -153,6 +153,21 @@ export function skaltal(x: number, lang: Sprak): string {
   if (!Number.isFinite(x)) return '—';
   const avrundat = Math.abs(x) >= 100 ? Math.round(x) : Number(x.toPrecision(3));
   return new Intl.NumberFormat(lang === 'en' ? 'en-GB' : 'sv-SE', { maximumFractionDigits: 10 }).format(avrundat);
+}
+
+/**
+ * Färgskalans ändar och mitt som text (teckenförklaringen och bilden). Har lagret värden under eller
+ * över skalan står ≤ eller ≥ framför änden, eftersom de värdena får ändens färg.
+ */
+export function skalandar(l: Lager, lang: Sprak): { min: string; mitt: string; max: string } {
+  const g = skalgranser(l);
+  const under = l.typ === 'kontinuerlig' && l.min < g.min;
+  const over = l.typ === 'kontinuerlig' && l.max > g.max;
+  return {
+    min: `${under ? '≤ ' : ''}${skaltal(g.min, lang)}`,
+    mitt: skaltal((g.min + g.max) / 2, lang),
+    max: `${over ? '≥ ' : ''}${skaltal(g.max, lang)}`,
+  };
 }
 
 /** Sidans titel: "Om portalen – Fiskkartor", eller bara portalens namn. */

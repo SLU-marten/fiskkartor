@@ -401,14 +401,14 @@ test.describe('värde under pekaren', () => {
 });
 
 test.describe('panelen', () => {
-  test('legenden visar bara färgade klasser, och 0–1 för den kontinuerliga', async ({ page }) => {
+  test('legenden visar bara färgade klasser, och kartans egen skala för den kontinuerliga', async ({ page }) => {
     await cartoTom(page);
     await page.goto(KARTA('pbs-test'));
     const legend = page.getByTestId('legend');
     await expect(legend.getByRole('listitem')).toHaveText(['Viktigt', 'Mycket viktigt']);
+    // Testkartans sannolikheter går från 0,4 till 0,75: skalan sträcks över just dem.
     await page.goto(KARTA('torsk-test', 'lager=kontinuerlig'));
-    await expect(page.getByTestId('legend')).toContainText('0');
-    await expect(page.getByTestId('legend')).toContainText('1');
+    await expect(page.getByTestId('legend').locator('.steg span')).toHaveText(['0,4', '0,575', '0,75']);
     await expect(page.getByTestId('legend')).toContainText('Sannolikhet');
   });
 

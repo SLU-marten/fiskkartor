@@ -31,10 +31,18 @@ it('valtLager: id:t, gamla länkar med klassad/kontinuerlig ger första lagret a
   expect(valtLager(LAGER, null).id).toBe('binar');
 });
 
-it('skalgranser: sannolikhet alltid 0–1, andra värden lagrets min och max', () => {
-  expect(skalgranser(LAGER[2])).toEqual({ min: 0, max: 1 });
+it('skalgranser: sannolikhet från 2:a till 98:e percentilen, andra värden lagrets min och max', () => {
+  expect(skalgranser(LAGER[2])).toEqual({ min: 0.02, max: 0.3 });
   expect(skalgranser(LAGER[3])).toEqual({ min: -5, max: 2500 });
   expect(skalgranser(LAGER[0])).toEqual({ min: 0, max: 1 });
+});
+
+it('skalgranser: en sannolikhet stannar inom 0–1, och lika eller saknade percentiler ger 0–1', () => {
+  const s = LAGER[2] as Extract<Lager, { typ: 'kontinuerlig' }>;
+  // Nodata räknat som värde (65535 / 1000) ska inte sträcka skalan till 65.
+  expect(skalgranser({ ...s, p2: 0, p98: 65.53, max: 65.53 })).toEqual({ min: 0, max: 1 });
+  expect(skalgranser({ ...s, p2: 0.2, p98: 0.2 })).toEqual({ min: 0, max: 1 });
+  expect(skalgranser({ ...s, p2: undefined as unknown as number, p98: undefined as unknown as number })).toEqual({ min: 0, max: 1 });
 });
 
 it('lagretsNodata och lagerNamn', () => {
