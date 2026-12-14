@@ -786,6 +786,20 @@ test.describe('sidhuvud, sidfot och titlar', () => {
     });
   }
 
+  test('sidan har en favicon med SLU:s symbol och en abborre', async ({ page }) => {
+    await page.goto(START());
+    for (const [rel, storlek] of [['icon', 32], ['icon', 16], ['icon', 192], ['apple-touch-icon', 180]] as const) {
+      const lank = page.locator(rel === 'icon' ? `link[rel=icon][sizes="${storlek}x${storlek}"]` : 'link[rel=apple-touch-icon]');
+      const url = await lank.evaluate((l: HTMLLinkElement) => l.href);
+      const bild = await page.evaluate(async (u) => {
+        const svar = await fetch(u);
+        const b = await createImageBitmap(await svar.blob());
+        return [svar.status, svar.headers.get('content-type'), b.width, b.height];
+      }, url);
+      expect(bild).toEqual([200, 'image/png', storlek, storlek]);
+    }
+  });
+
   test('varje vy har en egen titel', async ({ page }) => {
     await cartoTom(page);
     await page.goto(START());
