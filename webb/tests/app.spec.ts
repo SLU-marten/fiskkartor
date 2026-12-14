@@ -309,6 +309,12 @@ async function stallVy(page: import('@playwright/test').Page, x: number, y: numb
   }, [x, y, upp] as const);
   await vantaKarta(page, fore + 1);
 }
+/** Gör `byt` (till exempel ett klick på en annan karta) och väntar tills det nya datalagret har ritats. */
+async function bytOchVanta(page: import('@playwright/test').Page, byt: () => Promise<unknown>) {
+  const fore = await page.evaluate(() => (window as any).__karta.rendercomplete as number);
+  await byt();
+  await vantaKarta(page, fore + 1);
+}
 const fordroj = (page: import('@playwright/test').Page, monster: string, ms: number) =>
   page.route(monster, async (r) => {
     await new Promise((klar) => setTimeout(klar, ms));
@@ -649,8 +655,7 @@ test.describe('efter granskningen', () => {
     await vantaKarta(page);
     const titlar = ['Perch spawning, Baltic Sea (test)', 'Trålfångst, en klass (test)', 'Torsk större än 20 cm, uppväxt, västkusten (test)'];
     for (let i = 0; i < 18; i++) {
-      await page.locator('.lista').getByRole('link', { name: titlar[i % 3] }).click();
-      await vantaKarta(page);
+      await bytOchVanta(page, () => page.locator('.lista').getByRole('link', { name: titlar[i % 3] }).click());
     }
     expect(varningar).toEqual([]);
   });
@@ -1125,9 +1130,8 @@ test.describe('lagerbyte, kartbyte och versioner', () => {
     expect([tillbaka.get('x'), tillbaka.get('y'), tillbaka.get('upp')]).toEqual(['600250', '6599750', '2']);
 
     // Samma länk till en karta över samma område (den dolda kartan finns inte i listan) öppnar samma vy.
-    await page.evaluate((h) => (location.hash = h), href.replace('tral-test', 'dold-test'));
+    await bytOchVanta(page, () => page.evaluate((h) => (location.hash = h), href.replace('tral-test', 'dold-test')));
     await expect(page).toHaveURL(/karta\/dold-test/);
-    await vantaKarta(page);
     await page.waitForTimeout(300);
     const vy = () => page.evaluate(() => {
       const v = (window as any).__karta.karta.getView();
@@ -1136,11 +1140,36 @@ test.describe('lagerbyte, kartbyte och versioner', () => {
     expect(await vy()).toEqual([600250, 6599750, 2]);
 
     // Trålkartan ligger långt därifrån: vyn skulle inte visa något av den, så hela kartan visas.
-    await page.locator('.lista').getByRole('link', { name: 'Trålfångst, en klass (test)' }).click();
+    await bytOchVanta(page, () => page.locator('.lista').getByRole('link', { name: 'Trålfångst, en klass (test)' }).click());
     await expect(page).toHaveURL(/karta\/tral-test/);
-    await vantaKarta(page);
     await expect.poll(async () => (await vy())[2]).toBe(20);
     expect((await vy()).slice(0, 2)).toEqual([291086, 6394941].map((n) => expect.closeTo(n, -2)));
+  });
+
+  test('byte av karta laddar inte om bakgrundskartan', async ({ page }) => {
+    const rutor = await cartoTom(page);
+    await page.goto(KARTA('torsk-test', 'x=600250&y=6599750&upp=2'));
+    await vantaKarta(page);
+    await expect.poll(() => rutor.length).toBeGreaterThan(0);
+    await page.waitForTimeout(500);
+    const fore = rutor.length;
+    await page.evaluate(() => {
+      const k = (window as any).__karta.karta;
+      (window as any).__forra = { karta: k, bakgrund: k.getLayers().item(0) };
+    });
+    // En karta över samma område: samma OpenLayers-karta och bakgrundslager, och inga nya bakgrundsrutor.
+    const href = (await page.locator('.lista').getByRole('link', { name: 'Trålfångst, en klass (test)' }).getAttribute('href'))!;
+    await bytOchVanta(page, () => page.evaluate((h) => (location.hash = h), href.replace('tral-test', 'dold-test')));
+    await expect(page.locator('#kartans-namn')).toContainText('Sill');
+    await page.waitForTimeout(500);
+    expect(rutor.length).toBe(fore);
+    expect(
+      await page.evaluate(() => {
+        const k = (window as any).__karta.karta;
+        const f = (window as any).__forra;
+        return k === f.karta && k.getLayers().item(0) === f.bakgrund && k.getLayers().getLength() === 2;
+      }),
+    ).toBe(true);
   });
 
   test('Full vy visar hela kartan', async ({ page }) => {

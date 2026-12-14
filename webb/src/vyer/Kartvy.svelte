@@ -109,7 +109,8 @@
       </details>
     </nav>
     <div class="kartyta">
-      {#key karta.id}
+      <!-- Samma karta (OpenLayers) för alla kartor: vid byte av karta byts bara datalagret, så att
+           bakgrundskartan och vyn ligger kvar. -->
       <Karta
         kf={kartfil(fil)}
         {roll}
@@ -125,7 +126,6 @@
         onflytt={flytt}
         onklar={(k) => (kartan = k)}
       />
-      {/key}
       <Lagerval {lager} valt={fil} {opacitet} {bakgrund} {lang} {satt} />
       <Legend lager={fil} {lang} />
     </div>

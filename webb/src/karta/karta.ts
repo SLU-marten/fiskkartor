@@ -145,8 +145,12 @@ export function skapaKarta(
       const ny = skapaCogLager(kartUrl(kf, opt.dataUrl), kf.epsg, nodata, stil);
       ny.setOpacity(opacitet);
       if (lager) {
-        karta.removeLayer(lager);
-        lager.dispose();
+        const gammalt = lager;
+        karta.removeLayer(gammalt);
+        // OpenLayers förladdar grövre nivåer i en setTimeout efter varje ritning (preload). Släpps
+        // lagret direkt kan en sådan förladdning köras på det släppta lagret och kasta ett fel, så
+        // lagret släpps en stund efter att det tagits bort.
+        setTimeout(() => gammalt.dispose(), 100);
       }
       karta.addLayer(ny);
       lager = ny;

@@ -22,8 +22,8 @@
     dataUrl: string;
     lang: Sprak;
     /**
-   * Vyn från adressen (en permanent länk, eller vyn från kartan man bytte från). Saknas den, eller visar
-   * den inget av kartan, anpassas vyn efter kartan. Läses bara första gången.
+   * Vyn från adressen (en permanent länk). Saknas den, eller visar den inget av kartan, anpassas vyn
+   * efter kartan. Läses bara första gången: därefter ligger vyn kvar när kf byts.
    */
     start?: { x: number; y: number; upp: number };
     onflytt?: (lage: { x: number; y: number; upp: number }) => void;
@@ -69,15 +69,17 @@
     lager.getSource()?.on('change', () => {
       if (lager.getSource()?.getState() === 'error') fel = true;
     });
+    if (forsta && !start) {
+      kartan.passa().catch(() => (fel = true));
+      return;
+    }
     if (forsta && start) {
       kartan.karta.getView().setCenter([start.x, start.y]);
       kartan.karta.getView().setResolution(start.upp);
-      // Vyn kan komma från en annan karta (kartbyte behåller vyn). Visar den inget av den här kartan
-      // anpassas vyn efter kartan i stället.
-      kartan.passaOmUtanfor().catch(() => (fel = true));
-    } else if (forsta) {
-      kartan.passa().catch(() => (fel = true));
     }
+    // Vyn ligger kvar när en annan karta eller ett annat lager visas, och kan komma från en länk. Visar
+    // den inget av det som visas nu (till exempel en karta över ett annat område) anpassas vyn efter det.
+    kartan.passaOmUtanfor().catch(() => (fel = true));
   });
   // OpenLayers zoomknappar heter "+" och "–", och Full vy är en ikon. De får namn och verktygstips på valt språk.
   $effect(() => {
