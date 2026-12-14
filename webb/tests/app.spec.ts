@@ -1064,6 +1064,20 @@ test.describe('lagerbyte, kartbyte och versioner', () => {
     expect((await storlek(dd)) - (await storlek(dt))).toBeGreaterThanOrEqual(2);
   });
 
+  test('hela raden i kartvyns lista öppnar kartan', async ({ page }) => {
+    await cartoTom(page);
+    await page.goto(KARTA('torsk-test'));
+    await vantaKarta(page);
+    const rad = page.locator('.lista').getByTestId('traff').filter({ hasText: 'Trålfångst' });
+    // Klicka på källan under namnet och på ikonen: båda öppnar kartan.
+    const kalla = (await rad.locator('.kalla').boundingBox())!;
+    await page.mouse.click(kalla.x + kalla.width - 5, kalla.y + kalla.height / 2);
+    await expect(page).toHaveURL(/#\/karta\/tral-test/);
+    const ikon = (await page.locator('.lista').getByTestId('traff').filter({ hasText: 'Perch' }).locator('.artikon').boundingBox())!;
+    await page.mouse.click(ikon.x + ikon.width / 2, ikon.y + ikon.height / 2);
+    await expect(page).toHaveURL(/#\/karta\/pbs-test/);
+  });
+
   test('kartvyns lista har mindre ikoner', async ({ page }) => {
     await cartoTom(page);
     await page.goto(KARTA('torsk-test'));

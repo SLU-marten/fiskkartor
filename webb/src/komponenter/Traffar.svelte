@@ -25,6 +25,7 @@
     padding: 0;
   }
   li {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 12px;
@@ -45,6 +46,16 @@
   }
   a:hover {
     text-decoration: underline;
+  }
+  /* Hela raden (ikonen, namnet och källan) är klickbar: länkens yta täcker raden och tonas vid hovring. */
+  a::after {
+    content: '';
+    position: absolute;
+    inset: 0 -0.5rem;
+    border-radius: 4px;
+  }
+  a:hover::after {
+    background: rgb(0 118 129 / 6%);
   }
   a[aria-current='page'] {
     color: var(--text);
